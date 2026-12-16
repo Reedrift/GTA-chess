@@ -174,7 +174,7 @@ test('history is private, pages completed games, and removes both copies when a 
   assertEntry(a, { code: ai.code, outcome: 'loss', color: 'red', opponent: ai.ai.name, model: null });
   assertEntry(a, { code: model.code, outcome: 'loss', color: 'red', opponent: model.ai.name, model: modelName });
   assertEntry(a, { code: modelFriend.room.code, outcome: 'win', color: 'black', opponent: 'Bob Board', model: modelName });
-  assertEntry(b, { code: modelFriend.room.code, outcome: 'loss', color: 'red', opponent: 'Alice Board', model: null });
+  assertEntry(b, { code: modelFriend.room.code, outcome: 'loss', color: 'red', opponent: modelName, model: null });
   assert.deepEqual(await ok(spectator, historyRoute), { matches: [], next: null });
 
   const match = a.matches.find(({ code }) => code === played.room.code);

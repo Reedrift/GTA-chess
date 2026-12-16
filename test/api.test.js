@@ -292,7 +292,8 @@ test('verified accounts can play, customize their pieces, request undo and recon
     const legacy = Buffer.alloc(LEGACY_MODEL_BYTES);
     legacy.write(LEGACY_MODEL_MAGIC, 'ascii');
     assert.equal((await alice(url('legacy'), post(legacy))).status, 422);
-    assert.equal((await alice(url('invalid-at-limit'), post(Buffer.alloc(8_388_608)))).status, 422);
+    assert.equal((await alice(url('invalid-max'), post(Buffer.alloc(8_388_608)))).status, 422);
+    assert.equal((await alice(url('模型名字超过十二个字符长度'), post(good))).status, 400);
     assert.equal((await alice(url('oversize'), post(Buffer.alloc(8_388_609)))).status, 413);
     const redModel = await save(alice, 'Red opening', good);
     let spare;
@@ -301,7 +302,7 @@ test('verified accounts can play, customize their pieces, request undo and recon
     const reduced = await ok(alice, `/api/models/${spare}`, { method: 'DELETE' });
     assert.equal(reduced.models.length, 9);
     await save(alice, 'Replacement', good);
-    const blackModel = await save(bob, 'Black opening', good);
+    const blackModel = await save(bob, 'Black model', good);
     assert.deepEqual((await ok(bob, '/api/models')).models.map(model => model.id), [blackModel]);
     assert.equal((await bob(`/api/models/${redModel}`, { method: 'DELETE' })).status, 404);
 

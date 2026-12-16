@@ -108,7 +108,7 @@ test('loopback preview guests stay separate, persist settings, and leave the reg
   assert.notEqual(first.cookie(), second.cookie());
   assert.notEqual(identity.data.user.id, other.data.user.id);
 
-  const profile = { displayName: 'Preview Player', riverName: 'Guest River', pieces: { r: 'R' } };
+  const profile = { displayName: 'Preview User', riverName: 'Guest River', pieces: { r: 'R' } };
   const updated = await first.request('/api/profile', 'PATCH', profile);
   assert.equal(updated.status, 200);
   assert.equal(updated.data.user.displayName, profile.displayName);
@@ -116,7 +116,7 @@ test('loopback preview guests stay separate, persist settings, and leave the reg
   assert.equal(updated.data.user.pieces.r, 'R');
   assert.notEqual((await second.request('/api/me')).data.user.displayName, profile.displayName);
 
-  const upload = await first.request('/api/models?name=Guest-opening', 'POST', await modelFixture());
+  const upload = await first.request('/api/models?name=Guest-model', 'POST', await modelFixture());
   assert.equal(upload.status, 200);
   const [model] = upload.data.models;
   assert.ok(model?.id);
@@ -178,7 +178,7 @@ test('preview models always use legal moves and remain private to their owner', 
   await owner.request('/api/me');
   await other.request('/api/me');
 
-  const url = '/api/models?name=Opening-check';
+  const url = '/api/models?name=Open-check';
   const invalidZip = Buffer.alloc(64);
   invalidZip.writeUInt32LE(0x04034b50);
   assert.equal((await owner.request(url, 'POST', invalidZip)).status, 422);

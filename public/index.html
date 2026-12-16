@@ -53,7 +53,7 @@
       <div class="dialog-tabs" role="tablist" aria-label="账号操作"><button id="login-tab" type="button" role="tab" aria-selected="true">登录</button><button id="register-tab" type="button" role="tab" aria-selected="false">注册</button></div>
       <form id="auth-form" class="dialog-form">
         <label class="field">邮箱<input id="auth-email" name="email" type="email" required maxlength="254" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="输入邮箱地址"></label>
-        <label class="field" id="display-name-field" hidden>棋手昵称<input id="auth-display-name" name="displayName" type="text" maxlength="16" autocomplete="nickname" placeholder="输入昵称"></label>
+        <label class="field" id="display-name-field" hidden>棋手昵称<input id="auth-display-name" name="displayName" type="text" maxlength="12" autocomplete="nickname" placeholder="输入昵称（最多 12 字）"></label>
         <label class="field">密码<input id="auth-password" name="password" type="password" required maxlength="128" autocomplete="current-password" placeholder="输入密码"></label>
         <div class="email-code-field" id="email-code-field" hidden><label class="field">邮箱验证码<input id="auth-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位验证码"></label><button class="button button-secondary" id="send-email-code" type="button">发送验证码</button></div>
         <p class="form-message" id="auth-message" role="status" hidden></p>
@@ -76,7 +76,6 @@
       </div>
       <div class="lobby-actions">
         <button class="button button-primary" id="lobby-create" type="button">创建房间</button>
-        <button class="button button-secondary" id="open-ai" type="button">人机对弈</button>
         <button class="button button-secondary" id="open-room" type="button">加入房间</button>
         <button class="button button-secondary" id="open-customize" type="button">个人设置</button>
       </div>
@@ -182,7 +181,7 @@
       <header class="dialog-header"><h2 id="customize-heading">个人设置</h2><button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
       <div class="account-session" id="account-session"><div class="identity-avatar" id="profile-avatar" aria-hidden="true"></div><strong id="account-name"></strong></div>
       <form class="dialog-form" id="customize-form">
-        <div class="field-pair"><label class="field">棋手昵称<input id="customize-name" name="displayName" maxlength="16" autocomplete="nickname" placeholder="你的昵称"></label><label class="field">河界署名<input id="customize-river" name="riverName" maxlength="14" placeholder="显示在楚河汉界"></label></div>
+        <div class="field-pair"><label class="field">棋手昵称<input id="customize-name" name="displayName" maxlength="12" autocomplete="nickname" placeholder="最多 12 字"></label><label class="field">河界署名<input id="customize-river" name="riverName" maxlength="14" placeholder="显示在楚河汉界"></label></div>
         <details class="settings-fold" id="piece-settings">
           <summary>棋子样式</summary>
           <div class="settings-fold-body piece-settings-body">
@@ -191,13 +190,21 @@
             <div class="piece-fields" id="piece-fields"></div>
             <div class="font-settings">
               <div class="customize-section"><span>棋子字体</span><div class="preset-actions font-presets" id="font-presets" role="group" aria-label="棋子字体预设"></div></div>
-              <label class="field">自定义字体名称（可选，需本机已安装）<input id="customize-font" name="pieceFont" maxlength="40" autocomplete="off" spellcheck="false" placeholder="留空使用上方所选字体，也可填如 LXGW WenKai、华文行楷"></label>
+              <label class="field">自定义字体<input id="customize-font" name="pieceFont" maxlength="40" autocomplete="off" spellcheck="false" placeholder="如 LXGW WenKai、华文行楷"></label>
             </div>
           </div>
         </details>
         <details class="settings-fold" id="history-settings">
           <summary>对弈记录</summary>
           <div class="settings-fold-body match-history">
+            <div class="match-history-head" id="match-history-head" aria-hidden="true" hidden>
+              <span>胜负</span>
+              <span>执子</span>
+              <span>己方</span>
+              <span>对手</span>
+              <span class="match-history-head-date">日期</span>
+              <span></span>
+            </div>
             <ul class="match-history-list" id="match-history-list" role="list" aria-label="已结束的对局"></ul>
             <p class="match-history-status" id="match-history-message" role="status" hidden></p>
             <button class="button button-secondary match-history-retry" id="match-history-retry" type="button" hidden>重试</button>
@@ -211,16 +218,16 @@
         <details class="settings-fold" id="audio-settings">
           <summary>音频特效</summary>
           <div class="settings-fold-body">
-            <p class="settings-note">自定义胜负和吃子音效每段最多 5 秒。背景音乐支持 12 MB 以内的 MP3、WAV、Ogg 或 M4A。</p>
+            <p class="settings-note">音效 ≤ 5 秒；背景音乐 ≤ 12 MB（MP3 / WAV / Ogg / M4A）</p>
             <div id="piece-audio-fields" class="piece-audio-fields"></div>
           </div>
         </details>
         <details class="settings-fold" id="models-settings">
           <summary>我的模型 <span class="settings-count" id="models-count"></span></summary>
           <div class="settings-fold-body model-library">
-            <p class="settings-note" id="model-file-hint">仅支持 Xiaozu-M 的 .npz 权重，最大 8 MiB。<a href="/model-doc.html" target="_blank" rel="noopener">模型接口</a></p>
+            <p class="settings-note" id="model-file-hint">支持 Xiaozu-M .npz（≤ 8 MiB） · <a href="/model-doc.html" target="_blank" rel="noopener">模型接口</a></p>
             <div class="model-fields">
-              <label class="field">模型名称<input id="model-name" form="model-form" maxlength="384" required autocomplete="off" placeholder="给你的模型起个名字"></label>
+              <label class="field">模型名称<input id="model-name" form="model-form" maxlength="12" required autocomplete="off" placeholder="最多 12 字"></label>
               <label class="field">权重文件（.npz）<input id="model-file" form="model-form" type="file" required accept=".npz" aria-describedby="model-file-hint"></label>
             </div>
             <button class="button button-secondary" id="model-upload" form="model-form" type="submit">上传模型</button>
@@ -239,20 +246,22 @@
     </div>
   </dialog>
 
-  <dialog class="dialog" id="ai-dialog" aria-labelledby="ai-heading">
+  <dialog class="dialog" id="create-dialog" aria-labelledby="create-heading">
     <div class="dialog-content">
-      <header class="dialog-header"><h2 id="ai-heading">人机对弈</h2><button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
-      <form class="dialog-form" id="ai-form">
-        <label class="field" for="ai-controller">出战方式
-          <select id="ai-controller"><option value="">亲自下棋</option></select>
-        </label>
+      <header class="dialog-header"><h2 id="create-heading">创建房间</h2><button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <form class="dialog-form" id="create-form">
         <div class="dialog-tabs" role="radiogroup" aria-label="选择先后手">
-          <button id="ai-side-red" type="button" role="radio" aria-checked="true" aria-selected="true">执红先行</button>
-          <button id="ai-side-black" type="button" role="radio" aria-checked="false" aria-selected="false">执黑后行</button>
+          <button id="create-side-red" type="button" role="radio" aria-checked="true" aria-selected="true">执红先行</button>
+          <button id="create-side-black" type="button" role="radio" aria-checked="false" aria-selected="false">执黑后行</button>
         </div>
-        <div class="ai-levels" id="ai-levels" role="radiogroup" aria-label="选择 AI 难度"></div>
-        <p class="form-error" id="ai-error" role="alert" hidden></p>
-        <button class="button button-primary form-button" id="ai-start" type="submit">开始对局</button>
+        <label class="field" for="create-opponent">对手
+          <select id="create-opponent"></select>
+        </label>
+        <label class="field" for="create-controller">己方出战
+          <select id="create-controller"><option value="">亲自下棋</option></select>
+        </label>
+        <p class="form-error" id="create-error" role="alert" hidden></p>
+        <button class="button button-primary form-button" id="create-start" type="submit">创建房间</button>
       </form>
     </div>
   </dialog>

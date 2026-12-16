@@ -197,5 +197,27 @@ test('AI rooms support leveled opponents, spectator view, instant undo, and piec
     const stats = (await player('/api/models')).data.models[0].stats;
     assert.deepEqual(stats.red, { wins: 0, draws: 0, losses: 1 });
     assert.deepEqual(stats.black, { wins: 0, draws: 0, losses: 1 });
+
+    // Human plays black against own uploaded model as red opponent (solo model room).
+    const solo = await player('/api/rooms', 'POST', { color: 'black', opponentModelId: modelId });
+    assert.equal(solo.status, 200);
+    assert.equal(solo.data.room.status, 'playing');
+    assert.equal(solo.data.room.myColor, 'black');
+    assert.equal(solo.data.room.soloModel.color, 'red');
+    assert.equal(solo.data.room.soloModel.modelId, modelId);
+    assert.equal(solo.data.room.red.isModel, true);
+    assert.equal((await spectator(`/api/rooms/${solo.data.room.code}/join`, 'POST', {})).status, 409);
+    const soloOpened = await (async () => {
+      const deadline = Date.now() + 8000;
+      do {
+        const { status, data } = await player(`/api/rooms/${solo.data.room.code}`);
+        assert.equal(status, 200);
+        if (data.room.history.length >= 1) return data.room;
+        await delay(50);
+      } while (Date.now() < deadline);
+      assert.fail(`Opponent model did not open in ${solo.data.room.code}: ${stderr}`);
+    })();
+    assert.equal(soloOpened.turn, 'black');
+    assert.equal((await player(`/api/rooms/${solo.data.room.code}/resign`, 'POST', { version: soloOpened.version })).status, 200);
   });
 });

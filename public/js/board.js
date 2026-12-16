@@ -88,6 +88,7 @@ export function createBoardController({ getFlipped, onClickPoint, onClearSelecti
       setText(`${color}-name`, name);
       const roleCaption = !profile ? `${side(color)} · 空席`
         : profile.isAi ? `AI · ${side(color)}`
+        : profile.isModel ? `模型 · ${side(color)}`
         : modelAt(room, color) ? `模型：${modelAt(room, color).name}`
         : room.controllers ? (room.controllers[color] ? '亲自下棋' : '未选出战方式')
         : room.myColor === color ? `你 · ${side(color)}` : `${side(color)} · 已入座`;

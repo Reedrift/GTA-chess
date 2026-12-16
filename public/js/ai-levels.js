@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { $ } from './dom.js';
+import { $, setText } from './dom.js';
 
 const FALLBACK_LEVELS = [
   { id: 'rookie', name: '入门 AI', subtitle: '适合新手练手' },
@@ -10,45 +10,62 @@ export function createAiDialog() {
   let levels = FALLBACK_LEVELS;
   let loaded = false;
   let selectedSide = 'red';
-  let selectedLevel = 'dorm';
+  let selectedOpponent = 'friend';
+  let modelState = { models: [], loading: false, hasLibrary: false };
 
-  function renderLevels() {
-    const list = $('ai-levels');
-    if (!list) return;
-    if (!levels.some((tier) => tier.id === selectedLevel)) {
-      selectedLevel = levels.some((tier) => tier.id === 'dorm') ? 'dorm' : (levels[0]?.id || 'dorm');
+  function renderOpponentSelect() {
+    const select = $('create-opponent');
+    if (!select) return;
+    const validValues = new Set([
+      'friend',
+      ...levels.map((tier) => `ai:${tier.id}`),
+      ...modelState.models.map((model) => `model:${model.id}`)
+    ]);
+    if (!validValues.has(selectedOpponent)) {
+      selectedOpponent = 'friend';
     }
-    const items = document.createDocumentFragment();
+
+    const fragment = document.createDocumentFragment();
+    fragment.append(new Option('等待棋友', 'friend'));
+
+    const aiGroup = document.createElement('optgroup');
+    aiGroup.label = '默认人机';
     for (const tier of levels) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'ai-level-option';
-      btn.setAttribute('role', 'radio');
-      btn.dataset.level = tier.id;
-      btn.setAttribute('aria-checked', String(tier.id === selectedLevel));
-      const title = document.createElement('strong');
-      title.textContent = tier.name;
-      const desc = document.createElement('span');
-      desc.textContent = tier.subtitle || '';
-      btn.append(title, desc);
-      btn.addEventListener('click', () => {
-        selectedLevel = tier.id;
-        renderSelection();
-      });
-      items.append(btn);
+      const label = tier.subtitle ? `${tier.name} · ${tier.subtitle}` : tier.name;
+      aiGroup.append(new Option(label, `ai:${tier.id}`));
     }
-    list.replaceChildren(items);
+    fragment.append(aiGroup);
+
+    const modelGroup = document.createElement('optgroup');
+    modelGroup.label = '我的模型';
+    if (modelState.models.length) {
+      for (const model of modelState.models) {
+        modelGroup.append(new Option(model.name, `model:${model.id}`));
+      }
+    } else {
+      const empty = new Option(modelState.loading ? '正在读取模型…' : '暂无模型', '');
+      empty.disabled = true;
+      modelGroup.append(empty);
+    }
+    fragment.append(modelGroup);
+
+    select.replaceChildren(fragment);
+    select.value = selectedOpponent;
+    renderSelection();
   }
 
   function renderSelection() {
     const red = selectedSide === 'red';
-    $('ai-side-red')?.setAttribute('aria-checked', String(red));
-    $('ai-side-red')?.setAttribute('aria-selected', String(red));
-    $('ai-side-black')?.setAttribute('aria-checked', String(!red));
-    $('ai-side-black')?.setAttribute('aria-selected', String(!red));
-    for (const btn of document.querySelectorAll('#ai-levels button')) {
-      btn.setAttribute('aria-checked', String(btn.dataset.level === selectedLevel));
-    }
+    $('create-side-red')?.setAttribute('aria-checked', String(red));
+    $('create-side-red')?.setAttribute('aria-selected', String(red));
+    $('create-side-black')?.setAttribute('aria-checked', String(!red));
+    $('create-side-black')?.setAttribute('aria-selected', String(!red));
+
+    const select = $('create-opponent');
+    if (select && select.value) selectedOpponent = select.value;
+
+    const buttonText = selectedOpponent === 'friend' ? '创建房间' : '开始对局';
+    setText('create-start', buttonText);
   }
 
   async function loadLevels() {
@@ -57,21 +74,23 @@ export function createAiDialog() {
       if (Array.isArray(data?.levels) && data.levels.length) {
         levels = data.levels.filter((item) => item && typeof item.id === 'string' && typeof item.name === 'string');
         loaded = true;
-        renderLevels();
-        renderSelection();
+        renderOpponentSelect();
       }
     } catch {
-      if (!loaded) renderLevels();
+      if (!loaded) renderOpponentSelect();
     }
   }
 
   function renderModels({ models, loading, hasLibrary }) {
-    const select = $('ai-controller');
+    modelState = { models, loading, hasLibrary };
+    renderOpponentSelect();
+
+    const select = $('create-controller');
     if (!select) return;
     const current = select.value;
     select.replaceChildren(new Option('亲自下棋', ''), ...models.map(({ name, id }) => new Option(`模型：${name}`, id)));
     if (!models.length && (loading || hasLibrary)) {
-      const empty = new Option(loading ? '正在读取模型…' : '暂无可出战的模型', '');
+      const empty = new Option(loading ? '正在读取模型…' : '暂无模型', '');
       empty.disabled = true;
       select.add(empty);
     }
@@ -79,8 +98,34 @@ export function createAiDialog() {
   }
 
   function setup() {
-    renderLevels();
-    renderSelection();
+    renderOpponentSelect();
+    $('create-opponent')?.addEventListener('change', () => {
+      selectedOpponent = $('create-opponent').value || 'friend';
+      renderSelection();
+    });
+  }
+
+  function getSelection() {
+    const selfModelId = $('create-controller')?.value || '';
+    if (selectedOpponent.startsWith('ai:')) {
+      return {
+        color: selectedSide,
+        aiLevel: selectedOpponent.slice(3),
+        ...(selfModelId ? { modelId: selfModelId } : {})
+      };
+    }
+    if (selectedOpponent.startsWith('model:')) {
+      return {
+        color: selectedSide,
+        opponentModelId: selectedOpponent.slice(6),
+        ...(selfModelId ? { modelId: selfModelId } : {})
+      };
+    }
+    return {
+      color: selectedSide,
+      hostKind: selfModelId ? 'model' : 'human',
+      ...(selfModelId ? { hostModelId: selfModelId } : {})
+    };
   }
 
   return {
@@ -93,10 +138,6 @@ export function createAiDialog() {
       selectedSide = color === 'black' ? 'black' : 'red';
       renderSelection();
     },
-    getSelection: () => ({
-      color: selectedSide,
-      aiLevel: selectedLevel,
-      modelId: $('ai-controller')?.value || ''
-    })
+    getSelection
   };
 }

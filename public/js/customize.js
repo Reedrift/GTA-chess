@@ -244,29 +244,41 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     const row = audioElement('li', 'match-history-item');
     const link = audioElement('a', 'match-history-link');
     link.href = `/?room=${match.code}&replay=1`;
+    link.title = '点击复盘棋局';
+
     const result = audioElement('span', 'match-history-result', matchOutcomes[match.outcome]);
     result.dataset.outcome = match.outcome;
-    const detail = audioElement('span', 'match-history-detail');
-    const colorLabel = match.color === 'red' ? '执红' : '执黑';
-    detail.append(audioElement('span', 'match-history-opponent', `${colorLabel} · ${match.opponent || '对手未登记'}`));
-    const meta = audioElement('span', 'match-history-meta');
-    if (match.model) meta.append(audioElement('span', '', `模型：${match.model}`));
+
+    const sideTag = audioElement('span', 'match-history-side', match.color === 'red' ? '执红' : '执黑');
+    sideTag.dataset.side = match.color;
+
+    const selfName = match.model || getState().user?.displayName || '自己';
+    const selfCell = audioElement('span', 'match-history-self', selfName);
+    if (match.model) selfCell.dataset.kind = 'model';
+    selfCell.title = match.model ? `己方模型：${match.model}` : `己方：${selfName}`;
+
+    const oppName = match.opponent || '对手未登记';
+    const oppCell = audioElement('span', 'match-history-opponent', oppName);
+    oppCell.title = `对手：${oppName}`;
+
+    let timeNode;
     if (Number.isFinite(match.finishedAt)) {
       const date = new Date(match.finishedAt);
       if (!Number.isNaN(+date)) {
-        const time = audioElement('time', '', matchDate.format(date));
-        time.dateTime = date.toISOString();
-        meta.append(time);
+        timeNode = audioElement('time', 'match-history-date', matchDate.format(date));
+        timeNode.dateTime = date.toISOString();
       }
     }
-    if (meta.childElementCount) detail.append(meta);
+    if (!timeNode) timeNode = audioElement('span', 'match-history-date', '—');
+
     const arrow = document.createElementNS(svgNS, 'svg');
     arrow.setAttribute('class', 'icon match-history-arrow');
     arrow.setAttribute('aria-hidden', 'true');
     const use = document.createElementNS(svgNS, 'use');
     use.setAttribute('href', '#i-arrow');
     arrow.append(use);
-    link.append(result, detail, arrow);
+
+    link.append(result, sideTag, selfCell, oppCell, timeNode, arrow);
     row.append(link);
     return row;
   }
@@ -304,6 +316,7 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
       }
       state.page = target;
       const rows = state.pages[target].matches.map(matchHistoryRow);
+      $('match-history-head').hidden = !rows.length;
       $('match-history-list').replaceChildren(...rows);
       setText('match-history-message', rows.length ? '' : '还没有已结束的对局。');
       if (focusNew && rows.length) rows[0].firstElementChild.focus();
@@ -331,6 +344,7 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     const cursors = Array.isArray(saved?.cursors) && saved.cursors.every((cursor) => typeof cursor === 'string') ? saved.cursors : [];
     const restore = Number.isInteger(saved?.page) && saved.page > 0 && saved.page <= cursors.length ? saved.page : 0;
     matchHistory = { loading: false, pages: [], page: 0, retry: null, cursors: [null, ...cursors], restore };
+    $('match-history-head').hidden = true;
     $('match-history-list').replaceChildren();
     setText('match-history-message', '');
     updateMatchHistoryPages();
@@ -435,8 +449,8 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     event.preventDefault();
     const name = $('model-name').value.trim();
     const file = $('model-file').files[0];
-    if (!name || glyphCount(name) > 24) {
-      setText('models-error', '请输入模型名称，最多 24 个字。');
+    if (!name || glyphCount(name) > 12) {
+      setText('models-error', '请输入模型名称，最多 12 个字。');
       $('model-name').focus();
       return;
     }

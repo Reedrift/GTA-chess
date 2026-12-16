@@ -38,7 +38,7 @@ async function handleModelRoute(req, url, user) {
     auth.requireUser(user);
     if (method === 'GET') return store.modelList(user.id);
     auth.limit('model-upload:' + user.id, 30, 15 * 60_000);
-    const name = shortText(url.searchParams.get('name'), 24, '模型名');
+    const name = shortText(url.searchParams.get('name'), 12, '模型名');
     if (store.stmts.modelCount.get(user.id).n >= config.maxModels) fail(409, '最多同时保存 10 个模型。');
     if (!/^application\/octet-stream(?:;|$)/i.test(req.headers['content-type'] || '')) fail(415, '请上传 Xiaozu-M .npz 权重文件。');
     const weights = await rawBody(req, MODEL_MAX_BYTES);

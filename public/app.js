@@ -79,7 +79,7 @@ const customize = createCustomizeController({
   onRenderAccount: () => renderAccount(),
   onModelsUpdated: () => {
     if (view === 'game') renderController();
-    if ($('ai-dialog').open) renderAiModels();
+    if ($('create-dialog')?.open) renderCreateModels();
   },
   onSessionError: (error, code) => handleSessionError(error, code)
 });
@@ -114,7 +114,7 @@ function openResultDialog(game, musicActive) {
   const skins = players();
   const draw = game.winner === 'draw';
   const interrupted = game.reason === 'model_error';
-  const modelMatch = game.ai && modelAt(game, game.myColor);
+  const modelMatch = (game.ai || game.soloModel) && modelAt(game, game.myColor);
   const heading = interrupted ? '本局中止' : draw ? '本局和棋'
     : modelMatch ? (game.winner === game.myColor ? '你的模型赢了' : '你的模型落败')
     : game.myColor ? (game.winner === game.myColor ? '你赢了' : '惜败') : `${side(game.winner)}获胜`;
@@ -196,7 +196,7 @@ function selectHistory(ply, event) {
 
 function renderHostRoomSettings() {
   const panel = $('host-room-settings');
-  const visible = room?.isHost === true && room.settings && !room.ai && room.status !== 'finished';
+  const visible = room?.isHost === true && room.settings && !room.ai && !room.soloModel && room.status !== 'finished';
   panel.hidden = !visible;
   if (!visible) return;
   if (panel.dataset.code !== room.code) {
@@ -213,7 +213,7 @@ function renderHostRoomSettings() {
 
 async function saveHostRoomSettings() {
   const game = room;
-  if (!game?.isHost || !game.settings || game.ai || game.status === 'finished' || hostSettingsPending?.code === game.code) return;
+  if (!game?.isHost || !game.settings || game.ai || game.soloModel || game.status === 'finished' || hostSettingsPending?.code === game.code) return;
   const values = { allowSpectators: $('room-allow-spectators').checked, publicRecruiting: $('room-public-recruiting').checked };
   const pending = { code: game.code, values };
   const version = routeVersion;
@@ -305,7 +305,8 @@ async function updateController(event) {
 function renderUndo() {
   const game = room, undo = $('undo');
   if (!undo) return;
-  const supported = game.myColor && !(game.ai && modelAt(game, game.myColor));
+  const solo = Boolean(game.ai || game.soloModel);
+  const supported = game.myColor && !(solo && modelAt(game, game.myColor));
   const allowed = supported && game.status === 'playing' && !game.undo && !game.drawOffer && game.history.some((move) => move.color === game.myColor);
   undo.hidden = !supported;
   undo.disabled = reviewPly !== null || !allowed || !!game.winner || busyMove;
@@ -323,7 +324,7 @@ function renderUndo() {
 function renderDraw() {
   const game = room, button = $('offer-draw'), panel = $('draw-panel');
   if (!button || !panel) return;
-  const supported = Object.hasOwn(game, 'drawOffer') && !game.ai && !game.winner;
+  const supported = Object.hasOwn(game, 'drawOffer') && !game.ai && !game.soloModel && !game.winner;
   const playing = game.status === 'playing';
   const request = supported && playing ? game.drawOffer : null;
   const canReply = reviewPly === null && !busyMove;
@@ -587,7 +588,7 @@ async function resign() {
   busyMove = true;
   renderControls();
   try {
-    const body = game.ai && modelAt(game, color) ? {} : { version: game.version };
+    const body = (game.ai || game.soloModel) && modelAt(game, color) ? {} : { version: game.version };
     const result = await api(`/rooms/${game.code}/resign`, 'POST', body);
     if (version === routeVersion) acceptRoom(result.room);
   } catch (error) {
@@ -600,15 +601,16 @@ async function resign() {
 
 async function updateUndo(action = 'request') {
   const game = room, version = routeVersion;
+  const solo = Boolean(game?.ai || game?.soloModel);
   if (reviewPly !== null || busyMove || !game || game.winner || game.drawOffer || !game.myColor || game.status !== 'playing'
-    || (game.ai && modelAt(game, game.myColor))) return;
+    || (solo && modelAt(game, game.myColor))) return;
   busyMove = true;
   renderControls();
   try {
     const { room: update } = await api(`/rooms/${game.code}/undo`, 'POST', { action, version: game.version });
     if (version !== routeVersion) return;
     acceptRoom(update);
-    if (action === 'accept' || (action === 'request' && game.ai)) notify('已悔棋');
+    if (action === 'accept' || (action === 'request' && solo)) notify('已悔棋');
     if (action === 'reject') notify('已拒绝悔棋');
   } catch (error) {
     if (version === routeVersion && !handleSessionError(error)) { notify(friendly(error)); void refreshRoom(); }
@@ -620,7 +622,7 @@ async function updateUndo(action = 'request') {
 
 async function updateDraw(action = 'request') {
   const game = room, version = routeVersion;
-  if (reviewPly !== null || busyMove || !game?.myColor || game.status !== 'playing' || game.winner || game.ai || game.undo || !Object.hasOwn(game, 'drawOffer')) return;
+  if (reviewPly !== null || busyMove || !game?.myColor || game.status !== 'playing' || game.winner || game.ai || game.soloModel || game.undo || !Object.hasOwn(game, 'drawOffer')) return;
   const request = game.drawOffer;
   const mine = request?.requestedBy === game.myColor;
   if (action === 'request' ? request : (!request || (action === 'cancel' ? !mine : mine))) return;
@@ -834,7 +836,7 @@ async function loadRoomDirectory({ lookup = '', more = false, resume = false } =
   }
 }
 
-function renderAiModels() {
+function renderCreateModels() {
   aiDialog.renderModels({
     models: customize.availableModels(),
     loading: customize.isLoadingModels(),
@@ -842,44 +844,49 @@ function renderAiModels() {
   });
 }
 
-function openAiDialog() {
+function openCreateDialog() {
   if (!user || view !== 'lobby') return;
-  setText('ai-error', '');
+  setText('create-error', '');
   if (!aiDialog.isLoaded()) void aiDialog.loadLevels();
   aiDialog.render();
-  dialog('ai-dialog');
-  renderAiModels();
+  dialog('create-dialog');
+  renderCreateModels();
   void customize.loadModelLibrary().catch((error) => {
-    if ($('ai-dialog').open && !handleSessionError(error)) setText('ai-error', '暂时无法读取模型，可亲自下棋。');
+    if ($('create-dialog').open && !handleSessionError(error)) setText('create-error', '暂时无法读取模型，可先创建房间或对弈默认人机。');
   });
 }
 
 async function connectRoom(code, options = {}) {
   if (!user || changingRoom) return;
-  const isAi = Boolean(!code && options.aiLevel);
-  const button = options.button || (code ? $('take-seat') : (isAi ? $('ai-start') : $('lobby-create')));
+  const button = options.button || (code ? $('take-seat') : $('create-start'));
   const version = routeVersion;
   changingRoom = true;
   if (button) button.disabled = true;
   setText('room-error', '');
-  setText('ai-error', '');
+  setText('create-error', '');
   try {
     const destination = code ? `/rooms/${code}/join` : '/rooms';
     const payload = code ? {} : {
       color: options.color || 'red',
       ...(options.aiLevel ? { aiLevel: options.aiLevel } : {}),
-      ...(options.modelId ? { modelId: options.modelId } : {})
+      ...(options.opponentModelId ? { opponentModelId: options.opponentModelId } : {}),
+      ...(options.modelId ? { modelId: options.modelId } : {}),
+      ...(options.hostKind ? { hostKind: options.hostKind } : {}),
+      ...(options.hostModelId ? { hostModelId: options.hostModelId } : {})
     };
     const data = await api(destination, 'POST', payload);
     if (version !== routeVersion) return;
     $('room-dialog').close();
-    $('ai-dialog')?.close();
+    $('create-dialog')?.close();
     acceptRoom(data.room, { enter: true });
-    if (!code) notify(options.aiLevel ? `已开始对弈 · ${data.room.ai?.name || 'AI'}` : '房间已创建');
+    if (!code) {
+      const oppName = data.room.ai?.name || data.room.soloModel?.name;
+      notify(oppName ? `已开始对弈 · ${oppName}` : '房间已创建');
+    }
     schedulePoll();
   } catch (error) {
     if (version !== routeVersion || handleSessionError(error, code)) return;
-    if ($('ai-dialog')?.open) setText('ai-error', friendly(error));
+    if ($('create-dialog')?.open) setText('create-error', friendly(error));
     else if ($('room-dialog').open) setText('room-error', friendly(error));
     else { notify(friendly(error)); void refreshRoom(); }
   } finally {
@@ -893,7 +900,9 @@ function rematchCurrent() {
   const modelId = modelAt(room, room?.myColor)?.modelId;
   const nextOptions = room?.ai
     ? { color: room.myColor || other(room.ai.color), aiLevel: room.ai.level, modelId }
-    : {};
+    : room?.soloModel
+      ? { color: room.myColor || other(room.soloModel.color), opponentModelId: room.soloModel.modelId, modelId }
+      : {};
   closeResultDialog();
   audioEffects.stop();
   setResultMusicState(false);
@@ -985,14 +994,13 @@ function bind() {
     renderController();
   });
   $('open-room').addEventListener('click', () => openRoom());
-  $('open-ai')?.addEventListener('click', openAiDialog);
-  $('ai-side-red')?.addEventListener('click', () => aiDialog.setSide('red'));
-  $('ai-side-black')?.addEventListener('click', () => aiDialog.setSide('black'));
-  $('ai-form')?.addEventListener('submit', (event) => {
+  $('lobby-create').addEventListener('click', openCreateDialog);
+  $('create-side-red')?.addEventListener('click', () => aiDialog.setSide('red'));
+  $('create-side-black')?.addEventListener('click', () => aiDialog.setSide('black'));
+  $('create-form')?.addEventListener('submit', (event) => {
     event.preventDefault();
     void connectRoom(undefined, aiDialog.getSelection());
   });
-  $('lobby-create').addEventListener('click', () => void connectRoom());
   $('join-form').addEventListener('submit', searchRoom);
   $('public-rooms-refresh').addEventListener('click', () => {
     if (roomDirectory?.lookup) $('join-code').value = '';

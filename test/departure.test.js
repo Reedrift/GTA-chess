@@ -121,7 +121,7 @@ test('leaving forfeits a game in progress and discards games that never started'
   assert.equal(survivor.reason, 'left');
   assert.equal((await spectator(leave, post())).status, 403);
 
-  const { room: waiting } = await ok(alice, '/api/rooms', post({ color: 'red' }));
+  const { room: waiting } = await ok(alice, '/api/rooms', post({ color: 'red', hostKind: 'human' }));
   assert.equal(waiting.status, 'waiting');
   const waitingRoute = routeFor(waiting.code);
   assert.deepEqual(await ok(alice, `${waitingRoute}/leave`, post()), { room: null });
