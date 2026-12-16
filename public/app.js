@@ -27,6 +27,7 @@ let authMode = 'login';
 let nextCodeAt = 0;
 let codeTimer;
 let connectionLost = false;
+let pollFailures = 0;
 let reviewPly = null;
 let controllerKey = '';
 let controllerLoadKey = '';
@@ -400,6 +401,8 @@ function showView(next) {
   for (const section of ['account', 'lobby', 'game']) $(`${section}-view`).hidden = next !== section;
   if (next !== 'game') {
     room = null;
+    connectionLost = false;
+    pollFailures = 0;
     controllerLoadKey = '';
     controllerKey = '';
     reviewPly = null;
@@ -471,6 +474,7 @@ function acceptRoom(next, { enter = false } = {}) {
   if (different || changedSeat) setText('controller-error', '');
   room = next;
   connectionLost = false;
+  pollFailures = 0;
   if (enter) {
     const enteringGame = view !== 'game';
     if (different) {
@@ -511,7 +515,8 @@ function schedulePoll() {
   if (!room || view !== 'game' || room.status === 'finished') return;
   const aiThinking = room.status === 'playing' && !room.undo
     && ((room.ai && room.turn === room.ai.color) || (modelAt(room, room.turn) && !room.drawOffer));
-  pollTimer = setTimeout(refreshRoom, document.hidden ? 7500 : aiThinking ? 400 : 1250);
+  const interval = document.hidden ? 7500 : pollFailures > 0 ? 1000 : aiThinking ? 400 : 1250;
+  pollTimer = setTimeout(refreshRoom, interval);
 }
 
 async function refreshRoom() {
@@ -531,8 +536,11 @@ async function refreshRoom() {
       goLobby();
       notify('房主已关闭观战');
     } else {
-      connectionLost = true;
-      renderStatus();
+      pollFailures += 1;
+      if (pollFailures >= 2 && !connectionLost) {
+        connectionLost = true;
+        renderStatus();
+      }
     }
   } finally {
     refreshInFlight = false;

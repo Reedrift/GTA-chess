@@ -3,7 +3,7 @@ export async function api(path, method = 'GET', body, binaryType = 'audio/wav') 
     method,
     cache: 'no-store',
     credentials: 'same-origin',
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(15000),
     ...(body === undefined ? {} : body instanceof Blob
       ? { headers: { 'Content-Type': binaryType }, body }
       : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
