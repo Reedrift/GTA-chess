@@ -175,7 +175,8 @@ test('an absent player times out even while the opponent and a spectator poll', 
   assert.deepEqual(await ok(spectator, '/api/history'), { matches: [], next: null });
 
   // Solo AI games should not forfeit the human player due to brief inactivity or network hiccups.
-  const { room: aiRoom } = await ok(alice, '/api/rooms', post({ color: 'red', aiLevel: 'rookie' }));
+  const { room: aiSetup } = await ok(alice, '/api/rooms', post({ color: 'red', aiLevel: 'rookie' }));
+  const { room: aiRoom } = await ok(alice, `${routeFor(aiSetup.code)}/controller`, post({ kind: 'human', version: aiSetup.version }));
   await delay(timeout + 400);
   const { room: aiStillActive } = await ok(alice, routeFor(aiRoom.code));
   assert.equal(aiStillActive.status, 'playing');

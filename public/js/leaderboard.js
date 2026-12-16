@@ -13,7 +13,7 @@ function formatParamCount(count) {
   return String(count);
 }
 
-export function createLeaderboardController({ showView, goLobby, openModelsSettings, onOpenProfile, onSessionError }) {
+export function createLeaderboardController({ showView, goLobby, openModelsSettings, onOpenProfile, onEconomyUpdate, onEconomyRefresh, onSessionError }) {
   let boardData = null;
   let selectedModelId = '';
   let loadingBoard = false;
@@ -227,11 +227,15 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
       );
       const meta = audioElement('div', 'lb-recent-meta');
       const score = audioElement('span', 'lb-recent-score', `${item.challengerPoints} : ${item.defenderPoints}`);
+      const isDefender = item.myRole === 'defender';
       const tagText = item.status === 'queued' ? '排队中'
         : item.status === 'running' ? '进行中'
-        : item.succeeded ? `升至第 ${item.challengerRankAfter} 名` : '守擂成功';
+        : isDefender
+          ? (item.succeeded ? '守擂失败' : '守擂成功')
+          : (item.succeeded ? '挑战成功' : '挑战失败');
       const tag = audioElement('span', 'lb-recent-tag', tagText);
-      tag.dataset.state = item.status !== 'completed' ? 'running' : item.succeeded ? 'win' : 'hold';
+      const positive = isDefender ? !item.succeeded : item.succeeded;
+      tag.dataset.state = item.status !== 'completed' ? 'running' : positive ? 'win' : 'hold';
       meta.append(score, tag);
       btn.append(summary, meta);
       btn.addEventListener('click', () => void openArena(item.id));
@@ -284,14 +288,23 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
     if (submitting) return;
     const total = boardData?.totalGames || 20;
     const half = Math.floor(total / 2);
+    const fee = boardData?.challengeFee ?? 10;
     const targetName = defender.modelName ?? defender.name;
     const targetId = defender.modelId ?? defender.id;
+    const isAi = Boolean(defender.isAi);
+    const isMine = Boolean(defender.isMine);
     pendingChallenge = { challenger, targetId, targetName, defenderRank: defender.rank };
     setText('lb-confirm-challenger', challenger.name);
     setText('lb-confirm-defender', targetName);
+    const winPayout = isMine
+      ? `胜出退还 ${fee} 币门票`
+      : `胜出返还 20 币（净赚 +10）`;
+    const loseRule = (!isAi && !isMine)
+      ? `落败门票不退，守擂方得 +5 币赏金`
+      : `落败门票不退`;
     setText(
       'lb-confirm-desc',
-      `共 ${total} 局（${half} 局执红 + ${half} 局执黑），胜 2 分、和 1 分、负 0 分；总分高于对方即升至第 ${defender.rank} 名。`
+      `共 ${total} 局（${half} 局执红 + ${half} 局执黑），胜 2 分、和 1 分、负 0 分；总分高于对方即升至第 ${defender.rank} 名。发起需消耗 ${fee} 偷偷币：${winPayout}；${loseRule}。`
     );
     const slowAi = targetId === 'ai:provincial' || targetId === 'ai:master';
     const noteEl = $('lb-confirm-note');
@@ -311,11 +324,12 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
     setText('lb-error', '');
     renderLeaderboard();
     try {
-      const { challenge: created } = await api('/leaderboard/challenges', 'POST', {
+      const res = await api('/leaderboard/challenges', 'POST', {
         challengerModelId: challenger.id,
         defenderModelId: targetId
       });
-      await openArena(created.id, created);
+      if (res.economy) onEconomyUpdate?.(res.economy);
+      await openArena(res.challenge.id, res.challenge);
     } catch (error) {
       if (!onSessionError(error)) {
         setText('lb-error', friendly(error));
@@ -437,17 +451,21 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
     setText('arena-black-label', '执黑');
 
     const statusPill = $('arena-status');
+    const isDefender = challenge.myRole === 'defender';
     const statusText = challenge.status === 'queued'
       ? `排队中${challenge.queuePosition ? ` · 前 ${challenge.queuePosition} 场` : ''}`
       : challenge.status === 'running'
         ? `推演中 ${done}/${total}`
         : challenge.status === 'completed'
-          ? (challenge.succeeded ? `打榜成功 · 升至第 ${challenge.challengerRankAfter} 名` : '守擂成功 · 排名不变')
+          ? (isDefender
+            ? (challenge.succeeded ? '守擂失败' : '守擂成功 · 排名不变')
+            : (challenge.succeeded ? `挑战成功 · 升至第 ${challenge.challengerRankAfter} 名` : '挑战失败 · 排名不变'))
           : '挑战异常';
     setText('arena-status', statusText);
     if (statusPill) {
+      const positive = isDefender ? !challenge.succeeded : challenge.succeeded;
       statusPill.dataset.outcome = challenge.status === 'completed'
-        ? (challenge.succeeded ? 'succeeded' : 'defended')
+        ? (positive ? 'succeeded' : 'defended')
         : '';
     }
     if (challenge.status === 'failed') {
@@ -470,12 +488,12 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
           const outcomeLabel = g.challengerPoints === 2 ? '胜 (+2)' : g.challengerPoints === 1 ? '和 (+1)' : '负 (+0)';
           btn.title = `第 ${i + 1} 局（${g.challengerColor === 'red' ? '执红' : '执黑'}）：${outcomeLabel}`;
           btn.addEventListener('click', () => {
+            clearTimeout(playTimer);
             skipToEnd = false;
             currentGameIndex = i;
-            currentPly = 0;
-            playing = true;
+            currentPly = decodeGame(g).frames.length - 1;
+            playing = false;
             renderArena();
-            schedulePlaybackStep();
           });
         } else if (challenge.status === 'running' && i === done) {
           btn.dataset.result = 'running';
@@ -513,11 +531,12 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
     for (const btn of document.querySelectorAll('#arena-speeds button')) {
       btn.setAttribute('aria-pressed', String(Number(btn.dataset.speed) === speedMs));
     }
-    setText('arena-toggle-play', playing ? '暂停' : '继续');
+    const lastPly = activeGame ? decodeGame(activeGame).frames.length - 1 : 0;
+    const atEndOfGame = Boolean(activeGame) && currentPly >= lastPly;
+    setText('arena-toggle-play', playing ? '暂停' : (currentPly > 0 && !atEndOfGame) ? '继续' : '播放');
     $('arena-toggle-play').disabled = !activeGame;
-    $('arena-prev-game').disabled = currentGameIndex <= 0 || !done;
-    $('arena-next-game').disabled = currentGameIndex >= done - 1;
-    $('arena-skip').disabled = !done && challenge.status !== 'completed';
+    $('arena-jump-start').disabled = !activeGame || currentPly <= 0;
+    $('arena-jump-end').disabled = !activeGame || atEndOfGame;
   }
 
   function schedulePlaybackStep() {
@@ -527,35 +546,13 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
     if (!game) return;
     const decoded = decodeGame(game);
 
-    if (skipToEnd) {
-      const lastIndex = Math.max(0, challenge.games.length - 1);
-      const lastGame = challenge.games[lastIndex];
-      if (lastGame) {
-        currentGameIndex = lastIndex;
-        currentPly = decodeGame(lastGame).frames.length - 1;
-      }
-      if (challenge.status === 'completed' || challenge.status === 'failed') {
-        playing = false;
-      }
-      renderArena();
-      return;
-    }
-
     if (currentPly < decoded.frames.length - 1) {
       playTimer = setTimeout(() => {
         currentPly += 1;
         renderArena();
         schedulePlaybackStep();
       }, speedMs);
-    } else if (currentGameIndex + 1 < challenge.games.length) {
-      const pauseMs = speedMs <= 100 ? 260 : 900;
-      playTimer = setTimeout(() => {
-        currentGameIndex += 1;
-        currentPly = 0;
-        renderArena();
-        schedulePlaybackStep();
-      }, pauseMs);
-    } else if (challenge.status === 'completed' || challenge.status === 'failed') {
+    } else {
       playing = false;
       renderArena();
     }
@@ -569,9 +566,9 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
       if (!challenge || challenge.id !== id) return;
       const hadGames = challenge.games.length;
       challenge = latest;
-      if (skipToEnd && latest.games.length) {
-        currentGameIndex = latest.games.length - 1;
-        currentPly = decodeGame(latest.games[currentGameIndex]).frames.length - 1;
+      if (!hadGames && latest.games.length && !playing) {
+        currentGameIndex = 0;
+        currentPly = decodeGame(latest.games[0]).frames.length - 1;
       }
       renderArena();
       if (playing && (latest.games.length > hadGames || !playTimer)) {
@@ -579,8 +576,8 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
       }
       if (latest.status === 'queued' || latest.status === 'running') {
         challengePollTimer = setTimeout(() => void pollChallenge(id), 1000);
-      } else if (latest.status === 'completed') {
-        if (skipToEnd) { playing = false; renderArena(); }
+      } else {
+        onEconomyRefresh?.();
       }
     } catch (error) {
       if (!onSessionError(error)) {
@@ -597,21 +594,23 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
     renderedMoveListKey = '';
     currentGameIndex = 0;
     currentPly = 0;
-    playing = true;
+    playing = false;
     skipToEnd = false;
     setText('arena-error', '');
     challenge = initialData;
     showView('arena');
     focusHeading('arena');
     if (challenge) {
+      if (challenge.games.length) currentPly = decodeGame(challenge.games[0]).frames.length - 1;
       renderArena();
-      if (challenge.games.length) schedulePlaybackStep();
     }
     try {
       const { challenge: latest } = await api(`/leaderboard/challenges/${challengeId}`);
       challenge = latest;
+      if (latest.games.length && currentGameIndex === 0 && !playing) {
+        currentPly = decodeGame(latest.games[0]).frames.length - 1;
+      }
       renderArena();
-      if (latest.games.length) schedulePlaybackStep();
       if (latest.status === 'queued' || latest.status === 'running') {
         challengePollTimer = setTimeout(() => void pollChallenge(challengeId), 1000);
       }
@@ -656,51 +655,34 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
 
     $('arena-back')?.addEventListener('click', () => void openLeaderboard());
     $('arena-toggle-play')?.addEventListener('click', () => {
-      if (!challenge?.games[currentGameIndex]) return;
+      const activeGame = challenge?.games[currentGameIndex];
+      if (!activeGame) return;
       skipToEnd = false;
       playing = !playing;
-      const decoded = decodeGame(challenge.games[currentGameIndex]);
+      const decoded = decodeGame(activeGame);
       if (playing && currentPly >= decoded.frames.length - 1) {
-        if (currentGameIndex + 1 < challenge.games.length) {
-          currentGameIndex += 1;
-          currentPly = 0;
-        } else {
-          currentPly = 0;
-        }
+        currentPly = 0;
       }
       renderArena();
       if (playing) schedulePlaybackStep();
       else clearTimeout(playTimer);
     });
-    $('arena-prev-game')?.addEventListener('click', () => {
-      if (!challenge || currentGameIndex <= 0) return;
-      skipToEnd = false;
-      currentGameIndex -= 1;
-      currentPly = 0;
-      playing = true;
-      renderArena();
-      schedulePlaybackStep();
-    });
-    $('arena-next-game')?.addEventListener('click', () => {
-      if (!challenge || currentGameIndex + 1 >= challenge.games.length) return;
-      skipToEnd = false;
-      currentGameIndex += 1;
-      currentPly = 0;
-      playing = true;
-      renderArena();
-      schedulePlaybackStep();
-    });
-    $('arena-skip')?.addEventListener('click', () => {
-      if (!challenge) return;
-      skipToEnd = true;
+    $('arena-jump-start')?.addEventListener('click', () => {
+      const activeGame = challenge?.games[currentGameIndex];
+      if (!activeGame) return;
       clearTimeout(playTimer);
-      if (challenge.games.length) {
-        currentGameIndex = challenge.games.length - 1;
-        currentPly = decodeGame(challenge.games[currentGameIndex]).frames.length - 1;
-      }
-      if (challenge.status === 'completed' || challenge.status === 'failed') {
-        playing = false;
-      }
+      skipToEnd = false;
+      playing = false;
+      currentPly = 0;
+      renderArena();
+    });
+    $('arena-jump-end')?.addEventListener('click', () => {
+      const activeGame = challenge?.games[currentGameIndex];
+      if (!activeGame) return;
+      clearTimeout(playTimer);
+      skipToEnd = false;
+      playing = false;
+      currentPly = decodeGame(activeGame).frames.length - 1;
       renderArena();
     });
     $('arena-speeds')?.addEventListener('click', (event) => {

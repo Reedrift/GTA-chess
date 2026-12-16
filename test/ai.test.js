@@ -100,12 +100,18 @@ test('AI rooms support leveled opponents, spectator view, instant undo, and piec
 
   const created = await player('/api/rooms', 'POST', { color: 'red', aiLevel: 'park' });
   assert.equal(created.status, 200);
-  const room = created.data.room;
+  const setupRoom = created.data.room;
+  assert.equal(setupRoom.status, 'setup');
+  assert.equal(setupRoom.ready.red, false);
+  assert.equal(setupRoom.ready.black, true);
+  assert.equal(setupRoom.myColor, 'red');
+  assert.equal(setupRoom.ai.level, 'park');
+  assert.equal(setupRoom.black.displayName, '东堂葵');
+  assert.equal(setupRoom.red.pieceFont, 'xingkai');
+  const confirmed = await player(`/api/rooms/${setupRoom.code}/controller`, 'POST', { kind: 'human', version: setupRoom.version });
+  assert.equal(confirmed.status, 200);
+  const room = confirmed.data.room;
   assert.equal(room.status, 'playing');
-  assert.equal(room.myColor, 'red');
-  assert.equal(room.ai.level, 'park');
-  assert.equal(room.black.displayName, '东堂葵');
-  assert.equal(room.red.pieceFont, 'xingkai');
 
   // Spectator can watch but cannot take AI seat.
   const watched = await spectator(`/api/rooms/${room.code}`);
@@ -136,9 +142,12 @@ test('AI rooms support leveled opponents, spectator view, instant undo, and piec
   assert.equal(undone.data.room.turn, 'red');
   assert.equal(undone.data.room.undo, null);
 
-  // Human plays black -> AI opens as red automatically.
-  const blackGame = (await player('/api/rooms', 'POST', { color: 'black', aiLevel: 'rookie' })).data.room;
-  assert.equal(blackGame.ai.color, 'red');
+  // Human plays black -> AI opens as red automatically after player confirms start.
+  const blackSetup = (await player('/api/rooms', 'POST', { color: 'black', aiLevel: 'rookie' })).data.room;
+  assert.equal(blackSetup.status, 'setup');
+  assert.equal(blackSetup.ai.color, 'red');
+  const blackGame = (await player(`/api/rooms/${blackSetup.code}/controller`, 'POST', { kind: 'human', version: blackSetup.version })).data.room;
+  assert.equal(blackGame.status, 'playing');
   let opened;
   for (let i = 0; i < 40; i++) {
     await delay(50);
@@ -161,8 +170,12 @@ test('AI rooms support leveled opponents, spectator view, instant undo, and piec
     assert.equal((await spectator('/api/rooms', 'POST', { color: 'red', aiLevel: 'rookie', modelId })).status, 404);
     assert.equal((await player('/api/rooms', 'POST', { color: 'red', modelId })).status, 400);
 
-    const red = (await player('/api/rooms', 'POST', { color: 'red', aiLevel: 'rookie', modelId })).data.room;
-    const black = (await player('/api/rooms', 'POST', { color: 'black', aiLevel: 'rookie', modelId })).data.room;
+    const redSetup = (await player('/api/rooms', 'POST', { color: 'red', aiLevel: 'rookie', modelId })).data.room;
+    const blackSetup = (await player('/api/rooms', 'POST', { color: 'black', aiLevel: 'rookie', modelId })).data.room;
+    assert.equal(redSetup.status, 'setup');
+    assert.equal(blackSetup.status, 'setup');
+    const red = (await player(`/api/rooms/${redSetup.code}/controller`, 'POST', { kind: 'model', modelId, version: redSetup.version })).data.room;
+    const black = (await player(`/api/rooms/${blackSetup.code}/controller`, 'POST', { kind: 'model', modelId, version: blackSetup.version })).data.room;
     assert.equal(red.status, 'playing');
     assert.equal(red.controllers.red.modelId, modelId);
     assert.equal(red.controllers.black.kind, 'ai');
@@ -201,11 +214,14 @@ test('AI rooms support leveled opponents, spectator view, instant undo, and piec
     // Human plays black against own uploaded model as red opponent (solo model room).
     const solo = await player('/api/rooms', 'POST', { color: 'black', opponentModelId: modelId });
     assert.equal(solo.status, 200);
-    assert.equal(solo.data.room.status, 'playing');
+    assert.equal(solo.data.room.status, 'setup');
     assert.equal(solo.data.room.myColor, 'black');
     assert.equal(solo.data.room.soloModel.color, 'red');
     assert.equal(solo.data.room.soloModel.modelId, modelId);
     assert.equal(solo.data.room.red.isModel, true);
+    const soloConfirmed = await player(`/api/rooms/${solo.data.room.code}/controller`, 'POST', { kind: 'human', version: solo.data.room.version });
+    assert.equal(soloConfirmed.status, 200);
+    assert.equal(soloConfirmed.data.room.status, 'playing');
     assert.equal((await spectator(`/api/rooms/${solo.data.room.code}/join`, 'POST', {})).status, 409);
     const soloOpened = await (async () => {
       const deadline = Date.now() + 8000;

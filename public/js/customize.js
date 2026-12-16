@@ -627,6 +627,8 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
       btn.setAttribute('aria-pressed', String(btn.dataset.achFilter === achFilter));
     }
 
+    renderGrandSealBox(data, unlockedSet);
+
     const frag = document.createDocumentFragment();
     let shown = 0;
     for (const group of data.groups || []) {
@@ -674,6 +676,84 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
       frag.append(audioElement('p', 'settings-note', '还没有已解锁的成就，先去下一盘棋吧。'));
     }
     container.replaceChildren(frag);
+  }
+
+  function renderGrandSealBox(data, unlockedSet) {
+    const box = $('ach-seal-box');
+    if (!box) return;
+    const grandId = data.grandAchievementId || 'all_achievements';
+    const prog = data.progress?.[grandId] || { current: 0, target: 34 };
+    const seal = data.customSeal || '';
+    const unlockedGrand = unlockedSet.has(grandId);
+    box.hidden = false;
+    box.textContent = '';
+
+    const head = audioElement('div', 'ach-seal-head');
+    head.append(
+      audioElement('strong', 'ach-seal-title', '全满贯专属名片印章'),
+      audioElement('span', 'ach-seal-badge', seal ? '已永久篆刻' : unlockedGrand ? '可篆刻' : `${prog.current} / ${prog.target}`)
+    );
+    box.append(head);
+
+    if (seal) {
+      const row = audioElement('div', 'ach-seal-locked');
+      row.append(
+        audioElement('span', 'pcard-seal', seal),
+        audioElement('span', 'settings-note', '已永久刻下，展示在个人名片姓名旁（不可更改）。')
+      );
+      box.append(row);
+      return;
+    }
+
+    if (!unlockedGrand) {
+      box.append(audioElement('p', 'settings-note', `达成其余全部 ${prog.target} 项成就后，可自定义一枚 2～6 字的名片朱文印章（刻下后永久不可更改）。`));
+      return;
+    }
+
+    const row = audioElement('div', 'ach-seal-editor');
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.id = 'ach-seal-input';
+    input.maxLength = 6;
+    input.placeholder = '2～6 字，如：绝世臭棋';
+    input.disabled = achievementsSaving;
+    const preview = audioElement('span', 'pcard-seal ach-seal-preview', '印章预览');
+    const submitBtn = audioElement('button', 'button button-primary', '永久刻章');
+    submitBtn.type = 'button';
+    submitBtn.disabled = achievementsSaving;
+    input.addEventListener('input', () => {
+      const val = input.value.trim();
+      preview.textContent = val || '印章预览';
+    });
+    submitBtn.addEventListener('click', () => { void submitCustomSeal(input.value.trim()); });
+    row.append(input, preview, submitBtn);
+    box.append(
+      audioElement('p', 'settings-note', '恭喜集齐全部成就！请谨慎输入 2～6 字专属印章，一经刻下永久不可更改。'),
+      row
+    );
+  }
+
+  async function submitCustomSeal(seal) {
+    if (!achievementsData || achievementsSaving) return;
+    const len = glyphCount(seal);
+    if (len < 2 || len > 6 || /\s/.test(seal)) {
+      setText('achievements-error', '专属印章请填写 2 至 6 个字（不含空格）。');
+      return;
+    }
+    if (!window.confirm(`确认永久篆刻名片印章「${seal}」吗？\n\n印章一经刻下将永久生效，无法再次修改。`)) return;
+    achievementsSaving = true;
+    setText('achievements-error', '');
+    renderAchievements();
+    try {
+      const res = await api('/achievements/seal', 'POST', { seal });
+      achievementsData = { ...achievementsData, customSeal: res.customSeal, canSetSeal: false };
+      notify(`专属印章「${res.customSeal}」已永久篆刻`);
+    } catch (error) {
+      if (!onSessionError(error)) setText('achievements-error', friendly(error));
+    } finally {
+      achievementsSaving = false;
+      renderAchievements();
+    }
   }
 
   async function loadAchievements({ silent = false } = {}) {

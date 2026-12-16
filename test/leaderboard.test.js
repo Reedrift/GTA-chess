@@ -148,10 +148,13 @@ test('model leaderboard enrolls, runs red/black challenges, promotes on higher s
     return null;
   }
 
-  // 8 (m3) challenges 6 (m1) for 4 games (2 red + 2 black).
+  // 8 (m3) challenges 6 (m1) for 4 games (2 red + 2 black); costs 10 偷偷币 entry fee.
+  const bobBeforeCoins = (await bob('/api/economy')).data.economy.coins;
+  const aliceBeforeCoins = (await alice('/api/economy')).data.economy.coins;
   const started = await bob('/api/leaderboard/challenges', 'POST', { challengerModelId: m3, defenderModelId: m1 });
   assert.equal(started.status, 200);
   assert.equal(started.data.challenge.totalGames, 4);
+  assert.equal(started.data.economy.coins, bobBeforeCoins - 10);
 
   const finalChallenge = await waitChallenge(bob, started.data.challenge.id);
   assert.ok(finalChallenge, `challenge did not finish in time: ${stderr}`);
@@ -166,6 +169,17 @@ test('model leaderboard enrolls, runs red/black challenges, promotes on higher s
   assert.equal(finalChallenge.defenderPoints, expectedDefenderPts);
   assert.equal(finalChallenge.challengerPoints + finalChallenge.defenderPoints, 8);
   assert.equal(finalChallenge.succeeded, expectedChallengerPts > expectedDefenderPts);
+
+  // Verify challenge coin settlement ledger entries.
+  const bobAfterEcon = (await bob('/api/economy')).data.economy;
+  const aliceAfterEcon = (await alice('/api/economy')).data.economy;
+  assert.ok(bobAfterEcon.ledger.some((r) => r.kind === 'challenge_fee' && r.delta === -10));
+  if (finalChallenge.succeeded) {
+    assert.ok(bobAfterEcon.ledger.some((r) => r.kind === 'challenge_win' && r.delta === 20));
+  } else {
+    assert.ok(aliceAfterEcon.ledger.some((r) => r.kind === 'challenge_defend' && r.delta === 5));
+    assert.ok(aliceAfterEcon.coins >= aliceBeforeCoins + 5);
+  }
 
   const afterBoard = (await bob('/api/leaderboard')).data.entries;
   if (finalChallenge.succeeded) {
@@ -224,6 +238,21 @@ test('model leaderboard enrolls, runs red/black challenges, promotes on higher s
   assert.equal(compacted.length, expectedAiIds.length + 2);
   assert.deepEqual(compacted.map((e) => e.rank), [1, 2, 3, 4, 5, 6, 7]);
   assert.equal(compacted.some((e) => e.modelId === m2), false);
+
+  // Verify insufficient coins rejects challenge with 409.
+  const poor = client(origin);
+  await register(poor, 'poor-lb@example.test', '穷棋手');
+  const pm = (await poor('/api/models?name=PoorM', 'POST', weights)).data.models[0].id;
+  await poor('/api/leaderboard/enroll', 'POST', { modelId: pm });
+  // Sync welcome + first_model achievement coins first, then set balance below 10.
+  assert.equal((await poor('/api/economy')).status, 200);
+  const { DatabaseSync } = await import('node:sqlite');
+  const rawDb = new DatabaseSync(path.join(directory, 'chess.sqlite'));
+  rawDb.prepare("UPDATE users SET coins = 5 WHERE email = 'poor-lb@example.test'").run();
+  rawDb.close();
+  const poorAttempt = await poor('/api/leaderboard/challenges', 'POST', { challengerModelId: pm, defenderModelId: 'ai:rookie' });
+  assert.equal(poorAttempt.status, 409);
+  assert.equal(poorAttempt.data.code, 'insufficient_coins');
 });
 
 test('Pikafish engine pool enforces the 4-core cap', () => {

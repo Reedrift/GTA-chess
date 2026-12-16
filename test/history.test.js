@@ -135,13 +135,15 @@ test('history is private, pages completed games, and removes both copies when a 
   const { room: agreed } = await ok(bob, `${drawn.route}/draw`, { action: 'accept', version: offer.version });
   assert.equal(agreed.winner, 'draw');
 
-  const { room: ai } = await ok(alice, '/api/rooms', { color: 'red', aiLevel: 'rookie' });
+  const { room: aiSetup } = await ok(alice, '/api/rooms', { color: 'red', aiLevel: 'rookie' });
+  const { room: ai } = await ok(alice, `${roomRoute(aiSetup.code)}/controller`, { kind: 'human', version: aiSetup.version });
   await ok(alice, `${roomRoute(ai.code)}/resign`, {});
   const weights = process.env.CHESS_XIAOZU_TEST_WEIGHTS
     ? await readFile(process.env.CHESS_XIAOZU_TEST_WEIGHTS) : await modelFixture();
   const modelName = 'Replay Model';
   const { models: [{ id: modelId }] } = await ok(alice, `/api/models?name=${encodeURIComponent(modelName)}`, weights);
-  const { room: model } = await ok(alice, '/api/rooms', { color: 'red', aiLevel: 'rookie', modelId });
+  const { room: modelSetup } = await ok(alice, '/api/rooms', { color: 'red', aiLevel: 'rookie', modelId });
+  const { room: model } = await ok(alice, `${roomRoute(modelSetup.code)}/controller`, { kind: 'model', modelId, version: modelSetup.version });
   await ok(alice, `${roomRoute(model.code)}/resign`, {});
 
   const modelFriend = await friendRoom(bob, alice, { kind: 'human' }, { kind: 'model', modelId });

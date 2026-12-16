@@ -64,7 +64,23 @@ export function createAiDialog() {
     const select = $('create-opponent');
     if (select && select.value) selectedOpponent = select.value;
 
-    const buttonText = selectedOpponent === 'friend' ? '创建房间' : '开始对局';
+    const isFriend = selectedOpponent === 'friend';
+    const wagerField = $('create-wager-field');
+    const wagerSelect = $('create-wager');
+    const controllerSelect = $('create-controller');
+    if (wagerField) wagerField.hidden = !isFriend;
+    if (!isFriend && wagerSelect) wagerSelect.value = '0';
+    const wager = isFriend ? Number(wagerSelect?.value || 0) : 0;
+    if (controllerSelect) {
+      if (wager > 0) {
+        controllerSelect.value = '';
+        controllerSelect.disabled = true;
+      } else {
+        controllerSelect.disabled = false;
+      }
+    }
+
+    const buttonText = isFriend ? (wager > 0 ? `创建彩头局（${wager} 币）` : '创建房间') : '开始对局';
     setText('create-start', buttonText);
   }
 
@@ -103,6 +119,9 @@ export function createAiDialog() {
       selectedOpponent = $('create-opponent').value || 'friend';
       renderSelection();
     });
+    $('create-wager')?.addEventListener('change', () => {
+      renderSelection();
+    });
   }
 
   function getSelection() {
@@ -121,10 +140,12 @@ export function createAiDialog() {
         ...(selfModelId ? { modelId: selfModelId } : {})
       };
     }
+    const wager = Number($('create-wager')?.value || 0);
     return {
       color: selectedSide,
-      hostKind: selfModelId ? 'model' : 'human',
-      ...(selfModelId ? { hostModelId: selfModelId } : {})
+      hostKind: wager > 0 ? 'human' : (selfModelId ? 'model' : 'human'),
+      ...(wager === 0 && selfModelId ? { hostModelId: selfModelId } : {}),
+      ...(wager > 0 ? { wager } : {})
     };
   }
 

@@ -196,6 +196,13 @@ test('preview models always use legal moves and remain private to their owner', 
   assert.equal(created.status, 200);
   const code = created.data.room.code;
   assert.equal(Object.hasOwn(created.data.room, 'filterLegal'), false);
+  const confirmed = await owner.request(`/api/rooms/${code}/controller`, 'POST', {
+    kind: 'model',
+    modelId: input.modelId,
+    version: created.data.room.version
+  });
+  assert.equal(confirmed.status, 200);
+  assert.equal(confirmed.data.room.status, 'playing');
   const deadline = Date.now() + 8000;
   let opening;
   do {

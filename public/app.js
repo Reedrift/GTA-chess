@@ -6,6 +6,7 @@ import { createBoardController } from './js/board.js';
 import { createCustomizeController } from './js/customize.js';
 import { createLeaderboardController } from './js/leaderboard.js';
 import { createProfileCardController } from './js/profile-card.js';
+import { createShopController } from './js/shop.js';
 import { $, audioElement, dialog, focusHeading, notify, other, setText, side } from './js/dom.js';
 import { makePiece } from './js/pieces.js';
 import { initialBoard, legalMoves } from './rules.js';
@@ -34,12 +35,13 @@ let reviewPly = null;
 let controllerKey = '';
 let controllerLoadKey = '';
 let controllerPending = null;
+let startConfirmDismissedCode = null;
 
 function players() { return { red: room?.red, black: room?.black }; }
 const modelAt = (game, color) => game?.controllers?.[color]?.kind === 'model' ? game.controllers[color] : null;
 const hasArchivedModel = (game) => Object.values(game?.controllers ?? {}).some((seat) => seat?.kind === 'model' && seat.archived === true);
 const chosenController = (controller) => controller?.kind === 'model' ? `model:${controller.modelId}` : controller?.kind === 'human' ? 'human' : '';
-const canChooseController = (game) => game?.controllers && game.myColor && ['waiting', 'setup'].includes(game.status);
+const canChooseController = (game) => Boolean(game?.controllers && game.myColor && game.status === 'setup');
 
 function canMove(game = room) {
   return reviewPly === null && view === 'game' && game?.status === 'playing' && !busyMove && !game.winner && !game.undo
@@ -77,7 +79,11 @@ const boardController = createBoardController({
 
 const customize = createCustomizeController({
   getState: () => ({ user, view }),
-  setUser: (next) => { user = next; },
+  setUser: (next) => {
+    const prevEcon = user?.economy;
+    user = next ? { ...next, economy: next.economy ?? prevEcon } : null;
+    if (user && !next?.economy) void shop.refreshEconomy();
+  },
   onRenderAccount: () => renderAccount(),
   onModelsUpdated: () => {
     if (view === 'game') renderController();
@@ -93,11 +99,34 @@ const profileCard = createProfileCardController({
   onSessionError: (error) => handleSessionError(error)
 });
 
+const shop = createShopController({
+  request: (path, { method = 'GET', body, binaryType } = {}) => api(path.replace(/^\/api/, ''), method, body, binaryType),
+  getUser: () => user,
+  setUserEconomy: (econ) => { if (user) user.economy = econ; },
+  getRoom: () => room,
+  getFlipped: () => flipped,
+  showToast: (msg) => notify(msg),
+  setMessage: (el, msg) => {
+    if (!el) return;
+    el.textContent = msg || '';
+    el.hidden = !msg;
+  },
+  openDialog: (el) => { if (el?.id) dialog(el.id); },
+  closeDialog: (el) => { if (el?.open) el.close(); }
+});
+
 const leaderboard = createLeaderboardController({
   showView: (next) => showView(next),
   goLobby: () => goLobby(),
   openModelsSettings: () => customize.open({ models: true }),
   onOpenProfile: (userId) => void profileCard.open(userId),
+  onEconomyUpdate: (econ) => {
+    if (user && econ) {
+      user.economy = econ;
+      shop.renderSummary(econ);
+    }
+  },
+  onEconomyRefresh: () => { void shop.refreshEconomy(); },
   onSessionError: (error) => handleSessionError(error)
 });
 
@@ -138,7 +167,13 @@ function openResultDialog(game, musicActive) {
   const title = interrupted ? '模型无法继续对局' : draw ? '双方握手言和' : `${side(game.winner)} · ${playerName(game.winner)} 获胜`;
   setText('result-heading', heading);
   setText('result-title', title);
-  setText('result-detail', `${resultReason(game)} · 共 ${game.history.length} 步`);
+  let detailText = `${resultReason(game)} · 共 ${game.history.length} 步`;
+  if (game.wager > 0 && game.wagerLocked) {
+    if (draw || interrupted) detailText += ` · 彩头 ${game.wager} 币已原路退还`;
+    else if (game.myColor) detailText += game.winner === game.myColor ? ` · 赢得彩头 +${game.wager} 偷偷币` : ` · 失去彩头 -${game.wager} 偷偷币`;
+    else detailText += ` · 彩头局 ${game.wager} 币`;
+  }
+  setText('result-detail', detailText);
   const avatar = $('result-avatar');
   if (avatar) {
     if (draw) {
@@ -166,9 +201,10 @@ function renderStatus(game = boardView()) {
     line = '等一位棋友';
     detail = game.myColor ? '复制邀请，叫同学来下棋' : '对局尚未开始';
   } else if (game.status === 'setup') {
-    line = '等待双方选定出战方式';
-    detail = game.myColor && game.controllers?.[game.myColor] ? '你已选定，等待对方确认'
-      : game.myColor ? '请选择亲自下棋或自己的模型' : '双方确认后开局';
+    line = '开局确认';
+    const myReady = Boolean(game.myColor && game.ready?.[game.myColor]);
+    detail = myReady ? '你已确认，等待对方确认开局'
+      : game.myColor ? '请核对双方对战方式后确认开局' : '等待双方确认开局';
   } else if (game.undo) {
     line = '等待悔棋确认';
     detail = `${side(game.undo.requestedBy)}申请悔棋`;
@@ -249,47 +285,128 @@ async function saveHostRoomSettings() {
   }
 }
 
-function renderController() {
-  const form = $('controller-form');
-  form.hidden = !canChooseController(room);
-  if (form.hidden) return;
-  const color = room.myColor;
-  const controller = room.controllers[color];
-  const selectedChoice = controller?.archived ? '' : chosenController(controller);
-  const select = $('controller-choice');
-  const models = customize.availableModels();
-  const options = [['', '请选择'], ['human', '亲自下棋'], ...models.map(({ id, name }) => [`model:${id}`, `模型：${name}`])];
-  if (selectedChoice && !options.some(([value]) => value === selectedChoice)) {
-    options.push([selectedChoice, `模型：${controller.name}`]);
-  }
-  const key = `${room.code}/${color}/${selectedChoice}`;
-  const signature = JSON.stringify(options);
-  if (controllerKey !== key || select.dataset.options !== signature) {
-    const next = controllerKey === key && options.some(([value]) => value === select.value) ? select.value : selectedChoice;
-    select.replaceChildren(...options.map(([value, name]) => new Option(name, value)));
-    select.options[0].disabled = true;
-    select.value = next;
-    select.dataset.options = signature;
-    controllerKey = key;
-  }
-  const pending = controllerPending?.route === routeVersion && controllerPending.code === room.code;
-  select.disabled = pending;
-  $('controller-confirm').disabled = pending || !select.value || select.value === selectedChoice;
-  setText('controller-help', selectedChoice ? '已确认，可在开局前更换。'
-    : customize.isLoadingModels() ? '正在读取模型…'
-    : customize.hasModelLibrary() && !models.length ? '暂无可用于好友对局的模型。'
-    : '双方确认后开局。');
+function closeStartConfirmDialog() {
+  const el = $('start-confirm-dialog');
+  if (el?.open) el.close();
 }
 
-async function updateController(event) {
-  event.preventDefault();
+function describeController(ctrl) {
+  if (!ctrl) return '待选择';
+  if (ctrl.kind === 'ai') return `人机：${ctrl.name || room?.ai?.name || 'AI'}`;
+  if (ctrl.archived) return `${ctrl.name}（已归档）`;
+  return ctrl.kind === 'model' ? `模型：${ctrl.name}` : '亲自下棋';
+}
+
+function renderController() {
+  const active = canChooseController(room);
+  const dlg = $('start-confirm-dialog');
+  const reopenBtn = $('open-start-confirm');
+
+  if (!active) {
+    if (reopenBtn) reopenBtn.hidden = true;
+    closeStartConfirmDialog();
+    return;
+  }
+
+  const color = room.myColor;
+  const oppColor = other(color);
+  const isWager = room.wager > 0;
+  const controller = room.controllers[color];
+  const oppController = room.controllers[oppColor];
+  const myReady = Boolean(room.ready?.[color]);
+  const selectedChoice = controller?.archived ? '' : chosenController(controller);
+
+  for (const s of ['red', 'black']) {
+    const readyFlag = Boolean(room.ready?.[s]);
+    const labelName = playerName(s);
+    setText(`setup-${s}-name`, `${side(s)} · ${labelName}`);
+    setText(`setup-${s}-mode`, describeController(room.controllers[s]));
+    const readyEl = $(`setup-${s}-ready`);
+    if (readyEl) {
+      readyEl.textContent = readyFlag ? '已确认' : '待确认';
+      readyEl.dataset.ready = String(readyFlag);
+    }
+  }
+  const wagerNote = $('setup-wager-note');
+  if (wagerNote) {
+    if (isWager) {
+      wagerNote.textContent = `本局彩头：${room.wager} 偷偷币（仅限双方亲自下棋，均确认后冻结彩头并开局）`;
+      wagerNote.hidden = false;
+    } else {
+      wagerNote.hidden = true;
+    }
+  }
+
+  const select = $('controller-choice');
+  const field = $('controller-choice-field');
+  if (field) field.hidden = isWager;
+
+  if (!isWager) {
+    const models = customize.availableModels();
+    const options = [['human', '亲自下棋'], ...models.map(({ id, name }) => [`model:${id}`, `模型：${name}`])];
+    if (selectedChoice && !options.some(([value]) => value === selectedChoice)) {
+      options.push([selectedChoice, `模型：${controller.name}`]);
+    }
+    const key = `${room.code}/${color}/${selectedChoice}`;
+    const signature = JSON.stringify(options);
+    if (controllerKey !== key || select.dataset.options !== signature) {
+      const next = controllerKey === key && options.some(([value]) => value === select.value)
+        ? select.value
+        : (selectedChoice || 'human');
+      select.replaceChildren(...options.map(([value, name]) => new Option(name, value)));
+      select.value = next;
+      select.dataset.options = signature;
+      controllerKey = key;
+    }
+  }
+
+  const pending = controllerPending?.route === routeVersion && controllerPending.code === room.code;
+  const currentChoice = isWager ? 'human' : (select.value || 'human');
+  const choiceChanged = currentChoice !== selectedChoice;
+  const isSolo = Boolean(room.ai || room.soloModel);
+  const oppPicked = isWager || isSolo || Boolean(oppController && !oppController.archived);
+
+  select.disabled = pending || isWager;
+  const confirmBtn = $('controller-confirm');
+  if (isSolo) {
+    confirmBtn.textContent = '确认开局';
+    confirmBtn.disabled = pending;
+    setText('controller-help', '核对双方对战方式无误后点击「确认开局」，即可开始对局。');
+  } else if (isWager) {
+    confirmBtn.textContent = myReady ? '等待对方确认…' : '确认开局';
+    confirmBtn.disabled = pending || myReady;
+    setText('controller-help', myReady ? '你已确认，等待对方点击「确认开局」。' : '彩头局仅限双方亲自下棋，双方均确认后冻结彩头并开局。');
+  } else if (!oppPicked) {
+    confirmBtn.textContent = myReady ? '等待对方确认…' : '确认开局';
+    confirmBtn.disabled = pending || (myReady && !choiceChanged);
+    setText('controller-help', '对方尚未选定出战方式；若对方更换方式，双方需重新确认。');
+  } else {
+    confirmBtn.textContent = choiceChanged && myReady ? '更换并重新确认' : myReady ? '等待对方确认…' : '确认开局';
+    confirmBtn.disabled = pending || (myReady && !choiceChanged);
+    setText(
+      'controller-help',
+      myReady && !choiceChanged
+        ? '你已确认，等待对方点击「确认开局」（若更改出战方式需重新确认）。'
+        : '请核对双方对战方式后点击「确认开局」，双方均确认后正式开局。'
+    );
+  }
+
+  if (dlg && !dlg.open && startConfirmDismissedCode !== room.code) {
+    dialog('start-confirm-dialog');
+  }
+  if (reopenBtn) reopenBtn.hidden = Boolean(dlg?.open);
+}
+
+async function submitController({ confirm = true } = {}) {
   const game = room;
-  const choice = $('controller-choice').value;
-  if (!choice || $('controller-confirm').disabled || !canChooseController(game)) return;
+  if (!game || !canChooseController(game)) return;
+  const isWager = game.wager > 0;
+  const choice = isWager ? 'human' : ($('controller-choice').value || 'human');
+  if (controllerPending?.route === routeVersion && controllerPending?.code === game.code) return;
   setText('controller-error', '');
   const request = { route: routeVersion, code: game.code };
   const current = () => request.route === routeVersion && request.code === room?.code && view === 'game';
-  const choiceData = choice === 'human' ? { kind: 'human' } : { kind: 'model', modelId: choice.slice(6) };
+  const choiceData = choice === 'human' ? { kind: 'human', confirm } : { kind: 'model', modelId: choice.slice(6), confirm };
   const send = (snapshot) => api(`/rooms/${request.code}/controller`, 'POST', { ...choiceData, version: snapshot.version });
   controllerPending = request;
   renderController();
@@ -301,10 +418,16 @@ async function updateController(event) {
       const latest = (await api(`/rooms/${request.code}`)).room;
       if (!current()) return;
       acceptRoom(latest);
-      if (!canChooseController(room) || chosenController(room.controllers[room.myColor]) !== chosenController(game.controllers[game.myColor])) throw error;
+      if (!canChooseController(room)) throw error;
       response = await send(room);
     }
-    if (current()) acceptRoom(response.room);
+    if (current()) {
+      if (response.economy && user) {
+        user.economy = response.economy;
+        shop.renderSummary(response.economy);
+      }
+      acceptRoom(response.room);
+    }
   } catch (error) {
     if (!current() || handleSessionError(error, request.code)) return;
     setText('controller-error', friendly(error));
@@ -317,6 +440,12 @@ async function updateController(event) {
       schedulePoll();
     }
   }
+}
+
+async function updateController(event) {
+  event.preventDefault();
+  if ($('controller-confirm').disabled) return;
+  await submitController({ confirm: true });
 }
 
 function renderUndo() {
@@ -374,6 +503,15 @@ function renderMute() {
 function renderControls() {
   setText('room-code', room.code);
   setText('room-state', room.myColor ? ({ waiting: '待入座', setup: '待开局', playing: '对局中', finished: '已结束' })[room.status] : '观战中');
+  const wagerBadge = $('room-wager');
+  if (wagerBadge) {
+    if (room.wager > 0) {
+      wagerBadge.textContent = `彩头 ${room.wager} 币`;
+      wagerBadge.hidden = false;
+    } else {
+      wagerBadge.hidden = true;
+    }
+  }
   $('room-code').hidden = false;
   $('room-filter').hidden = room.filterLegal !== true;
   $('copy-invite').hidden = false;
@@ -427,13 +565,16 @@ function showView(next) {
     pollFailures = 0;
     controllerLoadKey = '';
     controllerKey = '';
+    startConfirmDismissedCode = null;
     reviewPly = null;
     clearSelection();
     clearTimeout(pollTimer);
     closeResultDialog();
+    closeStartConfirmDialog();
     setResultMusicState(false);
     audioEffects.setBackground(null, false);
     audioEffects.stop();
+    shop.onRoomUpdate(null);
   }
 }
 
@@ -442,6 +583,7 @@ function goLobby({ preserveInvite = false } = {}) {
   if (!preserveInvite) updateRoomURL(null);
   showView('lobby');
   renderAccount();
+  if (user) void shop.refreshEconomy();
   focusHeading('lobby');
 }
 
@@ -493,7 +635,10 @@ function acceptRoom(next, { enter = false } = {}) {
     && previous.history.length === next.history.length && previous.turn === next.turn && !next.undo && !next.winner;
   if (!drawOnlyChange && (different || next.version !== previous.version)) clearSelection();
   if (different || (reviewPly !== null && reviewPly >= next.history.length)) reviewPly = null;
-  if (different || changedSeat) setText('controller-error', '');
+  if (different || changedSeat) {
+    setText('controller-error', '');
+    startConfirmDismissedCode = null;
+  }
   room = next;
   connectionLost = false;
   pollFailures = 0;
@@ -510,6 +655,7 @@ function acceptRoom(next, { enter = false } = {}) {
     if (different || enteringGame) focusHeading('game');
   }
   render();
+  shop.onRoomUpdate(next);
   if (canChooseController(next)) {
     const key = `${next.code}/${next.myColor}`;
     if (key !== controllerLoadKey) {
@@ -523,11 +669,16 @@ function acceptRoom(next, { enter = false } = {}) {
   if (!enter && view === 'game') {
     if (next.myColor && reviewPly === null) captureDelta(previous, next);
     if (next.myColor && previous?.drawOffer && !next.drawOffer && !next.winner) notify('求和申请已结束');
+    if (next.wager > 0 && previous && !previous.wagerLocked && next.wagerLocked) {
+      void shop.refreshEconomy();
+    }
     if (reviewPly === null && previous && !previous.winner && next.winner) {
+      if (next.wager > 0) void shop.refreshEconomy();
       const musicActive = ['red', 'black'].includes(next.winner) && !!next.myColor
         ? audioEffects.result(next.winner, next.myColor, user?.sounds?.result, () => setResultMusicState(false))
         : false;
       openResultDialog(next, musicActive);
+      void shop.refreshEconomy();
     }
   }
 }
@@ -710,6 +861,7 @@ function renderAccount() {
   for (const id of ['lobby-avatar', 'profile-avatar']) {
     $(id)?.replaceChildren(...(user ? [makePiece({ color: 'red', type: 'k' }, user)] : []));
   }
+  shop.renderSummary(user?.economy);
 }
 
 async function authSubmit(event) {
@@ -809,7 +961,11 @@ function renderRoomDirectory() {
     } else {
       description.append(audioElement('strong', 'public-room-name', entry.hostName || '房主'));
     }
-    description.append(audioElement('span', 'public-room-status', entry.status === 'playing' ? '对弈中' : '等待中'));
+    const statusWrap = audioElement('span', 'public-room-status', entry.status === 'playing' ? '对弈中' : '等待中');
+    description.append(statusWrap);
+    if (entry.wager > 0) {
+      description.append(audioElement('span', 'wager-badge public-room-wager', `彩头 ${entry.wager} 币`));
+    }
     const actions = audioElement('div', 'public-room-actions');
     for (const [action, label, enabled] of [['join', '对弈', entry.canJoin], ['watch', '观战', entry.canWatch]]) {
       const button = audioElement('button', 'button button-secondary', label);
@@ -900,16 +1056,21 @@ async function connectRoom(code, options = {}) {
       ...(options.opponentModelId ? { opponentModelId: options.opponentModelId } : {}),
       ...(options.modelId ? { modelId: options.modelId } : {}),
       ...(options.hostKind ? { hostKind: options.hostKind } : {}),
-      ...(options.hostModelId ? { hostModelId: options.hostModelId } : {})
+      ...(options.hostModelId ? { hostModelId: options.hostModelId } : {}),
+      ...(options.wager > 0 ? { wager: options.wager } : {})
     };
     const data = await api(destination, 'POST', payload);
     if (version !== routeVersion) return;
+    if (data.economy && user) {
+      user.economy = data.economy;
+      shop.renderSummary(data.economy);
+    }
     $('room-dialog').close();
     $('create-dialog')?.close();
     acceptRoom(data.room, { enter: true });
     if (!code) {
       const oppName = data.room.ai?.name || data.room.soloModel?.name;
-      notify(oppName ? `已开始对弈 · ${oppName}` : '房间已创建');
+      notify(oppName ? `请核对双方对战方式后确认开局 · ${oppName}` : data.room.wager > 0 ? `彩头局已创建（${data.room.wager} 偷偷币）` : '房间已创建');
     }
     schedulePoll();
   } catch (error) {
@@ -930,7 +1091,9 @@ function rematchCurrent() {
     ? { color: room.myColor || other(room.ai.color), aiLevel: room.ai.level, modelId }
     : room?.soloModel
       ? { color: room.myColor || other(room.soloModel.color), opponentModelId: room.soloModel.modelId, modelId }
-      : {};
+      : room?.wager > 0
+        ? { color: room.myColor || 'red', hostKind: 'human', wager: room.wager }
+        : {};
   closeResultDialog();
   audioEffects.stop();
   setResultMusicState(false);
@@ -1017,8 +1180,11 @@ function bind() {
   $('auth-form').addEventListener('submit', authSubmit);
   $('send-email-code').addEventListener('click', () => void sendEmailCode());
   $('logout').addEventListener('click', logout);
-  $('open-customize').addEventListener('click', () => customize.open());
-  document.querySelector('.lobby-player')?.addEventListener('click', () => {
+  $('open-customize').addEventListener('click', () => {
+    customize.open();
+    void shop.refreshEconomy();
+  });
+  $('lobby-player-card-btn')?.addEventListener('click', () => {
     if (user?.id) void profileCard.open(user.id);
   });
   for (const color of ['red', 'black']) {
@@ -1034,7 +1200,29 @@ function bind() {
   $('controller-form').addEventListener('submit', updateController);
   $('controller-choice').addEventListener('change', () => {
     setText('controller-error', '');
-    renderController();
+    if (room && canChooseController(room) && !(room.wager > 0)) {
+      void submitController({ confirm: false });
+    } else {
+      renderController();
+    }
+  });
+  $('start-confirm-leave')?.addEventListener('click', () => {
+    closeStartConfirmDialog();
+    void leaveForLobby();
+  });
+  $('open-start-confirm')?.addEventListener('click', () => {
+    if (room && canChooseController(room)) {
+      startConfirmDismissedCode = null;
+      renderController();
+      dialog('start-confirm-dialog');
+    }
+  });
+  $('start-confirm-dialog')?.addEventListener('close', () => {
+    if (room && canChooseController(room)) {
+      startConfirmDismissedCode = room.code;
+      const reopenBtn = $('open-start-confirm');
+      if (reopenBtn) reopenBtn.hidden = false;
+    }
   });
   $('open-room').addEventListener('click', () => openRoom());
   $('lobby-create').addEventListener('click', openCreateDialog);

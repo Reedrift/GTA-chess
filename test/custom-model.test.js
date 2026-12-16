@@ -156,6 +156,10 @@ test('custom JSON + NPZ model uploads, validates, plays AI room, and challenges 
   // Play a solo AI room with the custom model
   const roomRes = await req('/api/rooms', 'POST', { color: 'red', aiLevel: 'rookie', modelId: model.id });
   assert.equal(roomRes.status, 200);
+  assert.equal(roomRes.data.room.status, 'setup');
+  const startRes = await req(`/api/rooms/${roomRes.data.room.code}/controller`, 'POST', { kind: 'model', modelId: model.id, version: roomRes.data.room.version });
+  assert.equal(startRes.status, 200);
+  assert.equal(startRes.data.room.status, 'playing');
   let playedMove = false;
   for (let i = 0; i < 60; i++) {
     await delay(100);

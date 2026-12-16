@@ -27,6 +27,7 @@
     <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
     <symbol id="i-book" viewBox="0 0 24 24"><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M9.5 8h5"/><path d="M9.5 12H16"/><path d="M9.5 16H14"/></symbol>
     <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></symbol>
+    <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
     <symbol id="chess-rook" viewBox="0 0 32 32"><path d="M3.3 20.3v-4.7l4.1-5.6h7.2v-2a1.6 1.6 0 0 1 1.6-1.6h10.9a1.6 1.6 0 0 1 1.6 1.6v12.3H3.3Zm0 0v2h3.3m6.3 0h8m6.2 0h1.6v-2M6.3 15.4h8.3v-5.3" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.6" cy="22.9" r="3.2" fill="currentColor"/><circle cx="24.1" cy="22.9" r="3.2" fill="currentColor"/></symbol>
     <symbol id="chess-horse" viewBox="0 0 32 32"><path d="M8 5.1l4.3 2.6 2.8-2.7 1.1 4.3c5.6 2.5 8.8 7.3 8.8 14.4H9.2c.6-3.4 2.7-5.6 5.2-7.2l-4 .8-2.1 2-4.6-3 3.8-5.6.5-5.6Z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8.2 27h18.6" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/><circle cx="11.1" cy="12.2" r="1" fill="#f7efda"/></symbol>
@@ -71,14 +72,19 @@
       <h1 class="entry-title" id="lobby-heading" tabindex="-1">臭棋篓子杯</h1>
       <p class="entry-subtitle">Golden Toilet Award</p>
       <div class="lobby-player">
-        <div id="lobby-avatar" class="identity-avatar" aria-hidden="true"></div>
-        <strong id="lobby-name"></strong>
+        <button class="lobby-player-id" id="lobby-player-card-btn" type="button" title="查看个人名片">
+          <div id="lobby-avatar" class="identity-avatar" aria-hidden="true"></div>
+          <strong id="lobby-name"></strong>
+        </button>
       </div>
       <div class="lobby-actions">
         <button class="button button-primary" id="lobby-create" type="button">创建房间</button>
         <button class="button button-secondary" id="open-room" type="button">加入房间</button>
         <button class="button button-secondary" id="open-leaderboard" type="button">模型排行</button>
-        <button class="button button-secondary" id="open-customize" type="button">个人设置</button>
+        <div class="lobby-actions-split">
+          <button class="button button-secondary" id="open-shop" type="button">小卖部</button>
+          <button class="button button-secondary" id="open-customize" type="button">个人设置</button>
+        </div>
       </div>
       <nav class="lobby-links" aria-label="棋社文档与仓库">
         <a href="/rules-doc.html" target="_blank" rel="noopener">对弈规则</a>
@@ -106,6 +112,7 @@
           <div class="river-label red" id="river-red">楚河</div>
           <div class="river-label black" id="river-black">汉界</div>
           <div class="board-targets" id="board-targets"></div>
+          <div class="board-emote-layer" id="board-emote-layer" aria-live="polite"></div>
         </div>
       </div>
 
@@ -121,16 +128,7 @@
         <span class="turn-chip" aria-hidden="true"><span></span></span>
         <div><strong id="status-line">等待棋手</strong><p id="status-detail"></p></div>
       </div>
-      <div class="room-meta"><span id="room-state">在线房间</span><code id="room-code" hidden></code><span class="room-filter" id="room-filter" hidden>合法着法过滤</span></div>
-      <form id="controller-form" class="controller-form" aria-label="出战方式" hidden>
-        <label class="field" for="controller-choice">你的出战方式</label>
-        <div class="controller-inputs">
-          <select id="controller-choice" required aria-describedby="controller-help"></select>
-          <button class="button button-primary" id="controller-confirm" type="submit">确认</button>
-        </div>
-        <p class="controller-help" id="controller-help"></p>
-        <p class="form-error" id="controller-error" role="alert" hidden></p>
-      </form>
+      <div class="room-meta"><span id="room-state">在线房间</span><span class="wager-badge" id="room-wager" hidden></span><code id="room-code" hidden></code><span class="room-filter" id="room-filter" hidden>合法着法过滤</span><button class="button button-primary setup-reopen-btn" id="open-start-confirm" type="button" hidden>开局确认</button></div>
     </div>
 
     <section class="match-actions" aria-label="棋局操作">
@@ -139,6 +137,7 @@
         <button id="copy-invite" class="tool-button" type="button" title="复制邀请链接" hidden><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>复制邀请</span></button>
         <button id="take-seat" class="tool-button" type="button" title="加入对弈" hidden><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>加入对弈</span></button>
         <button id="mute-game" class="tool-button" type="button" title="静音" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-volume"/></svg><span data-mute-label>静音</span></button>
+        <button id="emote-toggle" class="tool-button" type="button" title="发送表情" hidden><svg class="icon" aria-hidden="true"><use href="#i-smile"/></svg><span>表情</span></button>
         <button id="undo" class="tool-button" type="button" title="悔棋" hidden><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg><span>悔棋</span></button>
         <button id="flip-board" class="tool-button" type="button" title="翻转棋盘"><svg class="icon" aria-hidden="true"><use href="#i-flip"/></svg><span>翻转</span></button>
         <button id="rematch" class="tool-button" type="button" title="重开一局" hidden><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>重开一局</span></button>
@@ -315,11 +314,10 @@
               <button class="button button-secondary" type="button" data-speed="50" aria-pressed="false">极速</button>
             </div>
             <div class="arena-playback-buttons">
-              <button class="button button-secondary" id="arena-prev-game" type="button">上一局</button>
-              <button class="button button-primary" id="arena-toggle-play" type="button">暂停</button>
-              <button class="button button-secondary" id="arena-next-game" type="button">下一局</button>
+              <button class="button button-secondary" id="arena-jump-start" type="button">开局</button>
+              <button class="button button-primary" id="arena-toggle-play" type="button">播放</button>
+              <button class="button button-secondary" id="arena-jump-end" type="button">终局</button>
             </div>
-            <button class="button button-secondary form-button" id="arena-skip" type="button">直出结果</button>
           </div>
 
           <div class="lb-panel arena-record-card">
@@ -337,7 +335,17 @@
   <dialog class="dialog customize-dialog" id="customize-dialog" aria-labelledby="customize-heading">
     <div class="dialog-content">
       <header class="dialog-header"><h2 id="customize-heading">个人设置</h2><button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
-      <div class="account-session" id="account-session"><div class="identity-avatar" id="profile-avatar" aria-hidden="true"></div><strong id="account-name"></strong></div>
+      <div class="account-session" id="account-session">
+        <div class="identity-avatar" id="profile-avatar" aria-hidden="true"></div>
+        <strong id="account-name"></strong>
+        <div class="account-session-econ">
+          <button class="coin-pill" id="account-coins-btn" type="button" title="打开小卖部">
+            <span class="coin-label">偷偷币</span>
+            <span id="account-coin-count">0</span>
+          </button>
+          <button class="checkin-btn" id="account-checkin-btn" type="button">签到</button>
+        </div>
+      </div>
       <form class="dialog-form" id="customize-form">
         <div class="field-pair"><label class="field">棋手昵称<input id="customize-name" name="displayName" maxlength="12" autocomplete="nickname" placeholder="最多 12 字"></label><label class="field">河界署名<input id="customize-river" name="riverName" maxlength="14" placeholder="显示在楚河汉界"></label></div>
         <details class="settings-fold" id="piece-settings">
@@ -410,6 +418,7 @@
               </div>
             </div>
             <p class="form-error" id="achievements-error" role="alert" hidden></p>
+            <div class="ach-seal-box" id="ach-seal-box" hidden></div>
             <div class="ach-groups" id="achievements-list"></div>
           </div>
         </details>
@@ -437,6 +446,14 @@
         <label class="field" for="create-controller">己方出战
           <select id="create-controller"><option value="">亲自下棋</option></select>
         </label>
+        <label class="field" id="create-wager-field" for="create-wager">对局彩头
+          <select id="create-wager">
+            <option value="0">常规对局（无彩头）</option>
+            <option value="5">5 偷偷币</option>
+            <option value="10">10 偷偷币</option>
+            <option value="20">20 偷偷币</option>
+          </select>
+        </label>
         <p class="form-error" id="create-error" role="alert" hidden></p>
         <button class="button button-primary form-button" id="create-start" type="submit">创建房间</button>
       </form>
@@ -457,6 +474,39 @@
         <button class="button button-secondary" id="public-rooms-more" type="button" hidden>加载更多</button>
       </section>
       <p class="form-error" id="room-error" role="alert" hidden></p>
+    </div>
+  </dialog>
+
+  <dialog class="dialog start-confirm-dialog" id="start-confirm-dialog" aria-labelledby="start-confirm-heading">
+    <div class="dialog-content">
+      <header class="dialog-header">
+        <h2 id="start-confirm-heading">开局确认</h2>
+        <button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </header>
+      <form id="controller-form" class="dialog-form start-confirm-form">
+        <div class="setup-matchup" id="setup-matchup">
+          <div class="setup-side" id="setup-red">
+            <span class="setup-side-label red" id="setup-red-name">红方</span>
+            <strong class="setup-side-mode" id="setup-red-mode">待选择</strong>
+            <span class="setup-side-ready" id="setup-red-ready">待确认</span>
+          </div>
+          <div class="setup-side" id="setup-black">
+            <span class="setup-side-label" id="setup-black-name">黑方</span>
+            <strong class="setup-side-mode" id="setup-black-mode">待选择</strong>
+            <span class="setup-side-ready" id="setup-black-ready">待确认</span>
+          </div>
+          <p class="setup-wager-note" id="setup-wager-note" hidden></p>
+        </div>
+        <label class="field" id="controller-choice-field" for="controller-choice">己方出战方式
+          <select id="controller-choice" aria-describedby="controller-help"></select>
+        </label>
+        <p class="controller-help" id="controller-help"></p>
+        <p class="form-error" id="controller-error" role="alert" hidden></p>
+        <div class="start-confirm-actions">
+          <button class="button button-secondary" id="start-confirm-leave" type="button">退出房间</button>
+          <button class="button button-primary" id="controller-confirm" type="submit">确认开局</button>
+        </div>
+      </form>
     </div>
   </dialog>
 
@@ -508,7 +558,10 @@
         <div class="pcard-identity">
           <div class="identity-avatar pcard-avatar" id="pcard-avatar" aria-hidden="true"></div>
           <div class="pcard-titles">
-            <h2 id="pcard-name">棋手名片</h2>
+            <div class="pcard-name-row">
+              <h2 id="pcard-name">棋手名片</h2>
+              <span class="pcard-seal" id="pcard-seal" hidden></span>
+            </div>
             <span class="pcard-river" id="pcard-river" hidden></span>
           </div>
         </div>
@@ -536,7 +589,7 @@
         <section class="pcard-section" id="pcard-ach-section" aria-label="成就达成">
           <div class="pcard-ach-head">
             <h3 class="pcard-label">成就达成</h3>
-            <span class="pcard-ach-ratio" id="pcard-ach-ratio">0 / 34</span>
+            <span class="pcard-ach-ratio" id="pcard-ach-ratio">0 / 35</span>
           </div>
           <div class="pcard-ach-list" id="pcard-ach-list" hidden></div>
         </section>
@@ -551,6 +604,67 @@
           <ul class="pcard-models-list" id="pcard-models-list" role="list"></ul>
         </section>
       </div>
+    </div>
+  </dialog>
+
+  <dialog class="dialog shop-dialog" id="shop-dialog" aria-labelledby="shop-heading">
+    <div class="dialog-content">
+      <header class="shop-header">
+        <div class="shop-header-left">
+          <h2 id="shop-heading">小卖部</h2>
+        </div>
+        <div class="shop-header-right">
+          <div class="shop-balance" title="当前偷偷币余额">
+            <span class="coin-label">偷偷币</span>
+            <span id="shop-coin-count">0</span>
+          </div>
+          <button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+      </header>
+
+      <div class="shop-checkin-strip">
+        <div class="shop-checkin-meta">
+          <span id="shop-checkin-label">每日签到 +5 偷偷币，连签 7 天额外 +15</span>
+          <span class="shop-streak-pill" id="shop-streak-pill">连签 0 / 7</span>
+        </div>
+        <button class="checkin-btn" id="shop-checkin-btn" type="button">立即签到</button>
+      </div>
+
+      <div class="dialog-tabs shop-tabs" role="tablist" aria-label="小卖部分类">
+        <button id="shop-tab-emotes" type="button" role="tab" aria-selected="true" data-shop-tab="emotes">对弈表情</button>
+        <button id="shop-tab-ledger" type="button" role="tab" aria-selected="false" data-shop-tab="ledger">账本明细</button>
+      </div>
+
+      <p class="form-error" id="shop-error" role="alert" hidden></p>
+
+      <section id="shop-panel-emotes" role="tabpanel" aria-labelledby="shop-tab-emotes">
+        <p class="form-error" id="custom-emote-error" role="alert" hidden></p>
+        <div class="shop-emote-grid" id="shop-emote-grid"></div>
+      </section>
+
+      <section id="shop-panel-ledger" role="tabpanel" aria-labelledby="shop-tab-ledger" hidden>
+        <div class="shop-ledger-head" id="shop-ledger-head">
+          <span>时间</span>
+          <span>明细</span>
+          <span class="shop-ledger-head-delta">变动</span>
+        </div>
+        <ul class="shop-ledger-list" id="shop-ledger-list" role="list"></ul>
+        <p class="shop-empty" id="shop-ledger-empty" hidden>暂无账本记录</p>
+      </section>
+    </div>
+  </dialog>
+
+  <dialog class="dialog emote-dialog" id="emote-dialog" aria-labelledby="emote-dialog-heading">
+    <div class="dialog-content">
+      <header class="emote-dialog-header">
+        <h2 id="emote-dialog-heading">发送表情</h2>
+        <div class="emote-dialog-header-right">
+          <button type="button" class="emote-picker-shop-link" id="emote-picker-shop">更多表情 →</button>
+          <button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+      </header>
+      <p class="emote-cooldown-hint" id="emote-cooldown-hint" hidden>表情冷却中，稍候片刻即可再发</p>
+      <div class="emote-dialog-grid" id="emote-picker-grid"></div>
     </div>
   </dialog>
 

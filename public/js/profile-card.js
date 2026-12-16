@@ -23,6 +23,8 @@ export function createProfileCardController({ onSessionError }) {
     setText('pcard-name', '读取中…');
     setText('pcard-river', '');
     $('pcard-river').hidden = true;
+    const sealElInit = $('pcard-seal');
+    if (sealElInit) { sealElInit.textContent = ''; sealElInit.hidden = true; }
     $('pcard-avatar').replaceChildren();
     $('pcard-body').hidden = true;
     dialog('profile-card-dialog');
@@ -34,6 +36,18 @@ export function createProfileCardController({ onSessionError }) {
       const skin = { pieces: card.pieces || {}, pieceFont: card.pieceFont || '' };
       $('pcard-avatar').replaceChildren(makePiece({ color: 'red', type: 'k' }, skin));
       setText('pcard-name', card.displayName || '棋手');
+
+      const sealEl = $('pcard-seal');
+      if (sealEl) {
+        if (card.customSeal) {
+          sealEl.textContent = card.customSeal;
+          sealEl.title = '全满贯宗师专属印章（永久不可更改）';
+          sealEl.hidden = false;
+        } else {
+          sealEl.textContent = '';
+          sealEl.hidden = true;
+        }
+      }
 
       const riverEl = $('pcard-river');
       if (card.riverName) {

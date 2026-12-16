@@ -1,11 +1,13 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AI_LEVELS, createEngine } from './engine.mjs';
 import { createAchievementService } from './lib/achievements.mjs';
 import { createAuthService, rand } from './lib/auth.mjs';
 import { loadConfig } from './lib/config.mjs';
 import { openDatabase } from './lib/db.mjs';
+import { createEconomyService, MAX_CUSTOM_EMOTE_BYTES } from './lib/economy.mjs';
 import {
   applySecurityHeaders,
   buildStaticPaths,
@@ -38,9 +40,10 @@ const store = openDatabase(config.dbPath, { maxModels: config.maxModels });
 const sounds = openSoundStore(store.db);
 const engine = createEngine(config.pikafish);
 const auth = createAuthService({ config, store, sounds, smtp });
-const rooms = createRoomService({ config, store, sounds, auth, engine, modelRuntime });
-const leaderboard = createLeaderboardService({ store, auth, modelRuntime, engine });
 const achievements = createAchievementService({ store });
+const economy = createEconomyService({ store, achievements, emotesDir: config.emotesDir });
+const rooms = createRoomService({ config, store, sounds, auth, engine, modelRuntime, economy });
+const leaderboard = createLeaderboardService({ store, auth, modelRuntime, engine, economy });
 const staticPaths = buildStaticPaths(config.production);
 
 async function handleModelRoute(req, url, user) {
@@ -249,6 +252,13 @@ async function route(req, res, url) {
     if (result.error) fail(400, result.error);
     return result;
   }
+  if (method === 'POST' && path === '/api/achievements/seal') {
+    auth.requireUser(user);
+    const { seal } = await readJsonBody(req);
+    const result = achievements.setCustomSeal(user.id, seal);
+    if (result.error) fail(result.status || 400, result.error, result.code);
+    return result;
+  }
   const cardUserId = path.match(/^\/api\/users\/([a-z0-9-]{6,48})\/card$/)?.[1];
   if (method === 'GET' && cardUserId) {
     auth.requireUser(user);
@@ -258,8 +268,69 @@ async function route(req, res, url) {
     return { card };
   }
 
+  if (method === 'GET' && path === '/api/economy') {
+    auth.requireUser(user);
+    return { economy: economy.shopSnapshot(user.id) };
+  }
+  if (method === 'POST' && path === '/api/economy/checkin') {
+    auth.requireUser(user);
+    const result = economy.checkin(user.id);
+    if (result.error) fail(result.status || 400, result.error);
+    return result;
+  }
+  if (method === 'POST' && path === '/api/economy/buy') {
+    auth.requireUser(user);
+    const { itemType, itemId } = await readJsonBody(req);
+    const result = economy.buyItem(user.id, itemType, itemId);
+    if (result.error) fail(result.status || 400, result.error);
+    return result;
+  }
+  if (method === 'PATCH' && path === '/api/economy/emotes') {
+    auth.requireUser(user);
+    const { emoteId, enabled } = await readJsonBody(req);
+    const result = economy.setEmoteVisibility(user.id, emoteId, enabled);
+    if (result.error) fail(result.status || 400, result.error);
+    return result;
+  }
+  const customEmoteSlot = path.match(/^\/api\/custom-emotes\/([1-9]|1[0-9]|20)$/)?.[1];
+  if (customEmoteSlot && method === 'POST') {
+    auth.requireUser(user);
+    auth.limit('custom-emote:' + user.id, 30, 15 * 60_000);
+    const label = shortText(url.searchParams.get('label') || '', 12, '表情配文', true);
+    const data = await rawBody(req, MAX_CUSTOM_EMOTE_BYTES);
+    const result = economy.setCustomEmote(user.id, Number(customEmoteSlot), label, data);
+    if (result.error) fail(result.status || 400, result.error);
+    return result;
+  }
+  if (customEmoteSlot && method === 'PATCH') {
+    auth.requireUser(user);
+    const { label } = await readJsonBody(req);
+    const cleanLabel = shortText(label || '', 12, '表情配文', true);
+    const result = economy.setCustomEmoteLabel(user.id, Number(customEmoteSlot), cleanLabel);
+    if (result.error) fail(result.status || 400, result.error);
+    return result;
+  }
+  if (customEmoteSlot && method === 'DELETE') {
+    auth.requireUser(user);
+    const result = economy.deleteCustomEmote(user.id, Number(customEmoteSlot));
+    if (result.error) fail(result.status || 400, result.error);
+    return result;
+  }
+  const customEmoteImgId = path.match(/^\/api\/custom-emotes\/([a-f0-9]{32})$/)?.[1];
+  if (customEmoteImgId && (method === 'GET' || method === 'HEAD')) {
+    auth.requireUser(user);
+    const img = economy.readCustomEmoteImage(customEmoteImgId);
+    if (!img) fail(404, '表情图片不存在。');
+    return { __image: true, ...img };
+  }
+
   const authResult = await auth.handleAuthRoute(req, res, path, { token, user, ip });
-  if (authResult !== undefined) return authResult;
+  if (authResult !== undefined) {
+    if (authResult?.user?.id) {
+      authResult.user.economy = economy.summaryForUser(authResult.user.id);
+    }
+    return authResult;
+  }
 
   const modelResult = await handleModelRoute(req, url, user);
   if (modelResult !== undefined) return modelResult;
@@ -288,15 +359,36 @@ const server = createServer(async (req, res) => {
       const payload = await route(req, res, url);
       if (Buffer.isBuffer(payload) || payload?.__audio) {
         sendAudioResponse(req, res, payload);
+      } else if (payload?.__image) {
+        res.setHeader('Content-Type', payload.type);
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.setHeader('Content-Length', payload.data.length);
+        res.end(req.method === 'HEAD' ? undefined : payload.data);
       } else {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.end(JSON.stringify(payload));
       }
       return;
     }
+    const emoteAssetId = url.pathname.match(/^\/assets\/emotes\/([a-z0-9_]+)$/)?.[1];
+    if (emoteAssetId && ['GET', 'HEAD'].includes(req.method) && economy.getEmote(emoteAssetId)) {
+      const candidates = [
+        [resolve(config.emotesDir, `${emoteAssetId}.gif`), 'image/gif'],
+        [resolve(config.emotesDir, `${emoteAssetId}.webp`), 'image/webp'],
+        [resolve(config.emotesDir, `${emoteAssetId}.png`), 'image/png']
+      ];
+      const hit = candidates.find(([filePath]) => existsSync(filePath));
+      if (!hit) fail(404, '找不到这个表情。');
+      const buf = readFileSync(hit[0]);
+      res.setHeader('Content-Type', hit[1]);
+      res.setHeader('Cache-Control', config.production ? 'public, max-age=300' : 'no-cache');
+      res.setHeader('Content-Length', buf.length);
+      res.end(req.method === 'HEAD' ? undefined : buf);
+      return;
+    }
     const asset = staticPaths.get(url.pathname);
     if (!asset || !['GET', 'HEAD'].includes(req.method)) fail(404, '找不到这个页面。');
-    sendStaticAsset(req, res, base, asset);
+    sendStaticAsset(req, res, base, asset, { production: config.production });
   } catch (error) {
     if (!(error instanceof HttpError)) console.error(error);
     res.statusCode = error instanceof HttpError ? error.status : (error instanceof TypeError && error.code === 'ERR_INVALID_URL' ? 400 : 500);

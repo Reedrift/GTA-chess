@@ -91,7 +91,7 @@ test('achievements auto-unlock, enforce pin rules, and appear on public profile 
   // Initially 0 unlocked
   const initial = await req('/api/achievements');
   assert.equal(initial.status, 200);
-  assert.equal(initial.data.catalog.length, 34);
+  assert.equal(initial.data.catalog.length, 35);
   assert.equal(Object.keys(initial.data.unlocked).length, 0);
 
   // Cannot pin a locked achievement
@@ -101,7 +101,10 @@ test('achievements auto-unlock, enforce pin rules, and appear on public profile 
   assert.equal((await req('/api/profile', 'PATCH', { displayName: '成就猎人', riverName: '臭棋河', pieces: {}, pieceFont: '' })).status, 200);
 
   // AI room vs rookie resign -> unlocks lose_rookie ONLY (does NOT count toward human-vs-human first_game/first_loss)
-  const aiRoom = (await req('/api/rooms', 'POST', { color: 'red', aiLevel: 'rookie' })).data.room;
+  const aiCreated = (await req('/api/rooms', 'POST', { color: 'red', aiLevel: 'rookie' })).data.room;
+  assert.equal(aiCreated.status, 'setup');
+  const aiRoom = (await req(`/api/rooms/${aiCreated.code}/controller`, 'POST', { kind: 'human', version: aiCreated.version })).data.room;
+  assert.equal(aiRoom.status, 'playing');
   assert.equal((await req(`/api/rooms/${aiRoom.code}/move`, 'POST', { from: 54, to: 45, version: aiRoom.version })).status, 200);
   assert.equal((await req(`/api/rooms/${aiRoom.code}/resign`, 'POST', {})).status, 200);
 
@@ -147,11 +150,51 @@ test('achievements auto-unlock, enforce pin rules, and appear on public profile 
   // Profile card exposes the pinned achievements and total completion ratio
   const cardRes = await req(`/api/users/${userId}/card`);
   assert.equal(cardRes.status, 200);
-  assert.equal(cardRes.data.card.achievementTotal, 34);
+  assert.equal(cardRes.data.card.achievementTotal, 35);
   assert.ok(cardRes.data.card.achievementUnlocked >= 6);
   assert.deepEqual(
     cardRes.data.card.pinnedAchievements.map((a) => a.id),
     ['first_loss', 'lose_rookie', 'first_model']
   );
   assert.equal(cardRes.data.card.pinnedAchievements[0].name, '胜败乃兵家常事');
+
+  // Grandmaster seal cannot be engraved before unlocking all other 34 achievements
+  const earlySeal = await req('/api/achievements/seal', 'POST', { seal: '绝世臭棋' });
+  assert.equal(earlySeal.status, 403);
+
+  // Unlock all 34 prerequisite achievements in DB -> all_achievements auto-unlocks, seal can be engraved ONCE
+  const { DatabaseSync } = await import('node:sqlite');
+  const { ACHIEVEMENTS, GRAND_ACHIEVEMENT_ID } = await import('../lib/achievements.mjs');
+  const rawDb = new DatabaseSync(path.join(directory, 'chess.sqlite'));
+  const ins = rawDb.prepare('INSERT OR IGNORE INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, ?)');
+  const now = Date.now();
+  for (const a of ACHIEVEMENTS) {
+    if (a.id !== GRAND_ACHIEVEMENT_ID) ins.run(userId, a.id, now);
+  }
+  rawDb.close();
+
+  const fullSnap = await req('/api/achievements');
+  assert.equal(fullSnap.status, 200);
+  assert.ok(fullSnap.data.unlocked[GRAND_ACHIEVEMENT_ID]);
+  assert.equal(fullSnap.data.canSetSeal, true);
+
+  // Invalid length rejected with 400
+  assert.equal((await req('/api/achievements/seal', 'POST', { seal: '单' })).status, 400);
+  assert.equal((await req('/api/achievements/seal', 'POST', { seal: '超过六个字的印章' })).status, 400);
+
+  // Valid 4-char seal engraved permanently
+  const sealed = await req('/api/achievements/seal', 'POST', { seal: '绝世臭棋' });
+  assert.equal(sealed.status, 200);
+  assert.equal(sealed.data.customSeal, '绝世臭棋');
+
+  // Cannot be changed once engraved
+  const reseal = await req('/api/achievements/seal', 'POST', { seal: '再次修改' });
+  assert.equal(reseal.status, 409);
+  assert.equal(reseal.data.code, 'seal_locked');
+
+  // Appears on public profile card
+  const sealedCard = await friend(`/api/users/${userId}/card`);
+  assert.equal(sealedCard.status, 200);
+  assert.equal(sealedCard.data.card.customSeal, '绝世臭棋');
+  assert.equal(sealedCard.data.card.achievementUnlocked, 35);
 });
