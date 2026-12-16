@@ -16,6 +16,7 @@ import {
   shortText
 } from './lib/http.mjs';
 import { createRoomService } from './lib/rooms.mjs';
+import { createLeaderboardService } from './lib/leaderboard.mjs';
 import { RULES_VERSION } from './public/rules.js';
 import { backgroundAudioType, effects, maxBackgroundSize, maxWavSize, openSoundStore, results, roles, validWav } from './sounds.mjs';
 import { createModelRuntime, MODEL_ARCHITECTURE, MODEL_MAX_BYTES } from './xiaozu-model.mjs';
@@ -29,6 +30,7 @@ const sounds = openSoundStore(store.db);
 const engine = createEngine(config.pikafish);
 const auth = createAuthService({ config, store, sounds, smtp });
 const rooms = createRoomService({ config, store, sounds, auth, engine, modelRuntime });
+const leaderboard = createLeaderboardService({ store, auth, modelRuntime, engine });
 const staticPaths = buildStaticPaths(config.production);
 
 async function handleModelRoute(req, url, user) {
@@ -64,6 +66,8 @@ async function handleModelRoute(req, url, user) {
     try {
       if (!store.stmts.modelByOwner.get(modelId, user.id)) fail(404, '模型不存在。');
       if (store.stmts.modelInRoom.get(modelId, modelId)) fail(409, '模型正在未结束的房间中使用。');
+      if (leaderboard.isModelBusy(modelId)) fail(409, '模型正在打榜中，请等挑战结束后再删除。');
+      leaderboard.removeModelInTx(modelId);
       store.stmts.deleteModelRooms.run(modelId, modelId, modelId);
       store.stmts.deleteModel.run(modelId, user.id);
       store.db.exec('COMMIT');
@@ -177,6 +181,9 @@ async function route(req, res, url) {
   const roomResult = await rooms.handleRoomRoute(req, url, user);
   if (roomResult !== undefined) return roomResult;
 
+  const leaderboardResult = await leaderboard.handleLeaderboardRoute(req, url, user);
+  if (leaderboardResult !== undefined) return leaderboardResult;
+
   fail(404, '找不到这个页面。');
 }
 
@@ -217,10 +224,15 @@ server.headersTimeout = 10_000;
 auth.startCleanupTimer();
 rooms.restorePresence();
 rooms.startExpirySweep();
+leaderboard.resumePending();
 
-process.once('exit', () => modelRuntime.close());
+process.once('exit', () => {
+  leaderboard.close();
+  modelRuntime.close();
+});
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
+    leaderboard.close();
     engine.close();
     process.exit(0);
   });

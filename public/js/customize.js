@@ -13,7 +13,7 @@ const matchDate = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-
 const matchOutcomes = { win: '胜', draw: '和', loss: '负' };
 const soundRoleName = (type) => type === 'result' ? '胜负' : type === 'music' ? MUSIC.background : ROLE_NAMES[type];
 
-export function createCustomizeController({ getState, setUser, onRenderAccount, onModelsUpdated, onSessionError }) {
+export function createCustomizeController({ getState, setUser, onRenderAccount, onModelsUpdated, onOpenChallenge, onSessionError }) {
   const soundSlots = new Map();
   const stagedSounds = new Map();
   let profileSaving = false;
@@ -241,16 +241,22 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
   }
 
   function matchHistoryRow(match) {
+    const isChallenge = match.kind === 'challenge' && match.challengeId;
     const row = audioElement('li', 'match-history-item');
     const link = audioElement('a', 'match-history-link');
-    link.href = `/?room=${match.code}&replay=1`;
-    link.title = '点击复盘棋局';
+    link.href = isChallenge ? `/?challenge=${match.challengeId}` : `/?room=${match.code}&replay=1`;
+    if (isChallenge) link.dataset.challengeId = match.challengeId;
+    link.title = isChallenge ? `点击复盘打榜${match.score ? `（${match.score.replace(':', ' : ')}）` : ''}` : '点击复盘棋局';
 
     const result = audioElement('span', 'match-history-result', matchOutcomes[match.outcome]);
     result.dataset.outcome = match.outcome;
 
-    const sideTag = audioElement('span', 'match-history-side', match.color === 'red' ? '执红' : '执黑');
-    sideTag.dataset.side = match.color;
+    const sideTag = audioElement(
+      'span',
+      'match-history-side',
+      isChallenge ? '打榜' : match.color === 'red' ? '执红' : '执黑'
+    );
+    sideTag.dataset.side = isChallenge ? 'challenge' : match.color;
 
     const selfName = match.model || getState().user?.displayName || '自己';
     const selfCell = audioElement('span', 'match-history-self', selfName);
@@ -310,7 +316,10 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
         const query = target ? `?${new URLSearchParams({ before: state.cursors[target] })}` : '';
         const { matches, next } = await api(`/history${query}`);
         if (matchHistory !== state) return;
-        const valid = matches.filter((match) => validCode(match.code) && Object.hasOwn(matchOutcomes, match.outcome)).slice(0, 10);
+        const valid = matches.filter((match) => (
+          (validCode(match.code) || (match.kind === 'challenge' && typeof match.challengeId === 'string' && /^[a-f0-9]{24}$/.test(match.challengeId)))
+          && Object.hasOwn(matchOutcomes, match.outcome)
+        )).slice(0, 10);
         state.pages[target] = { matches: valid, next: typeof next === 'string' && next ? next : null };
         if (state.pages[target].next) state.cursors[target + 1] = state.pages[target].next;
       }
@@ -568,9 +577,17 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
       if (matchHistory?.retry != null) void loadMatchHistory(matchHistory.retry, { focusNew: event.detail === 0 });
     });
     $('match-history-list').addEventListener('click', (event) => {
-      if (!event.target.closest('a') || event.defaultPrevented || event.button !== 0
+      const link = event.target.closest('a');
+      if (!link || event.defaultPrevented || event.button !== 0
         || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       if (profileSaving || modelSaving) { event.preventDefault(); return; }
+      const challengeId = link.dataset.challengeId;
+      if (challengeId && onOpenChallenge) {
+        event.preventDefault();
+        $('customize-dialog')?.close();
+        onOpenChallenge(challengeId);
+        return;
+      }
       const url = new URL(location.href);
       url.searchParams.set('settings', 'history');
       const position = matchHistory ? { page: matchHistory.page, cursors: matchHistory.cursors.slice(1, matchHistory.page + 1) } : null;

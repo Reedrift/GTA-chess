@@ -4,6 +4,7 @@ import { api, friendly, validCode } from './js/api.js';
 import { loadAudioLabels, resetAudioLabels, resultTrackLabel } from './js/audio-labels.js';
 import { createBoardController } from './js/board.js';
 import { createCustomizeController } from './js/customize.js';
+import { createLeaderboardController } from './js/leaderboard.js';
 import { $, audioElement, dialog, focusHeading, notify, other, setText, side } from './js/dom.js';
 import { makePiece } from './js/pieces.js';
 import { initialBoard, legalMoves } from './rules.js';
@@ -81,7 +82,17 @@ const customize = createCustomizeController({
     if (view === 'game') renderController();
     if ($('create-dialog')?.open) renderCreateModels();
   },
+  onOpenChallenge: (challengeId) => {
+    void leaderboard.openArena(challengeId);
+  },
   onSessionError: (error, code) => handleSessionError(error, code)
+});
+
+const leaderboard = createLeaderboardController({
+  showView: (next) => showView(next),
+  goLobby: () => goLobby(),
+  openModelsSettings: () => customize.open({ models: true }),
+  onSessionError: (error) => handleSessionError(error)
 });
 
 function renderBoard(game = boardView()) {
@@ -399,7 +410,11 @@ function updateRoomURL(code) {
 
 function showView(next) {
   view = next;
-  for (const section of ['account', 'lobby', 'game']) $(`${section}-view`).hidden = next !== section;
+  for (const section of ['account', 'lobby', 'game', 'leaderboard', 'arena']) {
+    const el = $(`${section}-view`);
+    if (el) el.hidden = next !== section;
+  }
+  if (next !== 'arena') leaderboard.stop();
   if (next !== 'game') {
     room = null;
     connectionLost = false;
@@ -647,6 +662,7 @@ function showAuth(mode = 'login') {
   routeVersion++;
   localPreview = false;
   customize.resetSession();
+  leaderboard.resetSession();
   resetAudioLabels();
   document.querySelectorAll('dialog[open]').forEach((el) => el.close());
   setAuthMode(mode);
@@ -970,9 +986,12 @@ async function enterAuthenticated() {
   void Promise.all([audioEffects.loadDefaults(), loadAudioLabels()])
     .then(([defaults]) => { customize.setDefaultSounds(defaults); });
   if (!aiDialog.isLoaded()) void aiDialog.loadLevels();
+  const challengeId = query.get('challenge');
   if (validCode(invite)) {
     if (query.get('replay') === '1') await watchRoom(invite);
     else await openRoom(invite, { resume: true });
+  } else if (challengeId && /^[a-f0-9]{24}$/.test(challengeId)) {
+    await leaderboard.openArena(challengeId);
   } else if (query.get('settings') === 'history') {
     customize.open({ records: true });
   } else if (query.get('settings') === 'models') {
@@ -988,6 +1007,7 @@ function bind() {
   $('logout').addEventListener('click', logout);
   $('open-customize').addEventListener('click', () => customize.open());
   customize.bind();
+  leaderboard.bind();
   $('controller-form').addEventListener('submit', updateController);
   $('controller-choice').addEventListener('change', () => {
     setText('controller-error', '');
