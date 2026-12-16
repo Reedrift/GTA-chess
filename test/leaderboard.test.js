@@ -95,8 +95,8 @@ test('model leaderboard enrolls, runs red/black challenges, promotes on higher s
     return res.data.user;
   }
 
-  await register(alice, 'alice-lb@example.test', '棋手甲');
-  await register(bob, 'bob-lb@example.test', '棋手乙');
+  const aliceUser = await register(alice, 'alice-lb@example.test', '棋手甲');
+  const bobUser = await register(bob, 'bob-lb@example.test', '棋手乙');
 
   const weights = await modelFixture();
   const m1 = (await alice('/api/models?name=ModelA', 'POST', weights)).data.models[0].id;
@@ -203,6 +203,19 @@ test('model leaderboard enrolls, runs red/black challenges, promotes on higher s
   assert.equal(aiFinal.status, 'completed', aiFinal.error || 'expected completed AI challenge');
   assert.equal(aiFinal.games.length, 4);
   assert.equal(aiFinal.defenderName, '三轮霞');
+
+  // Public player profile card exposes safe public identity + ranked models, never private fields.
+  assert.equal((await guest(`/api/users/${bobUser.id}/card`)).status, 401);
+  const bobCardRes = await alice(`/api/users/${bobUser.id}/card`);
+  assert.equal(bobCardRes.status, 200);
+  const bobCard = bobCardRes.data.card;
+  assert.equal(bobCard.displayName, '棋手乙');
+  assert.equal('email' in bobCard, false);
+  assert.equal('password' in bobCard, false);
+  assert.equal(bobCard.rankedCount, 2);
+  assert.ok(Number.isInteger(bobCard.bestRank));
+  assert.equal(bobCard.rankedModels.length, 2);
+  assert.equal((await alice('/api/users/00000000000000000000000000000000/card')).status, 404);
 
   // Deleting a ranked model automatically removes it from the leaderboard and compacts ranks.
   const delRes = await bob(`/api/models/${m2}`, 'DELETE');

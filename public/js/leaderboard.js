@@ -13,7 +13,7 @@ function formatParamCount(count) {
   return String(count);
 }
 
-export function createLeaderboardController({ showView, goLobby, openModelsSettings, onSessionError }) {
+export function createLeaderboardController({ showView, goLobby, openModelsSettings, onOpenProfile, onSessionError }) {
   let boardData = null;
   let selectedModelId = '';
   let loadingBoard = false;
@@ -160,8 +160,16 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
       const nameEl = audioElement('span', 'lb-model-name', entry.modelName);
       nameEl.title = entry.modelName;
 
-      const ownerEl = audioElement('span', 'lb-owner-name', entry.ownerName);
-      ownerEl.title = entry.ownerName;
+      let ownerEl;
+      if (entry.ownerId && onOpenProfile) {
+        ownerEl = audioElement('button', 'lb-owner-name lb-owner-link', entry.ownerName);
+        ownerEl.type = 'button';
+        ownerEl.title = `查看 ${entry.ownerName} 的名片`;
+        ownerEl.addEventListener('click', () => onOpenProfile(entry.ownerId));
+      } else {
+        ownerEl = audioElement('span', 'lb-owner-name', entry.ownerName);
+        ownerEl.title = entry.ownerName;
+      }
 
       const paramEl = audioElement('span', 'lb-param', formatParamCount(entry.parameters));
       if (Number.isFinite(entry.parameters) && entry.parameters > 0) {

@@ -1215,6 +1215,31 @@ button.lb-rank-pill:disabled { cursor: default; }
 }
 .lb-model-name { font-weight: 700; color: var(--ink); font-size: 14.5px; }
 .lb-owner-name { color: var(--muted); font-size: 13px; }
+.lb-owner-link {
+  justify-self: start;
+  padding: 2px 4px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: color .14s var(--ease-out), background-color .14s var(--ease-out);
+}
+.lb-owner-link:hover { color: var(--ink); background: var(--ink-soft); }
+.public-room-host-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 700;
+  font-size: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.public-room-host-btn:hover { color: var(--red); text-decoration: underline; text-underline-offset: 2px; }
+.lobby-player { cursor: pointer; }
+.lobby-player:hover { border-color: #b4bcab; }
 .lb-param {
   text-align: center;
   color: var(--muted);
@@ -1432,4 +1457,164 @@ button.lb-rank-pill:disabled { cursor: default; }
   .arena-team, .arena-team-challenger, .arena-team-defender { align-items: center; justify-content: center; text-align: center; }
   .arena-matrix-row { grid-template-columns: 1fr; gap: 5px; }
   .arena-matrix-cells { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+
+/* Player Profile Card Modal */
+.pcard-dialog { width: min(100% - 28px, 420px); }
+.pcard-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.pcard-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.pcard-avatar { width: 46px; height: 46px; flex: 0 0 46px; }
+.pcard-avatar .chess-piece { --disc-size: 42px; --glyph-size: 22px; }
+.pcard-titles { display: grid; gap: 2px; min-width: 0; }
+.pcard-titles h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pcard-river { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcard-body { display: grid; gap: 14px; }
+.pcard-stats {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr .85fr;
+  gap: 8px;
+}
+.pcard-stat {
+  display: grid;
+  gap: 3px;
+  padding: 10px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  text-align: center;
+}
+.pcard-stat span { color: var(--muted); font-size: 11.5px; }
+.pcard-stat strong { color: var(--ink); font: 700 13.5px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pcard-section { display: grid; gap: 8px; }
+.pcard-label { margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; }
+.pcard-pieces {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: #fbfbf7;
+}
+.pcard-pieces .chess-piece { --disc-size: 36px; --glyph-size: 18px; }
+.pcard-models-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.pcard-model-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 48px auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--surface-elevated);
+  font-size: 12.5px;
+}
+.pcard-model-rank { color: var(--muted); font: 600 12.5px var(--mono); text-align: center; }
+.pcard-model-name { color: var(--ink); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcard-model-param { color: var(--muted); font: 500 11.5px var(--mono); text-align: right; }
+.pcard-model-rec { color: var(--muted); font: 500 11.5px var(--mono); white-space: nowrap; }
+.pcard-ach-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pcard-ach-ratio {
+  color: var(--ink);
+  font: 600 12.5px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.pcard-ach-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.pcard-ach-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border: 1px solid rgba(169, 50, 40, .28);
+  border-radius: 999px;
+  background: var(--red-soft);
+  color: var(--red);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Achievements Panel in Settings */
+.achievements-panel { display: grid; gap: 12px; }
+.ach-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ach-filters { display: flex; gap: 6px; }
+.ach-filters .button { min-height: 28px; padding: 0 10px; font-size: 11.5px; }
+.ach-filters .button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink-soft); color: var(--ink); }
+.ach-groups { display: grid; gap: 14px; }
+.ach-group { display: grid; gap: 7px; }
+.ach-group-title { margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; }
+.ach-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ach-card {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--surface-elevated);
+  transition: border-color .14s var(--ease-out), background-color .14s var(--ease-out);
+}
+.ach-card.is-unlocked { cursor: pointer; }
+.ach-card.is-unlocked:hover { border-color: #b4bcab; }
+.ach-card.is-pinned { border-color: rgba(169, 50, 40, .42); background: rgba(169, 50, 40, .04); }
+.ach-card.is-locked { opacity: .52; background: var(--surface-subtle); }
+.ach-card input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  flex: 0 0 auto;
+  accent-color: var(--red);
+}
+.ach-card-body { display: grid; gap: 3px; min-width: 0; flex: 1 1 auto; }
+.ach-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.ach-name { color: var(--ink); font-size: 13px; font-weight: 700; line-height: 1.3; }
+.ach-progress {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font: 600 11px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.ach-card.is-unlocked .ach-progress { color: var(--ink); }
+.ach-card.is-pinned .ach-progress { color: var(--red); }
+.ach-desc { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+.ach-bar {
+  height: 4px;
+  margin-top: 2px;
+  border-radius: 999px;
+  background: rgba(31, 51, 41, .1);
+  overflow: hidden;
+}
+.ach-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ink);
+}
+.ach-card.is-pinned .ach-bar-fill { background: var(--red); }
+@media (max-width: 520px) {
+  .ach-grid { grid-template-columns: minmax(0, 1fr); }
 }

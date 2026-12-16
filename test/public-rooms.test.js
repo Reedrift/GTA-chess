@@ -96,8 +96,9 @@ test('public friend rooms separate discovery, invite joining and spectator acces
   assert.deepEqual(await discover(), empty);
   assert.equal((await guest(lookup(created.code))).status, 401);
   assert.equal((await viewer(lookup('invalid room'))).status, 400);
+  const hostId = created.black.id;
   assert.deepEqual(await ok(viewer, lookup(created.code.toUpperCase())), { room: {
-    code: created.code, hostName: 'Host', status: 'waiting', canJoin: true, canWatch: false,
+    code: created.code, hostId, hostName: 'Host', status: 'waiting', canJoin: true, canWatch: false,
   } });
   const invite = `${lookup(created.code)}&resume=1`;
   assert.deepEqual(await ok(viewer, invite), await ok(viewer, lookup(created.code)));
@@ -119,7 +120,7 @@ test('public friend rooms separate discovery, invite joining and spectator acces
   assert.deepEqual((await configure(recruitingOnly)).room.settings, recruitingOnly);
   await assertWatchBlocked(viewer, route);
   assert.deepEqual(await discover(), { rooms: [
-    { code: created.code, hostName: 'Host', status: 'waiting', canJoin: true, canWatch: false },
+    { code: created.code, hostId, hostName: 'Host', status: 'waiting', canJoin: true, canWatch: false },
   ], next: null });
   assert.deepEqual((await configure(closed)).room.settings, closed);
   assert.deepEqual(await discover(), empty);
@@ -135,23 +136,23 @@ test('public friend rooms separate discovery, invite joining and spectator acces
 
   const { room: opened } = await configure(publicSettings);
   assert.deepEqual(await discover(), { rooms: [
-    { code: created.code, hostName: 'Host', status: 'waiting', canJoin: false, canWatch: true },
+    { code: created.code, hostId, hostName: 'Host', status: 'waiting', canJoin: false, canWatch: true },
   ], next: null });
   const { room: ready } = await ok(opponent, `${route}/controller`, { kind: 'human', version: opened.version });
   const { room: full } = await ok(host, `${route}/controller`, { kind: 'human', version: ready.version });
   assert.equal(full.status, 'playing');
   assert.deepEqual(await discover(), { rooms: [
-    { code: created.code, hostName: 'Host', status: 'playing', canJoin: false, canWatch: true },
+    { code: created.code, hostId, hostName: 'Host', status: 'playing', canJoin: false, canWatch: true },
   ], next: null });
   assert.deepEqual(await ok(viewer, lookup(created.code)), { room: {
-    code: created.code, hostName: 'Host', status: 'playing', canJoin: false, canWatch: true,
+    code: created.code, hostId, hostName: 'Host', status: 'playing', canJoin: false, canWatch: true,
   } });
   assert.equal((await viewer(`${route}/join`, {})).status, 409);
   assert.equal((await ok(viewer, route)).room.status, 'playing');
   await configure(recruitingOnly);
   await assertWatchBlocked(viewer, route);
   assert.deepEqual(await discover(), { rooms: [
-    { code: created.code, hostName: 'Host', status: 'playing', canJoin: false, canWatch: false },
+    { code: created.code, hostId, hostName: 'Host', status: 'playing', canJoin: false, canWatch: false },
   ], next: null });
   assert.equal((await ok(host, route)).room.status, 'playing');
   assert.equal((await ok(opponent, route)).room.status, 'playing');

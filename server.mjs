@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AI_LEVELS, createEngine } from './engine.mjs';
+import { createAchievementService } from './lib/achievements.mjs';
 import { createAuthService, rand } from './lib/auth.mjs';
 import { loadConfig } from './lib/config.mjs';
 import { openDatabase } from './lib/db.mjs';
@@ -11,6 +12,7 @@ import {
   fail,
   HttpError,
   rawBody,
+  readJsonBody,
   sendAudioResponse,
   sendStaticAsset,
   shortText
@@ -38,6 +40,7 @@ const engine = createEngine(config.pikafish);
 const auth = createAuthService({ config, store, sounds, smtp });
 const rooms = createRoomService({ config, store, sounds, auth, engine, modelRuntime });
 const leaderboard = createLeaderboardService({ store, auth, modelRuntime, engine });
+const achievements = createAchievementService({ store });
 const staticPaths = buildStaticPaths(config.production);
 
 async function handleModelRoute(req, url, user) {
@@ -234,6 +237,25 @@ async function route(req, res, url) {
   if (method === 'GET' && path === '/api/history') {
     auth.requireUser(user);
     return store.matchHistory(user.id, url.searchParams.get('before'));
+  }
+  if (method === 'GET' && path === '/api/achievements') {
+    auth.requireUser(user);
+    return achievements.snapshot(user.id);
+  }
+  if (method === 'PATCH' && path === '/api/achievements/pinned') {
+    auth.requireUser(user);
+    const { pinned } = await readJsonBody(req);
+    const result = achievements.setPinned(user.id, pinned);
+    if (result.error) fail(400, result.error);
+    return result;
+  }
+  const cardUserId = path.match(/^\/api\/users\/([a-z0-9-]{6,48})\/card$/)?.[1];
+  if (method === 'GET' && cardUserId) {
+    auth.requireUser(user);
+    const card = store.userCard(cardUserId);
+    if (!card) fail(404, '找不到这位棋手。');
+    Object.assign(card, achievements.cardSummaryForUser(cardUserId));
+    return { card };
   }
 
   const authResult = await auth.handleAuthRoute(req, res, path, { token, user, ip });

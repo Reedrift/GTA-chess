@@ -27,6 +27,10 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
   let modelSaving = false;
   let modelArchMode = 'default';
   let matchHistory = null;
+  let achievementsData = null;
+  let achievementsLoading = false;
+  let achievementsSaving = false;
+  let achFilter = 'all';
 
   function setModelArchMode(mode) {
     modelArchMode = mode === 'custom' ? 'custom' : 'default';
@@ -601,6 +605,121 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     void loadModelLibrary().catch((error) => {
       if ($('customize-dialog').open && !onSessionError(error)) setText('models-error', friendly(error));
     });
+    void loadAchievements({ silent: true });
+  }
+
+  function renderAchievements() {
+    const data = achievementsData;
+    const container = $('achievements-list');
+    if (!container) return;
+    if (!data) {
+      setText('achievements-count', '');
+      container.replaceChildren(...(achievementsLoading ? [audioElement('p', 'settings-note', '正在读取成就…')] : []));
+      return;
+    }
+    const unlockedSet = new Set(Object.keys(data.unlocked || {}));
+    const pinnedList = data.pinned || [];
+    const pinnedSet = new Set(pinnedList);
+    const maxPinned = data.maxPinned || 3;
+    setText('achievements-count', `${unlockedSet.size} / ${data.catalog.length}`);
+    setText('ach-pinned-hint', `名片展示 ${pinnedList.length} / ${maxPinned}（勾选已解锁成就）`);
+    for (const btn of document.querySelectorAll('#ach-filters button[data-ach-filter]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.achFilter === achFilter));
+    }
+
+    const frag = document.createDocumentFragment();
+    let shown = 0;
+    for (const group of data.groups || []) {
+      const items = data.catalog.filter((a) => a.group === group.id && (achFilter === 'all' || unlockedSet.has(a.id)));
+      if (!items.length) continue;
+      shown += items.length;
+      const section = audioElement('section', 'ach-group');
+      const unlockedInGroup = data.catalog.filter((a) => a.group === group.id && unlockedSet.has(a.id)).length;
+      const totalInGroup = data.catalog.filter((a) => a.group === group.id).length;
+      const heading = audioElement('h4', 'ach-group-title', `${group.label} · ${unlockedInGroup}/${totalInGroup}`);
+      const grid = audioElement('div', 'ach-grid');
+      for (const item of items) {
+        const isUnlocked = unlockedSet.has(item.id);
+        const isPinned = pinnedSet.has(item.id);
+        const card = document.createElement('label');
+        card.className = `ach-card${isUnlocked ? ' is-unlocked' : ' is-locked'}${isPinned ? ' is-pinned' : ''}`;
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = isPinned;
+        checkbox.disabled = !isUnlocked || achievementsSaving || (!isPinned && pinnedList.length >= maxPinned);
+        checkbox.addEventListener('change', () => void toggleAchievementPin(item.id, checkbox.checked));
+        const prog = data.progress?.[item.id] || { current: isUnlocked ? 1 : 0, target: 1 };
+        const body = audioElement('div', 'ach-card-body');
+        const head = audioElement('div', 'ach-card-head');
+        head.append(
+          audioElement('strong', 'ach-name', item.name),
+          audioElement('span', 'ach-progress', `${prog.current}/${prog.target}`)
+        );
+        body.append(head, audioElement('span', 'ach-desc', item.description));
+        if (prog.target > 1) {
+          const pct = Math.min(100, Math.round((prog.current / prog.target) * 100));
+          const bar = audioElement('div', 'ach-bar');
+          const fill = audioElement('span', 'ach-bar-fill');
+          fill.style.width = `${pct}%`;
+          bar.append(fill);
+          body.append(bar);
+        }
+        card.append(checkbox, body);
+        grid.append(card);
+      }
+      section.append(heading, grid);
+      frag.append(section);
+    }
+    if (!shown) {
+      frag.append(audioElement('p', 'settings-note', '还没有已解锁的成就，先去下一盘棋吧。'));
+    }
+    container.replaceChildren(frag);
+  }
+
+  async function loadAchievements({ silent = false } = {}) {
+    const { user } = getState();
+    if (!user || achievementsLoading) return;
+    achievementsLoading = true;
+    if (!silent) setText('achievements-error', '');
+    renderAchievements();
+    try {
+      achievementsData = await api('/achievements');
+    } catch (error) {
+      if ($('customize-dialog').open && !onSessionError(error) && !silent) {
+        setText('achievements-error', friendly(error));
+      }
+    } finally {
+      achievementsLoading = false;
+      renderAchievements();
+    }
+  }
+
+  async function toggleAchievementPin(id, checked) {
+    if (!achievementsData || achievementsSaving) return;
+    const maxPinned = achievementsData.maxPinned || 3;
+    const prev = achievementsData.pinned || [];
+    const next = checked
+      ? (prev.includes(id) ? prev : [...prev, id])
+      : prev.filter((item) => item !== id);
+    if (next.length > maxPinned) {
+      setText('achievements-error', `名片最多同时展示 ${maxPinned} 个成就。`);
+      renderAchievements();
+      return;
+    }
+    achievementsSaving = true;
+    setText('achievements-error', '');
+    achievementsData = { ...achievementsData, pinned: next };
+    renderAchievements();
+    try {
+      const res = await api('/achievements/pinned', 'PATCH', { pinned: next });
+      if (achievementsData) achievementsData = { ...achievementsData, pinned: res.pinned };
+    } catch (error) {
+      if (achievementsData) achievementsData = { ...achievementsData, pinned: prev };
+      if (!onSessionError(error)) setText('achievements-error', friendly(error));
+    } finally {
+      achievementsSaving = false;
+      renderAchievements();
+    }
   }
 
   function bind() {
@@ -610,6 +729,15 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     $('model-arch-custom')?.addEventListener('click', () => setModelArchMode('custom'));
     $('history-settings').addEventListener('toggle', (event) => {
       if (event.currentTarget.open) openMatchHistory();
+    });
+    $('achievements-settings')?.addEventListener('toggle', (event) => {
+      if (event.currentTarget.open) void loadAchievements();
+    });
+    $('ach-filters')?.addEventListener('click', (event) => {
+      const btn = event.target.closest('button[data-ach-filter]');
+      if (!btn) return;
+      achFilter = btn.dataset.achFilter === 'unlocked' ? 'unlocked' : 'all';
+      renderAchievements();
     });
     for (const [id, direction] of [['match-history-prev', -1], ['match-history-next', 1]]) {
       $(id).addEventListener('click', (event) => {
@@ -673,6 +801,8 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
       modelLibrary = null;
       modelLibraryRequest = null;
       matchHistory = null;
+      achievementsData = null;
+      achFilter = 'all';
     }
   };
 }

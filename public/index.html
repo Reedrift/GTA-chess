@@ -399,6 +399,20 @@
             <div id="models-list"></div>
           </div>
         </details>
+        <details class="settings-fold" id="achievements-settings">
+          <summary>我的成就 <span class="settings-count" id="achievements-count"></span></summary>
+          <div class="settings-fold-body achievements-panel">
+            <div class="ach-toolbar">
+              <span class="settings-note" id="ach-pinned-hint">名片展示 0 / 3（勾选已解锁成就）</span>
+              <div class="ach-filters" id="ach-filters" role="group" aria-label="筛选成就">
+                <button class="button button-secondary" type="button" data-ach-filter="all" aria-pressed="true">全部</button>
+                <button class="button button-secondary" type="button" data-ach-filter="unlocked" aria-pressed="false">已解锁</button>
+              </div>
+            </div>
+            <p class="form-error" id="achievements-error" role="alert" hidden></p>
+            <div class="ach-groups" id="achievements-list"></div>
+          </div>
+        </details>
         <footer class="profile-footer">
           <p class="form-error" id="customize-error" role="alert" hidden></p>
           <button class="button button-secondary" id="logout" type="button"><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg>退出登录</button>
@@ -484,6 +498,58 @@
       <div class="lb-confirm-actions">
         <button class="button button-secondary" type="button" data-close-dialog>取消</button>
         <button class="button button-primary" id="lb-confirm-submit" type="button">开始挑战</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="dialog pcard-dialog" id="profile-card-dialog" aria-labelledby="pcard-name">
+    <div class="dialog-content">
+      <header class="pcard-header">
+        <div class="pcard-identity">
+          <div class="identity-avatar pcard-avatar" id="pcard-avatar" aria-hidden="true"></div>
+          <div class="pcard-titles">
+            <h2 id="pcard-name">棋手名片</h2>
+            <span class="pcard-river" id="pcard-river" hidden></span>
+          </div>
+        </div>
+        <button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </header>
+
+      <p class="form-error" id="pcard-error" role="alert" hidden></p>
+
+      <div class="pcard-body" id="pcard-body" hidden>
+        <div class="pcard-stats">
+          <div class="pcard-stat">
+            <span>对弈战绩</span>
+            <strong id="pcard-wdl">0胜 0和 0负</strong>
+          </div>
+          <div class="pcard-stat">
+            <span>最高排名</span>
+            <strong id="pcard-rank">未上榜</strong>
+          </div>
+          <div class="pcard-stat">
+            <span>上榜模型</span>
+            <strong id="pcard-models-count">0 个</strong>
+          </div>
+        </div>
+
+        <section class="pcard-section" id="pcard-ach-section" aria-label="成就达成">
+          <div class="pcard-ach-head">
+            <h3 class="pcard-label">成就达成</h3>
+            <span class="pcard-ach-ratio" id="pcard-ach-ratio">0 / 34</span>
+          </div>
+          <div class="pcard-ach-list" id="pcard-ach-list" hidden></div>
+        </section>
+
+        <section class="pcard-section" aria-label="棋子样式">
+          <h3 class="pcard-label">棋子样式</h3>
+          <div class="pcard-pieces" id="pcard-pieces"></div>
+        </section>
+
+        <section class="pcard-section" id="pcard-models-section" aria-label="上榜模型" hidden>
+          <h3 class="pcard-label">上榜模型</h3>
+          <ul class="pcard-models-list" id="pcard-models-list" role="list"></ul>
+        </section>
       </div>
     </div>
   </dialog>

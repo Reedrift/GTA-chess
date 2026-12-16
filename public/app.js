@@ -5,6 +5,7 @@ import { loadAudioLabels, resetAudioLabels, resultTrackLabel } from './js/audio-
 import { createBoardController } from './js/board.js';
 import { createCustomizeController } from './js/customize.js';
 import { createLeaderboardController } from './js/leaderboard.js';
+import { createProfileCardController } from './js/profile-card.js';
 import { $, audioElement, dialog, focusHeading, notify, other, setText, side } from './js/dom.js';
 import { makePiece } from './js/pieces.js';
 import { initialBoard, legalMoves } from './rules.js';
@@ -88,10 +89,15 @@ const customize = createCustomizeController({
   onSessionError: (error, code) => handleSessionError(error, code)
 });
 
+const profileCard = createProfileCardController({
+  onSessionError: (error) => handleSessionError(error)
+});
+
 const leaderboard = createLeaderboardController({
   showView: (next) => showView(next),
   goLobby: () => goLobby(),
   openModelsSettings: () => customize.open({ models: true }),
+  onOpenProfile: (userId) => void profileCard.open(userId),
   onSessionError: (error) => handleSessionError(error)
 });
 
@@ -794,10 +800,16 @@ function renderRoomDirectory() {
     const row = audioElement('li', 'public-room-row');
     row.dataset.code = entry.code;
     const description = document.createElement('div');
-    description.append(
-      audioElement('strong', 'public-room-name', entry.hostName || '房主'),
-      audioElement('span', 'public-room-status', entry.status === 'playing' ? '对弈中' : '等待中')
-    );
+    if (entry.hostId) {
+      const hostBtn = audioElement('button', 'public-room-name public-room-host-btn', entry.hostName || '房主');
+      hostBtn.type = 'button';
+      hostBtn.title = `查看 ${entry.hostName || '房主'} 的名片`;
+      hostBtn.addEventListener('click', () => void profileCard.open(entry.hostId));
+      description.append(hostBtn);
+    } else {
+      description.append(audioElement('strong', 'public-room-name', entry.hostName || '房主'));
+    }
+    description.append(audioElement('span', 'public-room-status', entry.status === 'playing' ? '对弈中' : '等待中'));
     const actions = audioElement('div', 'public-room-actions');
     for (const [action, label, enabled] of [['join', '对弈', entry.canJoin], ['watch', '观战', entry.canWatch]]) {
       const button = audioElement('button', 'button button-secondary', label);
@@ -1006,6 +1018,17 @@ function bind() {
   $('send-email-code').addEventListener('click', () => void sendEmailCode());
   $('logout').addEventListener('click', logout);
   $('open-customize').addEventListener('click', () => customize.open());
+  document.querySelector('.lobby-player')?.addEventListener('click', () => {
+    if (user?.id) void profileCard.open(user.id);
+  });
+  for (const color of ['red', 'black']) {
+    $(`${color}-player`)?.addEventListener('click', () => {
+      const target = players()[color];
+      if (target && !target.isAi && !target.isModel && target.id) {
+        void profileCard.open(target.id);
+      }
+    });
+  }
   customize.bind();
   leaderboard.bind();
   $('controller-form').addEventListener('submit', updateController);
