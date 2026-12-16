@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f8f5">
+  <meta name="description" content="臭棋篓子杯 · 中国象棋">
+  <title>臭棋篓子杯 · 中国象棋</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <svg class="symbol-set" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-account" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></symbol>
+    <symbol id="i-volume-off" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></symbol>
+    <symbol id="i-draw" viewBox="0 0 24 24"><path d="m11 17 2 2a1 1 0 1 0 3-3"/><path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4"/><path d="m21 3 1 11h-2"/><path d="M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3"/><path d="M3 4h8"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-flip" viewBox="0 0 24 24"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M9.5 8h5"/><path d="M9.5 12H16"/><path d="M9.5 16H14"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+    <symbol id="chess-rook" viewBox="0 0 32 32"><path d="M3.3 20.3v-4.7l4.1-5.6h7.2v-2a1.6 1.6 0 0 1 1.6-1.6h10.9a1.6 1.6 0 0 1 1.6 1.6v12.3H3.3Zm0 0v2h3.3m6.3 0h8m6.2 0h1.6v-2M6.3 15.4h8.3v-5.3" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.6" cy="22.9" r="3.2" fill="currentColor"/><circle cx="24.1" cy="22.9" r="3.2" fill="currentColor"/></symbol>
+    <symbol id="chess-horse" viewBox="0 0 32 32"><path d="M8 5.1l4.3 2.6 2.8-2.7 1.1 4.3c5.6 2.5 8.8 7.3 8.8 14.4H9.2c.6-3.4 2.7-5.6 5.2-7.2l-4 .8-2.1 2-4.6-3 3.8-5.6.5-5.6Z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8.2 27h18.6" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/><circle cx="11.1" cy="12.2" r="1" fill="#f7efda"/></symbol>
+    <symbol id="chess-elephant" viewBox="0 0 32 32"><path d="M10.1 7.1h8.3c5.5 0 10 4.5 10 10v6.5h-4.9l-1.1-4.7h-4.8l-1.1 4.7h-5.3v-4.3l-1.8 5.9a3 3 0 0 1-5.7-.9v-.9m6.4-16.3a5.9 5.9 0 0 0-5.9 6v6.4m7-12.2v5.5a3 3 0 0 0 3 3h3.2a2 2 0 0 0 2-2 6.5 6.5 0 0 0-6.5-6.5" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="7.8" cy="14.9" r="1.15" fill="currentColor"/></symbol>
+    <symbol id="chess-persimmon" viewBox="0 0 32 32">
+      <path d="M8 11.7c-3.3 1.5-5.3 4.4-5.3 8 0 4.7 3.7 8.1 8.7 8.1h9.2c5 0 8.7-3.4 8.7-8.1 0-3.6-2-6.5-5.3-8" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round"/>
+      <path d="M16 8.5C14 5.6 9.8 6.1 4.3 6.1c.1 2.2 1.4 3.7 3 4.9-.6.8-1 1.7-1.2 2.9 4.6.3 7.5.2 9.9-2.5 2.4 2.7 5.3 2.8 9.9 2.5-.2-1.2-.6-2.1-1.2-2.9 1.6-1.2 2.9-2.7 3-4.9-5.5 0-9.7-.5-11.7 2.4Z" fill="currentColor"/>
+      <path d="M16 9V5.1" fill="none" stroke="currentColor" stroke-width="2.45" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="chess-dog" viewBox="0 0 32 32">
+      <path d="M28.1 14.4c3.3-2.9 2.3-7.2-.9-8.5-2.6-1-5.5.4-6.4 3" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>
+      <path d="M3 11.1h2.1l1.8-2.5c.6-1 1.7-1.6 3.2-1.6h4.3c1 0 1.5.7 1.3 1.6l-.7 3.3c4 .9 7.5-1.2 10.4-.4 2 .6 3.1 2.4 3.1 4.5v5.8c1.4.7 1.8 1.6 1.8 3.3v2.4h-3v-3l-3.8-2.2-1.5-3.1h-8.3l-.5 3.1-2.6 3.3c-.8 1-2.7.9-3.4.4-.5-.5-.5-1.1 0-1.7l3.1-2.9c-1.3-1.7-1.9-4-1.9-6.6H5.5l-.7 1.2c-.3.5-1.1.3-1.2-.2l-.8-2.2c-.7-.6-.7-1.9.2-2.5Z" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M11.5 7.3v3.6a1.7 1.7 0 0 0 3.4 0M15.1 21.9l1.1 5.2m4.6-4.6-1.2 4.6" fill="none" stroke="currentColor" stroke-width="2.05" stroke-linecap="round"/>
+      <circle cx="8.5" cy="10.6" r=".9" fill="currentColor"/>
+    </symbol>
+    <symbol id="chess-cannon" viewBox="0 0 32 32"><circle cx="13.3" cy="19.1" r="8.9" fill="currentColor"/><path d="M16.4 23.9a5.8 5.8 0 0 0 2.7-4.9" fill="none" stroke="#f7efda" stroke-width="1.4" stroke-linecap="round"/><path d="M18.1 12.8c.3-3.7 2.4-5 4.8-5.1m1.8-1.1.9-2.6m1.3 4 2.2-.9m-2.4 3.5 1.5 1.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="chess-soldier" viewBox="0 0 32 32"><path d="m7 4 13.4 14.6 4.7 1L27 25l-3.8.8-1.4 2.4-3.1-6.1L4.3 7.3 4 4h3Zm18 0L11.6 18.6l-4.7 1L5 25l3.8.8 1.4 2.4 3.1-6.1L27.7 7.3 28 4h-3Z" fill="currentColor" stroke="#f7efda" stroke-width=".65" stroke-linejoin="round"/></symbol>
+  </svg>
+
+  <main class="entry-view" id="account-view" hidden>
+    <section class="entry-content" id="account-dialog" aria-labelledby="account-heading">
+      <h1 class="entry-title" id="account-heading" tabindex="-1">臭棋篓子杯</h1>
+      <p class="entry-subtitle">Golden Toilet Award</p>
+      <div class="dialog-tabs" role="tablist" aria-label="账号操作"><button id="login-tab" type="button" role="tab" aria-selected="true">登录</button><button id="register-tab" type="button" role="tab" aria-selected="false">注册</button></div>
+      <form id="auth-form" class="dialog-form">
+        <label class="field">邮箱<input id="auth-email" name="email" type="email" required maxlength="254" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="输入邮箱地址"></label>
+        <label class="field" id="display-name-field" hidden>棋手昵称<input id="auth-display-name" name="displayName" type="text" maxlength="16" autocomplete="nickname" placeholder="输入昵称"></label>
+        <label class="field">密码<input id="auth-password" name="password" type="password" required maxlength="128" autocomplete="current-password" placeholder="输入密码"></label>
+        <div class="email-code-field" id="email-code-field" hidden><label class="field">邮箱验证码<input id="auth-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位验证码"></label><button class="button button-secondary" id="send-email-code" type="button">发送验证码</button></div>
+        <p class="form-message" id="auth-message" role="status" hidden></p>
+        <p class="form-error" id="auth-error" role="alert" hidden></p>
+        <button class="button button-primary form-button" id="auth-submit" type="submit">登录</button>
+      </form>
+    </section>
+  </main>
+
+  <main class="entry-view" id="lobby-view" aria-labelledby="lobby-heading" hidden>
+    <section class="entry-content">
+      <h1 class="entry-title" id="lobby-heading" tabindex="-1">臭棋篓子杯</h1>
+      <p class="entry-subtitle">Golden Toilet Award</p>
+      <div class="lobby-player">
+        <div id="lobby-avatar" class="identity-avatar" aria-hidden="true"></div>
+        <strong id="lobby-name"></strong>
+      </div>
+      <div class="lobby-actions">
+        <button class="button button-primary" id="lobby-create" type="button">创建房间</button>
+        <button class="button button-secondary" id="open-ai" type="button">人机对弈</button>
+        <button class="button button-secondary" id="open-room" type="button">加入房间</button>
+        <button class="button button-secondary" id="open-customize" type="button">个人设置</button>
+      </div>
+      <nav class="lobby-links" aria-label="棋社文档">
+        <a href="/rules-doc.html" target="_blank" rel="noopener">象棋规则</a>
+        <a href="/model-doc.html" target="_blank" rel="noopener">模型接口</a>
+      </nav>
+    </section>
+  </main>
+
+  <main class="layout" id="game-view" aria-labelledby="game-heading" hidden>
+    <h1 class="sr-only" id="game-heading" tabindex="-1">在线对弈</h1>
+    <section class="table-column" aria-label="中国象棋棋盘">
+      <div class="player player-black" id="black-player">
+        <div class="player-avatar" id="black-avatar" aria-hidden="true">黑</div>
+        <div class="player-text"><b id="black-name">黑方</b><span id="black-caption">黑方棋手</span></div>
+        <div class="captured" id="captured-black" aria-label="黑方吃掉的棋子"></div>
+      </div>
+
+      <div class="board-frame">
+        <div class="board" id="board">
+          <svg class="board-grid" viewBox="0 0 540 600" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+            <path class="board-border" d="M30 30H510V570H30Z"/>
+            <path class="board-lines" d="M30 90H510M30 150H510M30 210H510M30 270H510M30 330H510M30 390H510M30 450H510M30 510H510M90 30V270M150 30V270M210 30V270M270 30V270M330 30V270M390 30V270M450 30V270M90 330V570M150 330V570M210 330V570M270 330V570M330 330V570M390 330V570M450 330V570M210 30l120 120m0-120L210 150m0 300 120 120m0-120L210 570"/>
+          </svg>
+          <div class="river-label red" id="river-red">楚河</div>
+          <div class="river-label black" id="river-black">汉界</div>
+          <div class="board-targets" id="board-targets"></div>
+        </div>
+      </div>
+
+      <div class="player player-red is-active" id="red-player">
+        <div class="player-avatar" id="red-avatar" aria-hidden="true">红</div>
+        <div class="player-text"><b id="red-name">红方</b><span id="red-caption">红方棋手</span></div>
+        <div class="captured" id="captured-red" aria-label="红方吃掉的棋子"></div>
+      </div>
+    </section>
+
+    <div class="match-status">
+      <div class="turn-card" role="status" aria-live="polite">
+        <span class="turn-chip" aria-hidden="true"><span></span></span>
+        <div><strong id="status-line">等待棋手</strong><p id="status-detail"></p></div>
+      </div>
+      <div class="room-meta"><span id="room-state">在线房间</span><code id="room-code" hidden></code><span class="room-filter" id="room-filter" hidden>合法着法过滤</span></div>
+      <form id="controller-form" class="controller-form" aria-label="出战方式" hidden>
+        <label class="field" for="controller-choice">你的出战方式</label>
+        <div class="controller-inputs">
+          <select id="controller-choice" required aria-describedby="controller-help"></select>
+          <button class="button button-primary" id="controller-confirm" type="submit">确认</button>
+        </div>
+        <p class="controller-help" id="controller-help"></p>
+        <p class="form-error" id="controller-error" role="alert" hidden></p>
+      </form>
+    </div>
+
+    <section class="match-actions" aria-label="棋局操作">
+      <div class="match-tools">
+        <button id="back-to-lobby" class="tool-button" type="button" title="返回大厅"><svg class="icon back-arrow" aria-hidden="true"><use href="#i-arrow"/></svg><span>返回大厅</span></button>
+        <button id="copy-invite" class="tool-button" type="button" title="复制邀请链接" hidden><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>复制邀请</span></button>
+        <button id="take-seat" class="tool-button" type="button" title="加入对弈" hidden><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>加入对弈</span></button>
+        <button id="mute-game" class="tool-button" type="button" title="静音" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-volume"/></svg><span data-mute-label>静音</span></button>
+        <button id="undo" class="tool-button" type="button" title="悔棋" hidden><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg><span>悔棋</span></button>
+        <button id="flip-board" class="tool-button" type="button" title="翻转棋盘"><svg class="icon" aria-hidden="true"><use href="#i-flip"/></svg><span>翻转</span></button>
+        <button id="rematch" class="tool-button" type="button" title="重开一局" hidden><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>重开一局</span></button>
+        <button id="offer-draw" class="tool-button" type="button" title="提出和棋" aria-controls="draw-panel" hidden><svg class="icon" aria-hidden="true"><use href="#i-draw"/></svg><span>求和</span></button>
+        <button id="resign" class="tool-button" type="button" title="认输"><svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg><span>认输</span></button>
+      </div>
+      <div id="host-room-settings" class="host-room-settings" role="group" aria-label="房间设置" hidden>
+        <label><input id="room-allow-spectators" type="checkbox" role="switch"><span>允许观战</span></label>
+        <label><input id="room-public-recruiting" type="checkbox" role="switch"><span>公开召集</span></label>
+        <p class="form-error" id="room-settings-error" role="alert" hidden></p>
+      </div>
+      <div class="undo-panel" id="undo-panel" hidden>
+        <p id="undo-text" role="status"></p>
+        <div class="inline-actions">
+          <button class="button button-primary" id="undo-accept" type="button" hidden>同意</button>
+          <button class="button button-secondary" id="undo-reject" type="button" hidden>拒绝</button>
+          <button class="button button-secondary" id="undo-cancel" type="button" hidden>撤回</button>
+        </div>
+      </div>
+      <div class="undo-panel" id="draw-panel" role="group" aria-label="和棋请求" hidden>
+        <p id="draw-text" role="status"></p>
+        <div class="inline-actions">
+          <button class="button button-primary" id="draw-accept" type="button" aria-label="同意和棋" hidden>同意</button>
+          <button class="button button-secondary" id="draw-reject" type="button" aria-label="拒绝和棋" hidden>拒绝</button>
+          <button class="button button-secondary" id="draw-cancel" type="button" aria-label="撤回和棋请求" hidden>撤回</button>
+        </div>
+      </div>
+    </section>
+
+    <details class="match-record" open>
+      <summary><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg>棋谱<span class="move-count" id="move-count">0 手</span></summary>
+      <div class="record-body">
+        <div class="move-list" id="move-list" role="log" aria-label="行棋记录"></div>
+        <p class="record-empty" aria-hidden="true">还没有走棋</p>
+      </div>
+    </details>
+  </main>
+
+  <dialog class="dialog customize-dialog" id="customize-dialog" aria-labelledby="customize-heading">
+    <div class="dialog-content">
+      <header class="dialog-header"><h2 id="customize-heading">个人设置</h2><button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <div class="account-session" id="account-session"><div class="identity-avatar" id="profile-avatar" aria-hidden="true"></div><strong id="account-name"></strong></div>
+      <form class="dialog-form" id="customize-form">
+        <div class="field-pair"><label class="field">棋手昵称<input id="customize-name" name="displayName" maxlength="16" autocomplete="nickname" placeholder="你的昵称"></label><label class="field">河界署名<input id="customize-river" name="riverName" maxlength="14" placeholder="显示在楚河汉界"></label></div>
+        <details class="settings-fold" id="piece-settings">
+          <summary>棋子样式</summary>
+          <div class="settings-fold-body piece-settings-body">
+            <div class="customize-section"><span>棋子字样</span><div class="preset-actions" role="group" aria-label="棋面预设"><button class="button button-secondary" id="preset-classic" type="button" aria-pressed="true">经典字样</button><button class="button button-secondary" id="preset-ppt" type="button" aria-pressed="false">偷一偷</button><button class="button button-secondary" id="preset-tian" type="button" aria-pressed="false">舔一舔</button></div></div>
+            <div class="skin-preview" id="skin-preview" aria-label="棋子预览"></div>
+            <div class="piece-fields" id="piece-fields"></div>
+            <div class="font-settings">
+              <div class="customize-section"><span>棋子字体</span><div class="preset-actions font-presets" id="font-presets" role="group" aria-label="棋子字体预设"></div></div>
+              <label class="field">自定义字体名称（可选，需本机已安装）<input id="customize-font" name="pieceFont" maxlength="40" autocomplete="off" spellcheck="false" placeholder="留空使用上方所选字体，也可填如 LXGW WenKai、华文行楷"></label>
+            </div>
+          </div>
+        </details>
+        <details class="settings-fold" id="history-settings">
+          <summary>对弈记录</summary>
+          <div class="settings-fold-body match-history">
+            <ul class="match-history-list" id="match-history-list" role="list" aria-label="已结束的对局"></ul>
+            <p class="match-history-status" id="match-history-message" role="status" hidden></p>
+            <button class="button button-secondary match-history-retry" id="match-history-retry" type="button" hidden>重试</button>
+            <nav class="match-history-pages" id="match-history-pages" aria-label="战绩分页" hidden>
+              <button class="button button-secondary" id="match-history-prev" type="button">上一页</button>
+              <span id="match-history-page" aria-live="polite"></span>
+              <button class="button button-secondary" id="match-history-next" type="button">下一页</button>
+            </nav>
+          </div>
+        </details>
+        <details class="settings-fold" id="audio-settings">
+          <summary>音频特效</summary>
+          <div class="settings-fold-body">
+            <p class="settings-note">自定义胜负和吃子音效每段最多 5 秒。背景音乐支持 12 MB 以内的 MP3、WAV、Ogg 或 M4A。</p>
+            <div id="piece-audio-fields" class="piece-audio-fields"></div>
+          </div>
+        </details>
+        <details class="settings-fold" id="models-settings">
+          <summary>我的模型 <span class="settings-count" id="models-count"></span></summary>
+          <div class="settings-fold-body model-library">
+            <p class="settings-note" id="model-file-hint">仅支持 Xiaozu-M 的 .npz 权重，最大 8 MiB。<a href="/model-doc.html" target="_blank" rel="noopener">模型接口</a></p>
+            <div class="model-fields">
+              <label class="field">模型名称<input id="model-name" form="model-form" maxlength="384" required autocomplete="off" placeholder="给你的模型起个名字"></label>
+              <label class="field">权重文件（.npz）<input id="model-file" form="model-form" type="file" required accept=".npz" aria-describedby="model-file-hint"></label>
+            </div>
+            <button class="button button-secondary" id="model-upload" form="model-form" type="submit">上传模型</button>
+            <p class="form-error" id="models-error" role="alert" hidden></p>
+            <p class="form-message" id="models-message" role="status" hidden></p>
+            <div id="models-list"></div>
+          </div>
+        </details>
+        <footer class="profile-footer">
+          <p class="form-error" id="customize-error" role="alert" hidden></p>
+          <button class="button button-secondary" id="logout" type="button"><svg class="icon" aria-hidden="true"><use href="#i-logout"/></svg>退出登录</button>
+          <button class="button button-primary" id="customize-save" type="submit">保存设置</button>
+        </footer>
+      </form>
+      <form id="model-form"></form>
+    </div>
+  </dialog>
+
+  <dialog class="dialog" id="ai-dialog" aria-labelledby="ai-heading">
+    <div class="dialog-content">
+      <header class="dialog-header"><h2 id="ai-heading">人机对弈</h2><button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <form class="dialog-form" id="ai-form">
+        <label class="field" for="ai-controller">出战方式
+          <select id="ai-controller"><option value="">亲自下棋</option></select>
+        </label>
+        <div class="dialog-tabs" role="radiogroup" aria-label="选择先后手">
+          <button id="ai-side-red" type="button" role="radio" aria-checked="true" aria-selected="true">执红先行</button>
+          <button id="ai-side-black" type="button" role="radio" aria-checked="false" aria-selected="false">执黑后行</button>
+        </div>
+        <div class="ai-levels" id="ai-levels" role="radiogroup" aria-label="选择 AI 难度"></div>
+        <p class="form-error" id="ai-error" role="alert" hidden></p>
+        <button class="button button-primary form-button" id="ai-start" type="submit">开始对局</button>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog class="dialog room-picker-dialog" id="room-dialog" aria-labelledby="room-heading">
+    <div class="dialog-content">
+      <header class="dialog-header"><h2 id="room-heading">加入房间</h2><button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <form class="room-lookup" id="join-form">
+        <label class="field"><span class="sr-only">房间号或邀请链接</span><input id="join-code" name="roomCode" type="text" required maxlength="500" autocapitalize="characters" spellcheck="false" placeholder="粘贴邀请链接或输入房间号"></label>
+        <button class="button button-primary" type="submit">搜索</button>
+      </form>
+      <section class="public-rooms" aria-labelledby="public-rooms-heading">
+        <div class="public-rooms-header"><h3 id="public-rooms-heading">公开房间</h3><button class="button button-secondary" id="public-rooms-refresh" type="button">刷新</button></div>
+        <ul class="public-rooms-list" id="public-rooms-list" role="list"></ul>
+        <p class="public-rooms-status" id="public-rooms-message" role="status" hidden></p>
+        <button class="button button-secondary" id="public-rooms-more" type="button" hidden>加载更多</button>
+      </section>
+      <p class="form-error" id="room-error" role="alert" hidden></p>
+    </div>
+  </dialog>
+
+  <dialog class="dialog result-dialog" id="result-dialog" aria-labelledby="result-heading">
+    <div class="dialog-content">
+      <header class="dialog-header"><h2 id="result-heading">对局结束</h2><button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <div class="result-body">
+        <div class="identity-avatar result-avatar" id="result-avatar" aria-hidden="true"></div>
+        <strong class="result-title" id="result-title"></strong>
+        <p class="result-detail" id="result-detail"></p>
+        <div class="result-music" id="result-music" hidden>
+          <span id="result-music-label">正在播放结算曲目</span>
+          <button class="button button-secondary" id="result-stop-music" type="button"><svg class="icon" aria-hidden="true"><use href="#i-volume-off"/></svg>关闭音乐</button>
+        </div>
+      </div>
+      <div class="result-actions">
+        <button class="button button-primary" id="result-rematch" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>重开一局</button>
+        <button class="button button-secondary" id="result-lobby" type="button">返回大厅</button>
+        <button class="button button-secondary" type="button" data-close-dialog>查看棋局</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

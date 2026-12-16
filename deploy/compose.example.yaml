@@ -1,0 +1,41 @@
+# Example Docker Compose file for self-hosting.
+# Keep this file, .env, audio/, engine/, and var/ OUTSIDE the git checkout directory (./app)
+# so automatic git pulls never overwrite private site settings, audio files, or SQLite data.
+services:
+  chess:
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+    image: gta-chess:local
+    container_name: gta-chess
+    user: "1000:1000"
+    working_dir: /app
+    command: ["node", "/app/server.mjs"]
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 640m
+    cpus: "1.0"
+    pids_limit: 128
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,uid=1000,gid=1000
+    env_file:
+      - .env
+    volumes:
+      - ./app:/app:ro
+      - ./audio:/audio:ro
+      - ./engine:/engine:ro
+      - ./var:/var/lib/chess
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4317/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

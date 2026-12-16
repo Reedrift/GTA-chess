@@ -1,0 +1,23 @@
+[Unit]
+Description=Chess Room
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=chess
+Group=chess
+WorkingDirectory=/opt/chess
+EnvironmentFile=/etc/chess/chess.env
+ExecStart=/usr/bin/node /opt/chess/server.mjs
+Restart=on-failure
+RestartSec=3s
+StateDirectory=chess
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

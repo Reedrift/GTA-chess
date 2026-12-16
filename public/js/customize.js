@@ -1,0 +1,604 @@
+import { audioEffects } from '../audio.js';
+import { api, friendly, validCode } from './api.js';
+import { defaultSlotLabel } from './audio-labels.js';
+import { $, audioElement, dialog, glyphCount, notify, setText, side, svgNS } from './dom.js';
+import { BLANK_FACE, FONT_BY_ID, FONT_PRESETS, makePiece, normalizeFace, ROLE_NAMES, ROLES, TIAN, TOU, TRAD } from './pieces.js';
+
+const EFFECTS = { capture: '吃子声', captured: '被吃声' };
+const RESULTS = { win: '胜利声', loss: '落败声' };
+const MUSIC = { background: '背景音乐' };
+const MAX_MODEL_BYTES = 8 * 1024 * 1024;
+const rateFormat = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 });
+const matchDate = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' });
+const matchOutcomes = { win: '胜', draw: '和', loss: '负' };
+const soundRoleName = (type) => type === 'result' ? '胜负' : type === 'music' ? MUSIC.background : ROLE_NAMES[type];
+
+export function createCustomizeController({ getState, setUser, onRenderAccount, onModelsUpdated, onSessionError }) {
+  const soundSlots = new Map();
+  const stagedSounds = new Map();
+  let profileSaving = false;
+  let defaultSounds = {};
+  let previewSequence = 0;
+  let activePreviewKey = null;
+  let selectedFontPreset = '';
+  let modelLibrary = null;
+  let modelLibraryRequest = null;
+  let modelSaving = false;
+  let matchHistory = null;
+
+  const availableModels = () => (modelLibrary?.models ?? []).filter((model) => !model.archived);
+
+  function formFont() {
+    const custom = $('customize-font')?.value.trim() || '';
+    return custom || selectedFontPreset;
+  }
+
+  function formPieces() {
+    return Object.fromEntries(ROLES.map((type) => {
+      const value = $(`skin-${type}`).value;
+      return [type, value && /^\s$/u.test(value) ? BLANK_FACE : value];
+    }));
+  }
+
+  function renderPreview() {
+    const pieces = formPieces();
+    const tou = ROLES.every((type) => pieces[type] === TOU[type]);
+    const tian = ROLES.every((type) => pieces[type] === TIAN[type]);
+    $('preset-classic').setAttribute('aria-pressed', String(ROLES.every((type) => !pieces[type])));
+    $('preset-ppt').setAttribute('aria-pressed', String(tou));
+    $('preset-tian').setAttribute('aria-pressed', String(tian));
+    for (const type of ROLES) {
+      const input = $(`skin-${type}`);
+      const invalid = glyphCount(pieces[type]) > 1;
+      input.setAttribute('aria-invalid', String(invalid));
+      input.title = pieces[type] === BLANK_FACE ? '棋面留白'
+        : invalid ? '棋面只能填一个字或表情'
+        : type === 'a' && pieces[type] === TOU.a ? '柿子图案' : '';
+    }
+    const color = tou ? 'black' : 'red';
+    const pieceFont = formFont();
+    const customFontText = $('customize-font')?.value.trim() || '';
+    for (const btn of document.querySelectorAll('#font-presets button')) {
+      btn.setAttribute('aria-pressed', String(!customFontText && btn.dataset.fontId === selectedFontPreset));
+    }
+    $('skin-preview').replaceChildren(...ROLES.map((type) => makePiece({ color, type }, { pieces, pieceFont })));
+  }
+
+  function setSkin(preset) {
+    for (const type of ROLES) {
+      const face = normalizeFace(type, preset[type]);
+      $(`skin-${type}`).value = face === BLANK_FACE ? ' ' : (face || '');
+    }
+    renderPreview();
+  }
+
+  function renderSoundSlots() {
+    const { user } = getState();
+    let validating = false;
+    for (const slot of soundSlots.values()) {
+      const customId = user?.sounds?.[slot.type]?.[slot.effect];
+      const staged = stagedSounds.get(slot.key);
+      const theme = defaultSlotLabel(slot.effect, !!defaultSounds[slot.effect]);
+      const music = slot.type === 'music';
+      const available = staged || (staged === null ? theme : customId || theme);
+      slot.state.textContent = slot.validating ? '检查中…'
+        : staged ? staged.name
+        : staged === null ? (music && !theme ? '将移除自定义曲目' : '将恢复默认')
+        : customId ? '自定义'
+        : theme || (music ? '未设置' : '默认');
+      slot.state.title = staged?.name || '';
+      const isPlaying = activePreviewKey === slot.key;
+      slot.preview.textContent = isPlaying ? '停止' : '试听';
+      slot.preview.setAttribute('aria-pressed', String(isPlaying));
+      slot.preview.setAttribute('aria-label', `${isPlaying ? '停止' : '试听'}${slot.label}`);
+      validating ||= !!slot.validating;
+      slot.input.disabled = !!slot.validating || profileSaving;
+      slot.preview.disabled = slot.input.disabled || (music && !available);
+      slot.select.setAttribute('aria-disabled', String(slot.input.disabled));
+      if (music) {
+        slot.clear.textContent = theme ? '恢复默认' : '移除';
+        slot.clear.setAttribute('aria-label', theme ? '恢复默认背景音乐' : '移除背景音乐');
+      }
+      slot.clear.disabled = slot.input.disabled || (!staged && (!customId || staged === null));
+    }
+    $('customize-save').disabled = validating || profileSaving;
+    $('logout').disabled = profileSaving;
+  }
+
+  async function selectSound(slot) {
+    const file = slot.input.files?.[0];
+    slot.input.value = '';
+    if (!file) return;
+    const request = Symbol();
+    slot.validating = request;
+    previewSequence++;
+    activePreviewKey = null;
+    audioEffects.stop();
+    renderSoundSlots();
+    setText('customize-error', '');
+    try {
+      const music = slot.type === 'music';
+      const audio = await (music ? audioEffects.validateBackground(file) : audioEffects.validateFile(file));
+      if (slot.validating === request) stagedSounds.set(slot.key, { audio, name: file.name });
+    } catch (error) {
+      if (slot.validating === request) setText('customize-error', `${slot.label}：${friendly(error)}`);
+    } finally {
+      if (slot.validating === request) {
+        slot.validating = null;
+        renderSoundSlots();
+      }
+    }
+  }
+
+  function setupSoundRole(type) {
+    const music = type === 'music';
+    const row = audioElement('div', music ? 'piece-audio-row piece-audio-music' : 'piece-audio-row');
+    const role = soundRoleName(type);
+    row.append(audioElement('b', 'piece-audio-type', role));
+    for (const [effect, title] of Object.entries(music ? MUSIC : type === 'result' ? RESULTS : EFFECTS)) {
+      const key = `${type}:${effect}`, label = music ? title : `${role}${title}`;
+      const group = audioElement('div', 'audio-slot');
+      group.dataset.role = type;
+      group.dataset.effect = effect;
+      const heading = audioElement('span', 'audio-slot-title', title);
+      const state = audioElement('span', 'audio-state');
+      const actions = audioElement('div', 'audio-actions');
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = music ? '.mp3,.wav,.ogg,.m4a,audio/mpeg,audio/wav,audio/ogg,audio/mp4' : 'audio/*,.mp3,.wav,.ogg,.m4a,.aac,.webm,.flac';
+      input.setAttribute('aria-label', `为${label}选文件`);
+      const select = audioElement('label', 'button button-secondary audio-choose', '选文件');
+      select.append(input);
+      const preview = audioElement('button', 'button button-secondary audio-preview', '试听');
+      const clear = audioElement('button', 'button button-secondary audio-clear', '恢复默认');
+      preview.setAttribute('aria-label', `试听${label}`);
+      preview.setAttribute('aria-pressed', 'false');
+      clear.setAttribute('aria-label', `恢复${label}默认`);
+      const slot = { type, effect, title, key, label, state, select, preview, clear, input, validating: null };
+      soundSlots.set(key, slot);
+      input.addEventListener('change', () => void selectSound(slot));
+      preview.addEventListener('click', async () => {
+        const { user } = getState();
+        const next = ++previewSequence;
+        const stopping = activePreviewKey === key;
+        audioEffects.stop();
+        activePreviewKey = null;
+        renderSoundSlots();
+        if (stopping) return;
+        activePreviewKey = key;
+        renderSoundSlots();
+        setText('customize-error', '');
+        const staged = stagedSounds.get(key);
+        try {
+          await audioEffects.preview(effect, stagedSounds.has(key) ? null : user?.sounds?.[type]?.[effect], staged?.audio);
+        } catch (error) {
+          if (next === previewSequence) setText('customize-error', friendly(error));
+        } finally {
+          if (next === previewSequence && activePreviewKey === key) {
+            activePreviewKey = null;
+            renderSoundSlots();
+          }
+        }
+      });
+      clear.addEventListener('click', () => {
+        const { user } = getState();
+        previewSequence++;
+        activePreviewKey = null;
+        audioEffects.stop();
+        if (user?.sounds?.[type]?.[effect]) stagedSounds.set(key, null);
+        else stagedSounds.delete(key);
+        setText('customize-error', '');
+        renderSoundSlots();
+      });
+      actions.append(select, preview, clear);
+      if (!music) group.append(heading);
+      group.append(state, actions);
+      row.append(group);
+    }
+    $('piece-audio-fields').append(row);
+  }
+
+  function setup() {
+    for (const type of ROLES) {
+      const wrapper = document.createElement('label');
+      wrapper.className = 'piece-field';
+      const role = document.createElement('span');
+      role.className = 'piece-role';
+      role.textContent = ROLE_NAMES[type];
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.name = type;
+      input.id = `skin-${type}`;
+      input.placeholder = TRAD.red[type];
+      input.maxLength = 64;
+      input.autocomplete = 'off';
+      input.addEventListener('input', renderPreview);
+      wrapper.append(role, input);
+      $('piece-fields').append(wrapper);
+      setupSoundRole(type);
+    }
+    setupSoundRole('result');
+    setupSoundRole('music');
+    const fontGroup = $('font-presets');
+    if (fontGroup) {
+      for (const preset of FONT_PRESETS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'button button-secondary';
+        btn.dataset.fontId = preset.id;
+        btn.textContent = preset.label;
+        if (preset.family) btn.style.fontFamily = preset.family;
+        btn.setAttribute('aria-pressed', String(preset.id === ''));
+        btn.addEventListener('click', () => {
+          selectedFontPreset = preset.id;
+          $('customize-font').value = '';
+          renderPreview();
+        });
+        fontGroup.append(btn);
+      }
+    }
+    $('customize-font')?.addEventListener('input', renderPreview);
+  }
+
+  function matchHistoryRow(match) {
+    const row = audioElement('li', 'match-history-item');
+    const link = audioElement('a', 'match-history-link');
+    link.href = `/?room=${match.code}&replay=1`;
+    const result = audioElement('span', 'match-history-result', matchOutcomes[match.outcome]);
+    result.dataset.outcome = match.outcome;
+    const detail = audioElement('span', 'match-history-detail');
+    const colorLabel = match.color === 'red' ? '执红' : '执黑';
+    detail.append(audioElement('span', 'match-history-opponent', `${colorLabel} · ${match.opponent || '对手未登记'}`));
+    const meta = audioElement('span', 'match-history-meta');
+    if (match.model) meta.append(audioElement('span', '', `模型：${match.model}`));
+    if (Number.isFinite(match.finishedAt)) {
+      const date = new Date(match.finishedAt);
+      if (!Number.isNaN(+date)) {
+        const time = audioElement('time', '', matchDate.format(date));
+        time.dateTime = date.toISOString();
+        meta.append(time);
+      }
+    }
+    if (meta.childElementCount) detail.append(meta);
+    const arrow = document.createElementNS(svgNS, 'svg');
+    arrow.setAttribute('class', 'icon match-history-arrow');
+    arrow.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS(svgNS, 'use');
+    use.setAttribute('href', '#i-arrow');
+    arrow.append(use);
+    link.append(result, detail, arrow);
+    row.append(link);
+    return row;
+  }
+
+  function updateMatchHistoryPages() {
+    const state = matchHistory;
+    const page = state?.pages[state.page];
+    $('match-history-pages').hidden = !page?.matches.length;
+    $('match-history-prev').disabled = !state?.page || state.loading;
+    $('match-history-next').disabled = !page?.next || state.loading;
+    $('match-history-retry').hidden = state?.retry == null;
+    setText('match-history-page', page ? `第 ${state.page + 1} 页` : '');
+  }
+
+  async function loadMatchHistory(target = 0, { focusNew = false } = {}) {
+    const { user } = getState();
+    const state = matchHistory;
+    if (!user || !state || state.loading || target < 0 || (target && !state.cursors[target])) return;
+    if (state.pages[target] && target === state.page && state.retry == null) return;
+    const needsFetch = !state.pages[target];
+    state.loading = needsFetch;
+    state.retry = null;
+    if (needsFetch) {
+      updateMatchHistoryPages();
+      setText('match-history-message', '正在读取战绩…');
+    }
+    try {
+      if (needsFetch) {
+        const query = target ? `?${new URLSearchParams({ before: state.cursors[target] })}` : '';
+        const { matches, next } = await api(`/history${query}`);
+        if (matchHistory !== state) return;
+        const valid = matches.filter((match) => validCode(match.code) && Object.hasOwn(matchOutcomes, match.outcome)).slice(0, 10);
+        state.pages[target] = { matches: valid, next: typeof next === 'string' && next ? next : null };
+        if (state.pages[target].next) state.cursors[target + 1] = state.pages[target].next;
+      }
+      state.page = target;
+      const rows = state.pages[target].matches.map(matchHistoryRow);
+      $('match-history-list').replaceChildren(...rows);
+      setText('match-history-message', rows.length ? '' : '还没有已结束的对局。');
+      if (focusNew && rows.length) rows[0].firstElementChild.focus();
+    } catch (error) {
+      if (matchHistory !== state || onSessionError(error)) return;
+      state.retry = target;
+      setText('match-history-message', '暂时无法读取战绩。');
+    } finally {
+      if (matchHistory === state) {
+        state.loading = false;
+        updateMatchHistoryPages();
+        if (state.restore && state.pages[0]) {
+          const page = state.restore;
+          state.restore = 0;
+          if (state.pages[0].next) void loadMatchHistory(page);
+        }
+      }
+    }
+  }
+
+  function openMatchHistory({ restorePosition = false } = {}) {
+    const { user } = getState();
+    if (!user || matchHistory || !$('customize-dialog').open) return;
+    const saved = restorePosition ? history.state?.matchHistory : null;
+    const cursors = Array.isArray(saved?.cursors) && saved.cursors.every((cursor) => typeof cursor === 'string') ? saved.cursors : [];
+    const restore = Number.isInteger(saved?.page) && saved.page > 0 && saved.page <= cursors.length ? saved.page : 0;
+    matchHistory = { loading: false, pages: [], page: 0, retry: null, cursors: [null, ...cursors], restore };
+    $('match-history-list').replaceChildren();
+    setText('match-history-message', '');
+    updateMatchHistoryPages();
+    void loadMatchHistory();
+  }
+
+  function invalidateMatchHistory() {
+    matchHistory = null;
+    if (history.state?.matchHistory) history.replaceState({ ...history.state, matchHistory: null }, '');
+    if ($('history-settings').open) openMatchHistory();
+  }
+
+  function renderModelLibrary() {
+    const panel = $('models-list');
+    const active = document.activeElement;
+    const focusModel = panel.contains(active) ? active.dataset.modelId : null;
+    const hasFocus = panel.contains(active);
+    const items = modelLibrary?.models ?? [];
+    setText('models-count', modelLibrary ? `${items.length} / ${modelLibrary.limit}` : '');
+    $('model-upload').disabled = modelSaving || !!modelLibraryRequest || (modelLibrary && items.length >= modelLibrary.limit);
+    if (!items.length) {
+      const status = modelLibraryRequest ? '正在读取模型…' : modelLibrary ? '还没有上传模型。' : '';
+      panel.replaceChildren(...(status ? [audioElement('p', 'settings-note model-empty', status)] : []));
+    } else {
+      panel.replaceChildren(...items.map((model) => {
+        const item = audioElement('section', 'model-item');
+        const title = audioElement('h3', 'model-title', model.name);
+        if (model.archived) title.append(audioElement('small', 'settings-note', '（已归档）'));
+        const remove = audioElement('button', 'button button-secondary model-remove', '删除');
+        remove.type = 'button';
+        remove.disabled = modelSaving || !!modelLibraryRequest;
+        remove.dataset.modelId = model.id;
+        remove.setAttribute('aria-label', `删除模型 ${model.name}`);
+        remove.addEventListener('click', () => void deleteModel(model));
+        const stats = audioElement('dl', 'model-stats');
+        for (const color of ['red', 'black']) {
+          const { wins, draws, losses } = model.stats[color];
+          const total = wins + draws + losses;
+          const rate = total ? rateFormat.format(wins / total) : '—';
+          stats.append(audioElement('dt', color, side(color)), audioElement('dd', '', `${wins} 胜 · ${draws} 和 · ${losses} 负 · 胜率 ${rate}`));
+        }
+        item.append(title, remove, stats);
+        return item;
+      }));
+    }
+    if (hasFocus && !modelSaving && !modelLibraryRequest) {
+      const target = [...panel.querySelectorAll('[data-model-id]')].find((button) => button.dataset.modelId === focusModel);
+      (target ?? $('model-name')).focus({ preventScroll: true });
+    }
+    onModelsUpdated();
+  }
+
+  async function loadModelLibrary() {
+    if (modelLibraryRequest) return modelLibraryRequest;
+    const { user } = getState();
+    const id = user?.id;
+    if (!id) return;
+    const request = (async () => {
+      try {
+        const data = await api('/models');
+        if (getState().user?.id === id && modelLibraryRequest === request) modelLibrary = data;
+      } finally {
+        if (modelLibraryRequest === request) {
+          modelLibraryRequest = null;
+          renderModelLibrary();
+        }
+      }
+    })();
+    modelLibraryRequest = request;
+    renderModelLibrary();
+    return request;
+  }
+
+  async function saveModelChange(operation, message, { removeId } = {}) {
+    const { user } = getState();
+    if (!user || modelSaving || modelLibraryRequest) return;
+    const id = user.id;
+    modelSaving = true;
+    setText('models-error', '');
+    setText('models-message', '');
+    renderModelLibrary();
+    try {
+      const data = await operation();
+      if (getState().user?.id !== id) return;
+      modelLibrary = data;
+      if (removeId) invalidateMatchHistory();
+      else $('model-form').reset();
+      setText('models-message', message);
+    } catch (error) {
+      if (getState().user?.id === id && !onSessionError(error)) setText('models-error', friendly(error));
+    } finally {
+      modelSaving = false;
+      renderModelLibrary();
+      if (removeId && $('customize-dialog').open) {
+        const button = [...$('models-list').querySelectorAll('[data-model-id]')].find((node) => node.dataset.modelId === removeId);
+        (button ?? $('model-name')).focus({ preventScroll: true });
+      }
+    }
+  }
+
+  async function uploadModel(event) {
+    event.preventDefault();
+    const name = $('model-name').value.trim();
+    const file = $('model-file').files[0];
+    if (!name || glyphCount(name) > 24) {
+      setText('models-error', '请输入模型名称，最多 24 个字。');
+      $('model-name').focus();
+      return;
+    }
+    if (!file || !file.name.toLowerCase().endsWith('.npz') || !file.size || file.size > MAX_MODEL_BYTES) {
+      setText('models-error', '请选择不超过 8 MiB 的 Xiaozu-M .npz 权重文件。');
+      $('model-file').focus();
+      return;
+    }
+    const query = new URLSearchParams({ name });
+    await saveModelChange(() => api(`/models?${query}`, 'POST', file, 'application/octet-stream'), '模型已上传。');
+  }
+
+  async function deleteModel(model) {
+    if (!window.confirm(`删除模型「${model.name}」？\n\n使用该模型的对局记录和回放会从双方的战绩中一并删除，无法恢复。`)) return;
+    await saveModelChange(() => api(`/models/${model.id}`, 'DELETE'), '模型及相关对局记录已删除。', { removeId: model.id });
+  }
+
+  async function saveSkin(event) {
+    event.preventDefault();
+    const { user } = getState();
+    if (!user || profileSaving || [...soundSlots.values()].some((slot) => slot.validating)) return;
+    const body = {
+      displayName: $('customize-name').value.trim(),
+      riverName: $('customize-river').value.trim(),
+      pieces: formPieces(),
+      pieceFont: formFont()
+    };
+    const invalid = ROLES.find((type) => glyphCount(body.pieces[type]) > 1);
+    if (invalid) {
+      setText('customize-error', `${ROLE_NAMES[invalid]}的棋面只能填一个字或表情`);
+      $('piece-settings').open = true;
+      $(`skin-${invalid}`).focus();
+      return;
+    }
+    profileSaving = true;
+    renderSoundSlots();
+    setText('customize-error', '');
+    let savedProfile = false;
+    try {
+      setUser((await api('/profile', 'PATCH', body)).user);
+      savedProfile = true;
+      for (const [key, sound] of stagedSounds) {
+        const { type, effect } = soundSlots.get(key);
+        const query = new URLSearchParams({ role: type, effect });
+        const response = await api(`/sounds?${query}`, sound ? 'POST' : 'DELETE', sound?.audio, sound?.audio?.type);
+        setUser(response?.user || (await api('/me')).user);
+        stagedSounds.delete(key);
+      }
+      onRenderAccount();
+      $('customize-dialog').close();
+      notify('个人资料已保存');
+    } catch (error) {
+      if (onSessionError(error)) return;
+      if (savedProfile) onRenderAccount();
+      setText('customize-error', `${savedProfile ? '部分音效未保存：' : ''}${friendly(error)}`);
+    } finally {
+      profileSaving = false;
+      renderSoundSlots();
+    }
+  }
+
+  function open({ models = false, records = false } = {}) {
+    const { user, view } = getState();
+    if (!user || view !== 'lobby') return;
+    $('piece-settings').open = false;
+    $('history-settings').open = records;
+    $('customize-name').value = user.displayName || '';
+    $('customize-river').value = user.riverName || '';
+    const savedFont = user.pieceFont || '';
+    if (Object.hasOwn(FONT_BY_ID, savedFont)) {
+      selectedFontPreset = savedFont;
+      $('customize-font').value = '';
+    } else {
+      selectedFontPreset = '';
+      $('customize-font').value = savedFont;
+    }
+    setSkin(user.pieces || {});
+    stagedSounds.clear();
+    previewSequence++;
+    activePreviewKey = null;
+    for (const slot of soundSlots.values()) slot.validating = null;
+    renderSoundSlots();
+    onRenderAccount();
+    setText('customize-error', '');
+    setText('models-error', '');
+    setText('models-message', '');
+    dialog('customize-dialog');
+    if (models || records) {
+      $('audio-settings').open = false;
+      if (records) $('models-settings').open = false;
+      const section = $(records ? 'history-settings' : 'models-settings');
+      section.open = true;
+      const summary = section.querySelector('summary');
+      summary.focus({ preventScroll: true });
+      summary.scrollIntoView({ block: 'center' });
+    }
+    if (records) openMatchHistory({ restorePosition: true });
+    void loadModelLibrary().catch((error) => {
+      if ($('customize-dialog').open && !onSessionError(error)) setText('models-error', friendly(error));
+    });
+  }
+
+  function bind() {
+    $('customize-form').addEventListener('submit', saveSkin);
+    $('model-form').addEventListener('submit', uploadModel);
+    $('history-settings').addEventListener('toggle', (event) => {
+      if (event.currentTarget.open) openMatchHistory();
+    });
+    for (const [id, direction] of [['match-history-prev', -1], ['match-history-next', 1]]) {
+      $(id).addEventListener('click', (event) => {
+        if (matchHistory) void loadMatchHistory(matchHistory.page + direction, { focusNew: event.detail === 0 });
+      });
+    }
+    $('match-history-retry').addEventListener('click', (event) => {
+      if (matchHistory?.retry != null) void loadMatchHistory(matchHistory.retry, { focusNew: event.detail === 0 });
+    });
+    $('match-history-list').addEventListener('click', (event) => {
+      if (!event.target.closest('a') || event.defaultPrevented || event.button !== 0
+        || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (profileSaving || modelSaving) { event.preventDefault(); return; }
+      const url = new URL(location.href);
+      url.searchParams.set('settings', 'history');
+      const position = matchHistory ? { page: matchHistory.page, cursors: matchHistory.cursors.slice(1, matchHistory.page + 1) } : null;
+      history.replaceState({ matchHistory: position }, '', url);
+    });
+    $('preset-classic').addEventListener('click', () => setSkin({}));
+    $('preset-ppt').addEventListener('click', () => setSkin(TOU));
+    $('preset-tian').addEventListener('click', () => setSkin(TIAN));
+    $('customize-dialog').addEventListener('cancel', (event) => {
+      if (profileSaving || modelSaving) event.preventDefault();
+    });
+    $('customize-dialog').addEventListener('close', () => {
+      matchHistory = null;
+      const url = new URL(location.href);
+      if (['models', 'history'].includes(url.searchParams.get('settings'))) {
+        url.searchParams.delete('settings');
+        history.replaceState(null, '', url);
+      }
+      previewSequence++;
+      activePreviewKey = null;
+      audioEffects.stop();
+      stagedSounds.clear();
+      for (const slot of soundSlots.values()) slot.validating = null;
+      renderSoundSlots();
+    });
+  }
+
+  return {
+    setup,
+    bind,
+    open,
+    setDefaultSounds: (value) => { defaultSounds = value || {}; renderSoundSlots(); },
+    renderSoundSlots,
+    availableModels,
+    loadModelLibrary,
+    isLoadingModels: () => !!modelLibraryRequest,
+    hasModelLibrary: () => !!modelLibrary,
+    isBusy: () => profileSaving || modelSaving,
+    resetSession: () => {
+      modelLibrary = null;
+      modelLibraryRequest = null;
+      matchHistory = null;
+    }
+  };
+}

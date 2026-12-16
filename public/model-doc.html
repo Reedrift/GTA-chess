@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fafbf9">
+  <title>模型接口 · 臭棋篓子杯</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body>
+  <main class="doc model-doc">
+    <nav aria-label="文档导航"><a href="/">臭棋篓子杯</a><a href="/rules-doc.html">本站对弈规则</a></nav>
+    <h1>模型接口</h1>
+    <p class="intro">本站采用小卒 M（Xiaozu-M）的网络结构。你可以用本站提供的 PyTorch 代码搭建模型，训练后上传自己的权重出战。</p>
+    <nav class="contents" aria-label="本页目录">
+      <a href="#overview">模型结构</a>
+      <a href="#parameters">参数量</a>
+      <a href="#inputs">输入与输出</a>
+      <a href="#position-example">完整局面示例</a>
+      <a href="#make-weights">开发包与权重导出</a>
+      <a href="#weights">权重规格</a>
+      <a href="#runtime">上传与对弈</a>
+    </nav>
+
+    <section class="doc-section" aria-labelledby="overview">
+      <h2 id="overview">模型结构</h2>
+      <p>模型每次读取当前棋面。每格的棋子、位置和攻击特征合成一个 144 维向量，90 个向量依次经过六层 Transformer。</p>
+      <figure class="model-figure">
+        <img src="/xiaozu-m-architecture.svg" width="466" height="694" alt="棋面经嵌入后依次通过六层 Transformer，第六层展开自注意力、SwiGLU 和两条残差。嵌入、各层和输出头都标有参数计算式，全网共 1,597,587 个参数。各维含义见下方参数表。">
+        <figcaption><a href="/xiaozu-m-architecture.svg" target="_blank" rel="noopener">查看原图</a></figcaption>
+      </figure>
+      <p>策略头将起点和终点各投影到 128 维，用缩放点积和偏置给着法打分。值头对 90 格取平均，再给出胜、和、负三项分数。</p>
+    </section>
+
+    <section class="doc-section" aria-labelledby="parameters">
+      <h2 id="parameters">参数量</h2>
+      <p>线性层的权重形状是「输出维数 × 输入维数」，每个输出另有一个偏置。</p>
+
+      <h3 id="params-embeddings">嵌入层</h3>
+      <table class="param-table" aria-labelledby="params-embeddings">
+        <thead><tr><th scope="col">模块</th><th scope="col">算式</th><th scope="col">维度说明</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">棋子嵌入</th><td>15 × 144</td><td>空格和双方各 7 种棋子，各用一个 144 维向量。</td></tr>
+          <tr><th scope="row">位置嵌入</th><td>90 × 144</td><td>棋盘上 90 个位置，每格一个 144 维向量。</td></tr>
+          <tr><th scope="row">攻击嵌入</th><td>(4 + 4 + 6 + 6) × 144</td><td>双方各有 4 档攻击子数和 6 种最低攻击子类别。每项查一个 144 维向量，再相加。</td></tr>
+        </tbody>
+      </table>
+      <p>三张嵌入表合计 18,000 个参数。</p>
+
+      <h3 id="params-block">单层 Transformer</h3>
+      <table class="param-table" aria-labelledby="params-block">
+        <thead><tr><th scope="col">模块</th><th scope="col">算式</th><th scope="col">维度说明</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">RMSNorm</th><td>2 × 144</td><td>注意力和前馈各用一组缩放系数，每组 144 个。</td></tr>
+          <tr><th scope="row">QKV 投影</th><td>3 × 6 × 24 × 144 + 432</td><td>Q、K、V 各有 6 个头，每头 24 维。合计 432 个输出，每个都接收 144 维输入，并带一个偏置。</td></tr>
+          <tr><th scope="row">相对位置偏置</th><td>6 × 19 × 17</td><td>每个头有一张偏置表，包含 19 种行差（−9 至 9）和 17 种列差（−8 至 8），共 323 项。</td></tr>
+          <tr><th scope="row">注意力输出投影</th><td>144 × 144 + 144</td><td>6 个头拼成 144 维，再投影回主干的 144 维。</td></tr>
+          <tr><th scope="row">SwiGLU 升维</th><td>2 × 384 × 144 + 768</td><td>144 维输入分别投影到 384 维门控和 384 维内容。</td></tr>
+          <tr><th scope="row">SwiGLU 降维</th><td>144 × 384 + 144</td><td>门控与内容逐项相乘，再从 384 维投影回 144 维。</td></tr>
+        </tbody>
+      </table>
+      <p>每层 252,546 个参数。六层各用一套参数，合计 6 × 252,546 = 1,515,276。</p>
+
+      <h3 id="params-heads">末端归一化与输出头</h3>
+      <table class="param-table" aria-labelledby="params-heads">
+        <thead><tr><th scope="col">模块</th><th scope="col">算式</th><th scope="col">维度说明</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">末端 RMSNorm</th><td>144</td><td>主干的 144 个通道，各用一个缩放系数。</td></tr>
+          <tr><th scope="row">策略投影</th><td>2 × (128 × 144 + 128)</td><td>起点和终点各用一套投影，从 144 维变成 128 维。</td></tr>
+          <tr><th scope="row">着法偏置</th><td>90 × 90</td><td>起点和终点两两组合，共 8,100 个偏置，存为一维向量。</td></tr>
+          <tr><th scope="row">值头隐藏层</th><td>128 × 144 + 128</td><td>对 90 格取平均后得到 144 维向量，再投影到 128 维。</td></tr>
+          <tr><th scope="row">值头输出层</th><td>3 × 128 + 3</td><td>将 128 维隐藏向量投影到胜、和、负三项分数。</td></tr>
+        </tbody>
+      </table>
+      <p>策略头合计 45,220 个参数，值头合计 18,947 个参数。</p>
+      <p class="param-total"><strong>全网合计：</strong>18,000 + 6 × 252,546 + 144 + 45,220 + 18,947 = 1,597,587。</p>
+    </section>
+
+    <section class="doc-section" aria-labelledby="inputs">
+      <h2 id="inputs">输入与输出</h2>
+      <h3>棋盘坐标</h3>
+      <p>列从 a 到 i，编号 0 到 8；行从红方底线的 0 数到黑方底线的 9。格号 = 行号 × 9 + 列号。</p>
+      <p>执红时用原坐标。执黑时，行号换成 9 减原行号，列号不变，棋子的敌我身份互换。着法的起点和终点也这样换算。</p>
+
+      <h3 id="model-inputs">模型输入</h3>
+      <p>B 是一批的局面数。对弈时每次处理一个局面，B 为 1。</p>
+      <table class="tensor-spec" aria-labelledby="model-inputs">
+        <thead><tr><th scope="col">张量</th><th scope="col">形状</th><th scope="col">含义</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">棋子</th><td>[B, 90]</td><td>每格一个整数。空格是 0。己方 1–7、对方 8–14，依次对应将、士、象、马、车、炮、兵。</td></tr>
+          <tr><th scope="row">攻击特征</th><td>[B, 90, 4]</td><td>每格四个整数：己方攻击子数、对方攻击子数、己方最低攻击子类别、对方最低攻击子类别。</td></tr>
+        </tbody>
+      </table>
+      <p>攻击子数最多记 3。类别 0 到 5 依次表示无、兵、士或象、马或炮、车、将。计算时也计入对己方棋子的保护；炮须隔一子，不检查露将。</p>
+
+      <h3 id="model-outputs">模型输出</h3>
+      <table class="tensor-spec" aria-labelledby="model-outputs">
+        <thead><tr><th scope="col">张量</th><th scope="col">形状</th><th scope="col">含义</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">策略分数</th><td>[B, 8100]</td><td>每对起终点都有一个原始分数，包括非法着法。编号 = 起点格号 × 90 + 终点格号。</td></tr>
+          <tr><th scope="row">局面分数</th><td>[B, 3]</td><td>依次对应当前行棋方的胜、和、负。三项都是原始分数，做 softmax 后才是概率。</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="doc-section" aria-labelledby="position-example">
+      <h2 id="position-example">完整局面示例</h2>
+      <figure class="example-board">
+        <svg viewBox="0 0 320 350" width="320" height="350" role="img" aria-labelledby="example-board-title example-board-desc">
+          <title id="example-board-title">示例局面的中国象棋棋盘</title>
+          <desc id="example-board-desc">按原坐标绘制，黑方在上。黑将在 e9，黑车在 a7，红车在 e5，红帅在 e0。红车沿 e 列将军，轮到黑方应将。</desc>
+          <g class="example-board-coords">
+            <text x="32" y="18">a</text><text x="64" y="18">b</text><text x="96" y="18">c</text>
+            <text x="128" y="18">d</text><text x="160" y="18">e</text><text x="192" y="18">f</text>
+            <text x="224" y="18">g</text><text x="256" y="18">h</text><text x="288" y="18">i</text>
+            <text x="10" y="38">9</text><text x="10" y="70">8</text><text x="10" y="102">7</text>
+            <text x="10" y="134">6</text><text x="10" y="166">5</text><text x="10" y="198">4</text>
+            <text x="10" y="230">3</text><text x="10" y="262">2</text><text x="10" y="294">1</text>
+            <text x="10" y="326">0</text>
+          </g>
+          <rect class="example-board-field" x="32" y="38" width="256" height="288"/>
+          <path class="example-board-grid"
+            d="M32 38H288V326H32Z M32 70H288 M32 102H288 M32 134H288 M32 166H288 M32 198H288 M32 230H288 M32 262H288 M32 294H288
+               M64 38V166 M96 38V166 M128 38V166 M160 38V166 M192 38V166 M224 38V166 M256 38V166
+               M64 198V326 M96 198V326 M128 198V326 M160 198V326 M192 198V326 M224 198V326 M256 198V326
+               M128 38L192 102 M192 38L128 102 M128 262L192 326 M192 262L128 326"/>
+          <g class="example-board-river">
+            <text x="96" y="182">楚河</text><text x="224" y="182">汉界</text>
+          </g>
+          <path class="example-board-check" d="M160 150V55 M155 61L160 55L165 61"/>
+          <g class="example-board-piece" data-square="e9" transform="translate(160 38)">
+            <circle r="13"/><text>将</text>
+          </g>
+          <g class="example-board-piece" data-square="a7" transform="translate(32 102)">
+            <circle r="13"/><text>车</text>
+          </g>
+          <g class="example-board-piece red" data-square="e5" transform="translate(160 166)">
+            <circle r="13"/><text>车</text>
+          </g>
+          <g class="example-board-piece red" data-square="e0" transform="translate(160 326)">
+            <circle r="13"/><text>帅</text>
+          </g>
+        </svg>
+        <figcaption>原坐标。红车沿 e 列将军，轮到黑方应将。</figcaption>
+      </figure>
+      <p>图中的棋盘对应以下 FEN，其中 <code>b</code> 表示轮到黑方。</p>
+      <pre class="snippet"><code>4k4/9/r8/9/4R4/9/9/9/9/4K4 b - - 0 1</code></pre>
+
+      <h3>1. 输入：棋子编号和攻击特征</h3>
+      <p>编码后，黑将、黑车、红车、红帅分别在 e0、a2、e4、e9。下方两个张量都按同一顺序列出：第一行是换算后的 a0 到 i0，依次到最后一行 a9 到 i9。每行只是为了便于对照棋盘，程序里仍按格号排成 90 格。最外层是批次，这里只有一个局面。</p>
+      <p class="tensor-caption"><strong>棋子编号</strong> <code>tokens</code> · <code>[1, 90]</code></p>
+      <pre class="snippet" id="example-tokens"><code>[[
+  0, 0, 0, 0,  1, 0, 0, 0, 0,
+  0, 0, 0, 0,  0, 0, 0, 0, 0,
+  5, 0, 0, 0,  0, 0, 0, 0, 0,
+  0, 0, 0, 0,  0, 0, 0, 0, 0,
+  0, 0, 0, 0, 12, 0, 0, 0, 0,
+  0, 0, 0, 0,  0, 0, 0, 0, 0,
+  0, 0, 0, 0,  0, 0, 0, 0, 0,
+  0, 0, 0, 0,  0, 0, 0, 0, 0,
+  0, 0, 0, 0,  0, 0, 0, 0, 0,
+  0, 0, 0, 0,  8, 0, 0, 0, 0
+]]</code></pre>
+      <p class="tensor-caption"><strong>攻击特征</strong> <code>attacks</code> · <code>[1, 90, 4]</code></p>
+      <pre class="snippet attack-example" id="example-attacks"><code>[[
+  [1,0,4,0], [0,0,0,0], [0,0,0,0], [1,0,5,0], [0,1,0,4], [1,0,5,0], [0,0,0,0], [0,0,0,0], [0,0,0,0],
+  [1,0,4,0], [0,0,0,0], [0,0,0,0], [0,0,0,0], [1,1,5,4], [0,0,0,0], [0,0,0,0], [0,0,0,0], [0,0,0,0],
+  [0,0,0,0], [1,0,4,0], [1,0,4,0], [1,0,4,0], [1,1,4,4], [1,0,4,0], [1,0,4,0], [1,0,4,0], [1,0,4,0],
+  [1,0,4,0], [0,0,0,0], [0,0,0,0], [0,0,0,0], [0,1,0,4], [0,0,0,0], [0,0,0,0], [0,0,0,0], [0,0,0,0],
+  [1,1,4,4], [0,1,0,4], [0,1,0,4], [0,1,0,4], [0,0,0,0], [0,1,0,4], [0,1,0,4], [0,1,0,4], [0,1,0,4],
+  [1,0,4,0], [0,0,0,0], [0,0,0,0], [0,0,0,0], [0,1,0,4], [0,0,0,0], [0,0,0,0], [0,0,0,0], [0,0,0,0],
+  [1,0,4,0], [0,0,0,0], [0,0,0,0], [0,0,0,0], [0,1,0,4], [0,0,0,0], [0,0,0,0], [0,0,0,0], [0,0,0,0],
+  [1,0,4,0], [0,0,0,0], [0,0,0,0], [0,0,0,0], [0,1,0,4], [0,0,0,0], [0,0,0,0], [0,0,0,0], [0,0,0,0],
+  [1,0,4,0], [0,0,0,0], [0,0,0,0], [0,0,0,0], [0,2,0,4], [0,0,0,0], [0,0,0,0], [0,0,0,0], [0,0,0,0],
+  [1,0,4,0], [0,0,0,0], [0,0,0,0], [0,1,0,5], [0,1,0,4], [0,1,0,5], [0,0,0,0], [0,0,0,0], [0,0,0,0]
+]]</code></pre>
+      <p>例如 e2 的格号是 22，<code>attacks[0, 22]</code> 是 <code>[1, 1, 4, 4]</code>：双方各有一辆车攻击这一格。编码器还返回 <code>black = True</code>，供着法编号换算；模型只接收上面的两个整数张量。</p>
+
+      <h3 id="example-legal-title">2. 合法着法与策略编号</h3>
+      <p>裁判给出下表中的三步应将。合法着法列表用于筛选输出，不是模型输入。如果一条棋谱记录的着法是 a7e7，这条记录对应的策略标签就是 1642。</p>
+      <table class="example-moves" aria-labelledby="example-legal-title">
+        <thead><tr><th scope="col">原坐标</th><th scope="col">执黑换算后</th><th scope="col">策略编号</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>a7e7</code></th><td>a2 → e2</td><td>18 × 90 + 22 = 1642</td></tr>
+          <tr><th scope="row"><code>e9d9</code></th><td>e0 → d0</td><td>4 × 90 + 3 = 363</td></tr>
+          <tr><th scope="row"><code>e9f9</code></th><td>e0 → f0</td><td>4 × 90 + 5 = 365</td></tr>
+        </tbody>
+      </table>
+
+      <h3 id="example-policy-title">3. 输出：从原始分数到落子概率</h3>
+      <p>以下是用固定参数跑出的一次示例输出。<code>policy</code> 的形状是 <code>[1, 8100]</code>，下面列出全部非零项，其余 8,096 项都是 0。<code>wdl</code> 的完整输出是 <code>[[1.0, 0.0, -1.0]]</code>，依次是黑方的胜、和、负分数。</p>
+      <table class="example-scores" aria-labelledby="example-policy-title">
+        <thead><tr><th scope="col">着法</th><th scope="col">策略编号</th><th scope="col">原始分数</th><th scope="col">落子概率</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><code>a7e7</code></th><td>1642</td><td>−0.5</td><td>1.59%</td></tr>
+          <tr><th scope="row"><code>e9d9</code></th><td>363</td><td>1.5</td><td>86.68%</td></tr>
+          <tr><th scope="row"><code>e9f9</code></th><td>365</td><td>0.5</td><td>11.73%</td></tr>
+          <tr><th scope="row"><code>e9e8</code></th><td>373</td><td>3.0</td><td>0%（非法）</td></tr>
+        </tbody>
+      </table>
+      <p>e9e8 走完仍然被将军，分数即使最高也会被排除。本站只取前三行合法着法的分数，除以温度 0.5，再对这三项做 softmax，最后按概率抽取。局面分数不参与选着。</p>
+
+      <details class="example-code">
+        <summary>展开 Python 代码，复现完整输入和输出</summary>
+        <p>下载并解压<a href="/xiangqi-model-kit.zip" download>模型开发包</a>后，在 <code>xiangqi_model.py</code> 所在目录运行下面的示例。这里的固定参数只用于核对接口。</p>
+        <pre class="snippet snippet-wrap" id="example-python"><code>import torch
+from xiangqi_model import XiangqiModel, encode_fen, move_index
+
+fen = "4k4/9/r8/9/4R4/9/9/9/9/4K4 b - - 0 1"
+tokens, attacks, black = encode_fen(fen)
+tokens = torch.as_tensor(tokens).unsqueeze(0)
+attacks = torch.as_tensor(attacks).unsqueeze(0)
+
+legal_moves = ["a7e7", "e9d9", "e9f9"]
+legal_ids = [move_index(move, black) for move in legal_moves]
+illegal_id = move_index("e9e8", black)
+
+model = XiangqiModel().eval()
+with torch.no_grad():
+    for parameter in model.parameters():
+        parameter.zero_()
+    model.pbias[legal_ids + [illegal_id]] = torch.tensor([-0.5, 1.5, 0.5, 3.0])
+    model.v2.bias[:] = torch.tensor([1.0, 0.0, -1.0])
+    policy, wdl = model(tokens, attacks)
+
+print("输入形状：", tokens.shape, attacks.shape)
+print("输出形状：", policy.shape, wdl.shape)
+print("合法着法编号：", legal_ids)
+print("合法着法分数：", policy[0, legal_ids].tolist())
+print("落子概率：", (policy[0, legal_ids] / 0.5).softmax(dim=0).tolist())
+print("胜、和、负分数：", wdl.tolist())
+# policy.tolist() 可读出全部 8100 项策略分数。</code></pre>
+      </details>
+    </section>
+
+    <section class="doc-section" aria-labelledby="make-weights">
+      <h2 id="make-weights">开发包与权重导出</h2>
+      <p><a href="/xiangqi-model-kit.zip" download>下载模型开发包（ZIP）</a>。解压后打开包内的 <code>README.md</code>，可用样例跑通数据准备、模型前向和权重校验。需要 Python 3.10 或更新版本。</p>
+      <dl class="file-spec">
+        <div><dt>模型接口</dt><dd><code>xiangqi_model.py</code> 提供 PyTorch 网络、FEN 编码、着法编号和权重工具。</dd></div>
+        <div><dt>数据准备</dt><dd><code>prepare_data.py</code> 读取单独的 FEN 局面，或从默认开局、指定 FEN 重放 UCI 棋谱，输出每步的 FEN、输入张量、合法着法编号和标签。包内附离线规则代码及许可证。</dd></div>
+        <div><dt>可运行样例</dt><dd><code>examples/</code> 提供带 UCI 着法的棋谱和局面样例；<code>check_example.py</code> 用固定示例校验模型输入与输出。</dd></div>
+      </dl>
+      <p>数据样例用于核对格式。训练数据、损失、超参数和训练循环由你决定，包内不提供现成权重。</p>
+
+      <h3>1. 运行样例</h3>
+      <pre class="snippet snippet-wrap"><code>python -m pip install -r requirements.txt
+python check_example.py</code></pre>
+      <p>确认样例通过后，在自己的程序里用 <code>XiangqiModel()</code> 创建模型，再接入准备好的棋谱和标签。</p>
+
+      <h3>2. 导出权重</h3>
+      <p>训练完成后，保存模型的参数字典。参数名和形状须与本站一致。</p>
+      <pre class="snippet snippet-wrap"><code>torch.save(model.state_dict(), "state.pt")</code></pre>
+      <p>在终端把参数字典导出为 .npz：</p>
+      <pre class="snippet snippet-wrap"><code>python xiangqi_model.py export state.pt my-model.npz</code></pre>
+
+      <h3>3. 检查文件</h3>
+      <p>上传前，检查配置以及张量的名称、形状、类型和数值：</p>
+      <pre class="snippet snippet-wrap"><code>python xiangqi_model.py check my-model.npz</code></pre>
+    </section>
+
+    <section class="doc-section" aria-labelledby="weights">
+      <h2 id="weights">权重规格</h2>
+      <dl class="file-spec">
+        <div><dt>文件</dt><dd>.npz，最大 8 MiB（8,388,608 字节）。</dd></div>
+        <div><dt>配置</dt><dd>__config__ 是保存 JSON 配置的标量 Unicode 字符串。字段见脚本里的 CONFIG。</dd></div>
+        <div><dt>张量</dt><dd>79 个小端 float32 数组，按行连续存储。数值须有限且在 −100 到 100 之间。名称和形状见脚本里的 SHAPES。</dd></div>
+      </dl>
+      <p>权重格式与<a href="https://github.com/jamesliuai/xiaozu-xiangqi/tree/6c507e0087ac4449ca6ee995a366b49a5d525e81">小卒 M</a> 一致。</p>
+    </section>
+
+    <section class="doc-section" aria-labelledby="runtime">
+      <h2 id="runtime">上传与对弈</h2>
+      <p>登录后，在大厅打开「个人设置 → 我的模型」。填写「模型名称」，选择 .npz 文件，再点「上传模型」。文件通过检查后，可以选择它出战：</p>
+      <ul>
+        <li><strong>人机对弈：</strong>打开「人机对弈」，在「出战方式」里选择模型，然后开局。</li>
+        <li><strong>好友房间：</strong>在「你的出战方式」里选择模型，点「确认」。双方确认后开局。</li>
+      </ul>
+      <p>模型只在合法着法中抽取。本站用温度 0.5 把策略分数换成概率，分数越高，越容易被选中。局面分数不参与选着。</p>
+      <p>每盘开局生成一个随机种子，整盘沿用。换一盘可能走出不同的棋，也可能抽到相同的着法。终局仍按<a href="/rules-doc.html">对弈规则</a>判定。</p>
+    </section>
+
+    <footer><a href="/">返回对弈</a><a href="/rules-doc.html">本站对弈规则</a></footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
+  <rect x="2" y="2" width="36" height="36" rx="3" fill="#a33329"/>
+  <rect x="5.5" y="5.5" width="29" height="29" rx="1" fill="none" stroke="#f5eddd"/>
+  <text x="20" y="28" font-family="serif" font-size="24" font-weight="bold" text-anchor="middle" fill="#f5eddd">棋</text>
+</svg>

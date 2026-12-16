@@ -1,0 +1,231 @@
+import { createServer } from 'node:http';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { AI_LEVELS, createEngine } from './engine.mjs';
+import { createAuthService, rand } from './lib/auth.mjs';
+import { loadConfig } from './lib/config.mjs';
+import { openDatabase } from './lib/db.mjs';
+import {
+  applySecurityHeaders,
+  buildStaticPaths,
+  fail,
+  HttpError,
+  rawBody,
+  sendAudioResponse,
+  sendStaticAsset,
+  shortText
+} from './lib/http.mjs';
+import { createRoomService } from './lib/rooms.mjs';
+import { RULES_VERSION } from './public/rules.js';
+import { backgroundAudioType, effects, maxBackgroundSize, maxWavSize, openSoundStore, results, roles, validWav } from './sounds.mjs';
+import { createModelRuntime, MODEL_ARCHITECTURE, MODEL_MAX_BYTES } from './xiaozu-model.mjs';
+
+const base = dirname(fileURLToPath(import.meta.url));
+const config = loadConfig(base);
+const smtp = config.smtpUrl && (await import('nodemailer')).default.createTransport(config.smtpUrl);
+const modelRuntime = createModelRuntime();
+const store = openDatabase(config.dbPath, { maxModels: config.maxModels });
+const sounds = openSoundStore(store.db);
+const engine = createEngine(config.pikafish);
+const auth = createAuthService({ config, store, sounds, smtp });
+const rooms = createRoomService({ config, store, sounds, auth, engine, modelRuntime });
+const staticPaths = buildStaticPaths(config.production);
+
+async function handleModelRoute(req, url, user) {
+  const path = url.pathname;
+  const { method } = req;
+  if (path === '/api/models' && ['GET', 'POST'].includes(method)) {
+    auth.requireUser(user);
+    if (method === 'GET') return store.modelList(user.id);
+    auth.limit('model-upload:' + user.id, 30, 15 * 60_000);
+    const name = shortText(url.searchParams.get('name'), 24, '模型名');
+    if (store.stmts.modelCount.get(user.id).n >= config.maxModels) fail(409, '最多同时保存 10 个模型。');
+    if (!/^application\/octet-stream(?:;|$)/i.test(req.headers['content-type'] || '')) fail(415, '请上传 Xiaozu-M .npz 权重文件。');
+    const weights = await rawBody(req, MODEL_MAX_BYTES);
+    if (weights.length < 4 || weights.readUInt32LE(0) !== 0x04034b50) fail(422, '权重文件与 Xiaozu-M 格式不符。');
+    const id = rand(16);
+    try {
+      await modelRuntime.check(id, weights);
+    } catch (error) {
+      if (error.code === 'invalid_weights') fail(422, '权重文件与 Xiaozu-M 格式不符。');
+      console.error('模型校验服务不可用：', error);
+      fail(503, '暂时无法校验权重，请稍后重试。');
+    }
+    if (store.stmts.modelCount.get(user.id).n >= config.maxModels) fail(409, '最多同时保存 10 个模型。');
+    store.db.prepare('INSERT INTO models (id,owner,name,weights,created_at,architecture) VALUES (?,?,?,?,?,?)')
+      .run(id, user.id, name, weights, Date.now(), MODEL_ARCHITECTURE);
+    return store.modelList(user.id);
+  }
+
+  const modelId = path.match(/^\/api\/models\/([a-f0-9]{32})$/)?.[1];
+  if (method === 'DELETE' && modelId) {
+    auth.requireUser(user);
+    store.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (!store.stmts.modelByOwner.get(modelId, user.id)) fail(404, '模型不存在。');
+      if (store.stmts.modelInRoom.get(modelId, modelId)) fail(409, '模型正在未结束的房间中使用。');
+      store.stmts.deleteModelRooms.run(modelId, modelId, modelId);
+      store.stmts.deleteModel.run(modelId, user.id);
+      store.db.exec('COMMIT');
+    } catch (error) {
+      store.db.exec('ROLLBACK');
+      throw error;
+    }
+    modelRuntime.release(modelId).catch(error => console.error('模型缓存清理失败：', error));
+    return store.modelList(user.id);
+  }
+  return undefined;
+}
+
+async function handleSoundRoute(req, url, user) {
+  const path = url.pathname;
+  const { method } = req;
+  if (method === 'GET' && path === '/api/audio-defaults') {
+    if (config.production) auth.requireUser(user);
+    return Object.fromEntries(config.defaultAudioEffects.map(effect => [effect, config.defaultAudio.has(effect)]));
+  }
+  if (method === 'GET' && path === '/api/audio-labels') {
+    if (config.production) auth.requireUser(user);
+    return { ...config.defaultAudioLabels };
+  }
+  const defaultSound = path.match(/^\/api\/sounds\/default\/(capture|captured|win|loss|background)$/)?.[1];
+  if ((method === 'GET' || method === 'HEAD') && defaultSound) {
+    if (config.production) auth.requireUser(user);
+    const clip = config.defaultAudio.get(defaultSound);
+    if (!clip) fail(404, '未配置默认录音。');
+    return { __audio: true, ...clip };
+  }
+  const musicId = path.match(/^\/api\/sounds\/music\/([a-f0-9]{32})$/)?.[1];
+  if ((method === 'GET' || method === 'HEAD') && musicId) {
+    auth.requireUser(user);
+    const clip = sounds.readMusic(user.id, musicId);
+    if (!clip) fail(404, '背景音乐不存在。');
+    return { __audio: true, personal: true, ...clip };
+  }
+  const soundId = path.match(/^\/api\/sounds\/([a-f0-9]{32})$/)?.[1];
+  if (method === 'GET' && soundId) {
+    auth.requireUser(user);
+    const wav = sounds.read(soundId);
+    if (!wav) fail(404, '音效不存在。');
+    return wav;
+  }
+  if (path === '/api/sounds' && (method === 'POST' || method === 'DELETE')) {
+    auth.requireUser(user);
+    const role = url.searchParams.get('role');
+    const effect = url.searchParams.get('effect');
+    if (role === 'music' && effect === 'background') {
+      auth.limit('background-upload:' + user.id, 20, 15 * 60_000);
+      let clip = null;
+      if (method === 'POST') {
+        if (!/^(?:audio\/[a-z0-9.+-]+|application\/(?:octet-stream|ogg))(?:;|$)/i.test(req.headers['content-type'] ?? '')) {
+          fail(415, '请上传 WAV、MP3、M4A 或 Ogg 音频。');
+        }
+        const data = await rawBody(req, maxBackgroundSize);
+        const type = backgroundAudioType(data);
+        if (!type) fail(422, '背景音乐格式有误。');
+        clip = { data, type };
+      }
+      sounds.setMusic(user.id, clip);
+      return { user: auth.publicUser(store.stmts.userById.get(user.id), true) };
+    }
+    if (!(role === 'result' ? results.includes(effect) : roles.includes(role) && effects.includes(effect))) {
+      fail(400, '棋子或音效类型有误。');
+    }
+    auth.limit('upload:' + user.id, 70, 15 * 60_000);
+    let wav = null;
+    if (method === 'POST') {
+      if (!/^audio\/wav(?:;|$)/i.test(req.headers['content-type'] ?? '')) fail(415, '音效格式有误。');
+      wav = await rawBody(req, maxWavSize);
+      if (!validWav(wav)) fail(422, '音效格式有误，时长必须在 5 秒以内。');
+    }
+    if (!sounds.set(user.id, role, effect, wav)) fail(409, '已达到音效存储空间上限。');
+    return { user: auth.publicUser(store.stmts.userById.get(user.id), true) };
+  }
+  return undefined;
+}
+
+async function route(req, res, url) {
+  const path = url.pathname;
+  const { method } = req;
+  const write = method === 'POST' || method === 'PATCH' || method === 'DELETE';
+  if (write && (req.headers['sec-fetch-site'] === 'cross-site' ||
+      (req.headers.origin && (config.publicOrigin ? req.headers.origin !== config.publicOrigin : new URL(req.headers.origin).host !== req.headers.host)))) {
+    fail(403, '请求来源有误。');
+  }
+
+  const { token, user } = auth.currentUser(req);
+  const ip = config.publicOrigin ? String(req.headers['x-real-ip'] || req.socket.remoteAddress).slice(0, 80) : req.socket.remoteAddress;
+
+  if (method === 'GET' && path === '/api/health') return { ok: true, rulesVersion: RULES_VERSION };
+  if (method === 'GET' && path === '/api/ai-levels') {
+    return { levels: AI_LEVELS.map(({ id, name, subtitle }) => ({ id, name, subtitle })), engine: engine.enabled };
+  }
+  if (method === 'GET' && path === '/api/history') {
+    auth.requireUser(user);
+    return store.matchHistory(user.id, url.searchParams.get('before'));
+  }
+
+  const authResult = await auth.handleAuthRoute(req, res, path, { token, user, ip });
+  if (authResult !== undefined) return authResult;
+
+  const modelResult = await handleModelRoute(req, url, user);
+  if (modelResult !== undefined) return modelResult;
+
+  const soundResult = await handleSoundRoute(req, url, user);
+  if (soundResult !== undefined) return soundResult;
+
+  const roomResult = await rooms.handleRoomRoute(req, url, user);
+  if (roomResult !== undefined) return roomResult;
+
+  fail(404, '找不到这个页面。');
+}
+
+const server = createServer(async (req, res) => {
+  applySecurityHeaders(res, config.production);
+  try {
+    if (config.localPreview && req.headers.host !== `127.0.0.1:${req.socket.localPort}` &&
+        req.headers.host?.toLowerCase() !== `localhost:${req.socket.localPort}`) {
+      fail(403, '本地预览仅接受本机地址。');
+    }
+    const url = new URL(req.url, 'http://localhost');
+    if (url.pathname.startsWith('/api/')) {
+      const payload = await route(req, res, url);
+      if (Buffer.isBuffer(payload) || payload?.__audio) {
+        sendAudioResponse(req, res, payload);
+      } else {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify(payload));
+      }
+      return;
+    }
+    const asset = staticPaths.get(url.pathname);
+    if (!asset || !['GET', 'HEAD'].includes(req.method)) fail(404, '找不到这个页面。');
+    sendStaticAsset(req, res, base, asset);
+  } catch (error) {
+    if (!(error instanceof HttpError)) console.error(error);
+    res.statusCode = error instanceof HttpError ? error.status : (error instanceof TypeError && error.code === 'ERR_INVALID_URL' ? 400 : 500);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify({
+      error: error instanceof HttpError ? error.message : '服务器遇到问题，请稍后重试。',
+      ...(error.code && error instanceof HttpError ? { code: error.code } : {})
+    }));
+  }
+});
+
+server.requestTimeout = 20_000;
+server.headersTimeout = 10_000;
+auth.startCleanupTimer();
+rooms.restorePresence();
+rooms.startExpirySweep();
+
+process.once('exit', () => modelRuntime.close());
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    engine.close();
+    process.exit(0);
+  });
+}
+
+server.listen(config.port, config.host, () => {
+  console.log(`臭棋篓子杯：http://${config.host}:${server.address().port}${config.localPreview ? '（本地免登录预览）' : smtp ? '' : '（本地邮箱验证码写入 ' + config.mailLog + '）'}`);
+});

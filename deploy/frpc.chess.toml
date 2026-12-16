@@ -1,0 +1,9 @@
+# Optional FRP proxy snippet when exposing an internal host behind NAT.
+# Append this block to your existing frpc.toml (keep serverAddr, serverPort, and auth).
+[[proxies]]
+name = "chess"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 4317
+# Keep this port reachable only by your reverse proxy (e.g. private Docker bridge).
+remotePort = 4318

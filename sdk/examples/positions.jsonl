@@ -1,0 +1,6 @@
+{"game_id":"doc-black-in-check","fen":"4k4/9/r8/9/4R4/9/9/9/9/4K4 b - - 0 1","move":"a7e7"}
+{"game_id":"doc-red-opening","fen":"rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1","move":"h2e2"}
+{"game_id":"red-rooks-mate","fen":"4k4/R7R/9/9/9/9/9/9/9/3K5 b - - 0 1","move":"e9f9","result":"1-0"}
+{"game_id":"red-rooks-mate","fen":"5k3/R7R/9/9/9/9/9/9/9/3K5 w - - 1 2","move":"a8a9","result":"1-0"}
+{"game_id":"black-rooks-mate","fen":"3k5/9/9/9/9/9/9/9/r7r/4K4 w - - 0 1","move":"e0f0","result":"0-1"}
+{"game_id":"black-rooks-mate","fen":"3k5/9/9/9/9/9/9/9/r7r/5K3 b - - 1 1","move":"a1a0","result":"0-1"}

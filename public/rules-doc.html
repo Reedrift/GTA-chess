@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fafbf9">
+  <title>本站对弈规则 · 臭棋篓子杯</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body>
+  <main class="doc">
+    <nav aria-label="文档导航"><a href="/">臭棋篓子杯</a><a href="/model-doc.html">模型接口</a></nav>
+    <h1>本站对弈规则</h1>
+    <p class="intro">红方先走，双方轮流走一着。棋子落在交叉点上，每着走完都不能让己方将帅被将军。</p>
+    <nav class="contents" aria-label="本页目录"><a href="#moves">棋子走法</a><a href="#check">将军与终局</a><a href="#repetition">重复局面</a><a href="#draw">其他和棋</a><a href="#room">房间和战绩</a></nav>
+    <section class="doc-section" aria-labelledby="moves">
+      <h2 id="moves">棋子走法</h2>
+      <p>棋盘两端画有斜线的 3 × 3 区域是九宫，中间的楚河汉界是河。朝向对手的一侧为前。</p>
+      <dl class="piece-moves">
+        <div>
+          <dt>将／帅</dt>
+          <dd><p>在九宫内横走或直走一格。</p><p>两边将帅在同一列时，中间必须有棋子隔开。</p></dd>
+        </div>
+        <div>
+          <dt>士／仕</dt>
+          <dd><p>在九宫内斜走一格。</p></dd>
+        </div>
+        <div>
+          <dt>象／相</dt>
+          <dd><p>走「田」字：斜走两格，不能过河。</p><p>中间的交叉点有棋子挡住时，这一步不能走，叫「塞象眼」。</p></dd>
+        </div>
+        <div>
+          <dt>马</dt>
+          <dd><p>走「日」字：横两格加竖一格，或竖两格加横一格。</p><p>走两格的方向上，紧挨着马的交叉点有棋子挡住时，这一步不能走，叫「蹩马腿」。</p></dd>
+        </div>
+        <div>
+          <dt>车</dt>
+          <dd><p>横竖不限格数，路上不能越过其他棋子。</p></dd>
+        </div>
+        <div>
+          <dt>炮</dt>
+          <dd><p>不吃子时和车一样走。</p><p>吃子时，炮和要吃的棋子必须在同一行或同一列，中间恰好隔一枚棋子，叫「炮架」。双方的棋子都可以当炮架。</p></dd>
+        </div>
+        <div>
+          <dt>兵／卒</dt>
+          <dd><p>过河前每次只能向前走一格。</p><p>过河后也能向左或向右走一格。过不过河都不能后退。</p></dd>
+        </div>
+      </dl>
+      <aside class="example"><p><strong>炮架示例：</strong>红炮和黑车在同一列，中间恰好一枚棋子，红炮就能隔着它吃黑车。没有炮架或隔了两枚棋子，都不能吃。</p></aside>
+    </section>
+    <section class="doc-section" aria-labelledby="check">
+      <h2 id="check">将军与终局</h2>
+      <p>被将军后必须解将，可以移开将帅、吃掉进攻的棋子，或挡住攻击。被炮将军时，也可能靠移走炮架解将。</p>
+      <p>走棋也不能让己方将帅暴露在攻击下。例如两个将帅在同一列，中间只有一枚己方棋子，就不能把它横移，让两边将帅直接照面。</p>
+      <p>轮到哪一方却没有合法着法，哪一方就输。此时被将军叫<strong>将死</strong>，没被将军叫<strong>困毙</strong>。主动认输也判负。</p>
+    </section>
+    <section class="doc-section" aria-labelledby="repetition">
+      <h2 id="repetition">重复局面、长将和长捉</h2>
+      <p>棋子位置相同、轮到同一方走，才算同一局面。每走一着记一次，开局摆好的棋面不计。吃子后，从吃完这一着的局面重新计数。</p>
+      <p>同一局面第三次出现时，裁判检查从第一次出现到第三次出现之间的着法。</p>
+      <dl class="rulings">
+        <div>
+          <dt>单方长将：长将方负</dt>
+          <dd><p>循环里只有一方每次走棋都将军，就判这一方输，即使最后一着是对手走的。</p></dd>
+        </div>
+        <div>
+          <dt>其余循环：判和</dt>
+          <dd><p>双方都步步将军，或双方都不构成长将，均判和。</p></dd>
+        </div>
+        <div>
+          <dt>长捉不单独判负</dt>
+          <dd><p>比如红炮反复追黑车，黑车一直躲，第三次出现同一局面时，仍按上面的长将规则判定。</p></dd>
+        </div>
+      </dl>
+      <aside class="example"><p><strong>重复示例：</strong>从开局把「马八进七、马２进３、马七退八、马３退２」走两轮。第 8 着回到开局摆法，只记了两次，继续下。第 9 着再走「马八进七」，红马跳出的局面第三次出现，判和。</p></aside>
+    </section>
+    <section class="doc-section" aria-labelledby="draw">
+      <h2 id="draw">其他和棋</h2>
+      <ul>
+        <li>双方加起来连续走了 120 着都没有吃子，判和。兵卒前进照常计数，只有吃子才重新计数。</li>
+        <li>两边都没有车、马、炮、兵或卒，判和。</li>
+        <li>好友房间里，一方提议和棋，对方同意后判和。</li>
+      </ul>
+      <p>如果同一着也造成将死、困毙或第三次重复，先按对应规则判定结果。</p>
+    </section>
+    <section class="doc-section" aria-labelledby="room">
+      <h2 id="room">房间、复盘和战绩</h2>
+      <h3>好友房间</h3>
+      <p>双方都可以选择自己下，或让模型代下。提议和棋或申请悔棋都需要对方同意。悔棋获准后，撤回申请者最近走的一着；如果对手已经应了一着，也一起撤回。和内置电脑对弈时不能提议和棋。</p>
+      <h3>退出与断线</h3>
+      <p>开局后，确认返回大厅就算输；断线后约 30 秒内没能重连，也会判负。还没开局的房间不计战绩。</p>
+      <h3>复盘</h3>
+      <p>点选棋谱中的任意一着，可以查看走完这一着时的局面。点最后一着回到当前局面。</p>
+      <h3>模型战绩</h3>
+      <p>模型与玩家使用同一套规则。若模型加载或运行出错导致对局中止，该局不计战绩。</p>
+      <p>模型执红和执黑的胜、和、负分开统计。胜率是胜局占有效对局的比例。例如执黑 3 胜、1 和、2 负，胜率是 3 ÷ 6 = 50%。没有有效对局时显示「—」。</p>
+    </section>
+    <footer><a href="/">返回对弈</a><a href="/model-doc.html">模型接口</a></footer>
+  </main>
+</body>
+</html>

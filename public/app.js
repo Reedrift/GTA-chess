@@ -1,0 +1,1072 @@
+import { audioEffects } from './audio.js';
+import { createAiDialog } from './js/ai-levels.js';
+import { api, friendly, validCode } from './js/api.js';
+import { loadAudioLabels, resetAudioLabels, resultTrackLabel } from './js/audio-labels.js';
+import { createBoardController } from './js/board.js';
+import { createCustomizeController } from './js/customize.js';
+import { $, audioElement, dialog, focusHeading, notify, other, setText, side } from './js/dom.js';
+import { makePiece } from './js/pieces.js';
+import { initialBoard, legalMoves } from './rules.js';
+
+let room = null;
+let user = null;
+let localPreview = false;
+let view = null;
+let selected = null;
+let destinations = [];
+let flipped = false;
+let busyMove = false;
+let pollTimer;
+let refreshInFlight = false;
+let changingRoom = false;
+let roomDirectory = null;
+let hostSettingsPending = null;
+let leavingRoom = false;
+let routeVersion = 0;
+let authMode = 'login';
+let nextCodeAt = 0;
+let codeTimer;
+let connectionLost = false;
+let reviewPly = null;
+let controllerKey = '';
+let controllerLoadKey = '';
+let controllerPending = null;
+
+function players() { return { red: room?.red, black: room?.black }; }
+const modelAt = (game, color) => game?.controllers?.[color]?.kind === 'model' ? game.controllers[color] : null;
+const hasArchivedModel = (game) => Object.values(game?.controllers ?? {}).some((seat) => seat?.kind === 'model' && seat.archived === true);
+const chosenController = (controller) => controller?.kind === 'model' ? `model:${controller.modelId}` : controller?.kind === 'human' ? 'human' : '';
+const canChooseController = (game) => game?.controllers && game.myColor && ['waiting', 'setup'].includes(game.status);
+
+function canMove(game = room) {
+  return reviewPly === null && view === 'game' && game?.status === 'playing' && !busyMove && !game.winner && !game.undo
+    && game.myColor === game.turn && !modelAt(game, game.myColor);
+}
+
+function boardView() {
+  if (reviewPly === null) return room;
+  const history = room.history.slice(0, reviewPly);
+  const board = initialBoard();
+  for (const { from, to } of history) {
+    board[to] = board[from];
+    board[from] = null;
+  }
+  const last = history.at(-1);
+  return { board, history, turn: last ? other(last.color) : 'red', check: !!last?.check };
+}
+
+function clearSelection() {
+  selected = null;
+  destinations = [];
+}
+
+const aiDialog = createAiDialog();
+const boardController = createBoardController({
+  getFlipped: () => flipped,
+  onClickPoint: (index) => clickPoint(index),
+  onClearSelection: () => {
+    if (selected !== null) {
+      clearSelection();
+      renderBoard();
+    }
+  }
+});
+
+const customize = createCustomizeController({
+  getState: () => ({ user, view }),
+  setUser: (next) => { user = next; },
+  onRenderAccount: () => renderAccount(),
+  onModelsUpdated: () => {
+    if (view === 'game') renderController();
+    if ($('ai-dialog').open) renderAiModels();
+  },
+  onSessionError: (error, code) => handleSessionError(error, code)
+});
+
+function renderBoard(game = boardView()) {
+  boardController.renderBoard({ game, room, selected, destinations, reviewPly, modelAt });
+}
+
+function playerName(color) { return players()[color]?.displayName || side(color); }
+
+function resultReason(game) {
+  return ({
+    checkmate: '将死', stalemate: '困毙', repetition: '重复局面', perpetual_check: '单方长将判负', agreed_draw: '双方同意和棋',
+    insufficient_material: '双方无可攻子力',
+    no_progress: '连续 60 回合未吃子', resigned: game.winner === 'draw' ? '对局结束' : `${side(other(game.winner))}认输`,
+    left: `${side(other(game.winner))}退出对局`, disconnected: `${side(other(game.winner))}掉线判负`,
+    model_error: '模型未能完成落子，本局不计入模型战绩', model_illegal_move: '模型提交了不合法的着法'
+  })[game.reason] || '对局结束';
+}
+
+function closeResultDialog() {
+  const el = $('result-dialog');
+  if (el?.open) el.close();
+}
+
+function setResultMusicState(playing) {
+  const bar = $('result-music');
+  if (bar) bar.hidden = !playing;
+}
+
+function openResultDialog(game, musicActive) {
+  const skins = players();
+  const draw = game.winner === 'draw';
+  const interrupted = game.reason === 'model_error';
+  const modelMatch = game.ai && modelAt(game, game.myColor);
+  const heading = interrupted ? '本局中止' : draw ? '本局和棋'
+    : modelMatch ? (game.winner === game.myColor ? '你的模型赢了' : '你的模型落败')
+    : game.myColor ? (game.winner === game.myColor ? '你赢了' : '惜败') : `${side(game.winner)}获胜`;
+  const title = interrupted ? '模型无法继续对局' : draw ? '双方握手言和' : `${side(game.winner)} · ${playerName(game.winner)} 获胜`;
+  setText('result-heading', heading);
+  setText('result-title', title);
+  setText('result-detail', `${resultReason(game)} · 共 ${game.history.length} 步`);
+  const avatar = $('result-avatar');
+  if (avatar) {
+    if (draw) {
+      avatar.replaceChildren(makePiece({ color: 'red', type: 'k' }, skins.red), makePiece({ color: 'black', type: 'k' }, skins.black));
+    } else {
+      avatar.replaceChildren(makePiece({ color: game.winner, type: 'k' }, skins[game.winner]));
+    }
+  }
+  const effect = game.winner === game.myColor ? 'win' : 'loss';
+  const trackName = resultTrackLabel(effect, !!user?.sounds?.result?.[effect]);
+  setText('result-music-label', `正在播放 ${trackName}`);
+  setResultMusicState(musicActive);
+  dialog('result-dialog');
+}
+
+function renderStatus(game = boardView()) {
+  let line, detail;
+  if (reviewPly !== null) {
+    line = `回放 · 第 ${reviewPly} 步`;
+    detail = `${side(game.turn)}${game.check ? '被将军' : '走棋'} · 只读`;
+  } else if (game.winner) {
+    line = game.reason === 'model_error' ? '本局中止' : game.winner === 'draw' ? '本局和棋' : `${side(game.winner)}获胜`;
+    detail = resultReason(game);
+  } else if (game.status === 'waiting') {
+    line = '等一位棋友';
+    detail = game.myColor ? '复制邀请，叫同学来下棋' : '对局尚未开始';
+  } else if (game.status === 'setup') {
+    line = '等待双方选定出战方式';
+    detail = game.myColor && game.controllers?.[game.myColor] ? '你已选定，等待对方确认'
+      : game.myColor ? '请选择亲自下棋或自己的模型' : '双方确认后开局';
+  } else if (game.undo) {
+    line = '等待悔棋确认';
+    detail = `${side(game.undo.requestedBy)}申请悔棋`;
+  } else {
+    line = `${side(game.turn)}走棋`;
+    const model = modelAt(game, game.turn);
+    if (model) {
+      detail = game.drawOffer ? '模型已暂停，等待和棋回应' : `${model.name} 落子中…${game.check ? ' · 被将军' : ''}`;
+    } else if (game.ai && game.ai.color === game.turn) {
+      detail = `${game.myColor ? '' : '观战 · '}${playerName(game.turn)} 思考中…${game.check ? ' · 被将军' : ''}`;
+    } else if (game.check) {
+      detail = `${side(game.turn)}被将军`;
+    } else if (game.myColor === game.turn) {
+      detail = '轮到你了';
+    } else {
+      detail = `${game.myColor ? '等待' : '观战 ·'} ${playerName(game.turn)} 落子`;
+    }
+  }
+  setText('status-line', line);
+  setText('status-detail', connectionLost ? '连接中断，正在重试…' : detail);
+  const card = $('status-line').closest('.turn-card');
+  if (card) card.dataset.turn = game.turn;
+  $('status-line').classList.toggle('is-check', !!game.check && !game.winner);
+}
+
+function selectHistory(ply, event) {
+  if (view !== 'game' || !room || busyMove) return;
+  const length = room.history.length;
+  if (!Number.isInteger(ply) || ply < 1 || ply > length) return;
+  reviewPly = ply === length ? null : ply;
+  clearSelection();
+  render();
+  if (reviewPly === null) {
+    const list = $('move-list');
+    list.scrollTop = list.scrollHeight;
+  }
+  if (reviewPly !== null && event?.detail > 0 && matchMedia('(max-width: 859px)').matches) {
+    const frame = $('board').closest('.board-frame');
+    if (frame && frame.getBoundingClientRect().top < -frame.offsetHeight / 3) frame.scrollIntoView({ block: 'start' });
+  }
+}
+
+function renderHostRoomSettings() {
+  const panel = $('host-room-settings');
+  const visible = room?.isHost === true && room.settings && !room.ai && room.status !== 'finished';
+  panel.hidden = !visible;
+  if (!visible) return;
+  if (panel.dataset.code !== room.code) {
+    panel.dataset.code = room.code;
+    setText('room-settings-error', '');
+  }
+  const pending = hostSettingsPending?.code === room.code ? hostSettingsPending : null;
+  const values = pending?.values ?? room.settings;
+  for (const [id, key] of [['room-allow-spectators', 'allowSpectators'], ['room-public-recruiting', 'publicRecruiting']]) {
+    $(id).checked = values[key] === true;
+    $(id).disabled = !!pending;
+  }
+}
+
+async function saveHostRoomSettings() {
+  const game = room;
+  if (!game?.isHost || !game.settings || game.ai || game.status === 'finished' || hostSettingsPending?.code === game.code) return;
+  const values = { allowSpectators: $('room-allow-spectators').checked, publicRecruiting: $('room-public-recruiting').checked };
+  const pending = { code: game.code, values };
+  const version = routeVersion;
+  const current = () => room?.code === game.code && version === routeVersion;
+  hostSettingsPending = pending;
+  setText('room-settings-error', '');
+  renderHostRoomSettings();
+  try {
+    const { room: snapshot } = await api(`/rooms/${game.code}/settings`, 'POST', values);
+    if (current()) acceptRoom(snapshot);
+  } catch (error) {
+    if (current() && !handleSessionError(error, game.code)) setText('room-settings-error', friendly(error));
+  } finally {
+    if (hostSettingsPending === pending) hostSettingsPending = null;
+    if (current()) renderHostRoomSettings();
+  }
+}
+
+function renderController() {
+  const form = $('controller-form');
+  form.hidden = !canChooseController(room);
+  if (form.hidden) return;
+  const color = room.myColor;
+  const controller = room.controllers[color];
+  const selectedChoice = controller?.archived ? '' : chosenController(controller);
+  const select = $('controller-choice');
+  const models = customize.availableModels();
+  const options = [['', '请选择'], ['human', '亲自下棋'], ...models.map(({ id, name }) => [`model:${id}`, `模型：${name}`])];
+  if (selectedChoice && !options.some(([value]) => value === selectedChoice)) {
+    options.push([selectedChoice, `模型：${controller.name}`]);
+  }
+  const key = `${room.code}/${color}/${selectedChoice}`;
+  const signature = JSON.stringify(options);
+  if (controllerKey !== key || select.dataset.options !== signature) {
+    const next = controllerKey === key && options.some(([value]) => value === select.value) ? select.value : selectedChoice;
+    select.replaceChildren(...options.map(([value, name]) => new Option(name, value)));
+    select.options[0].disabled = true;
+    select.value = next;
+    select.dataset.options = signature;
+    controllerKey = key;
+  }
+  const pending = controllerPending?.route === routeVersion && controllerPending.code === room.code;
+  select.disabled = pending;
+  $('controller-confirm').disabled = pending || !select.value || select.value === selectedChoice;
+  setText('controller-help', selectedChoice ? '已确认，可在开局前更换。'
+    : customize.isLoadingModels() ? '正在读取模型…'
+    : customize.hasModelLibrary() && !models.length ? '暂无可用于好友对局的模型。'
+    : '双方确认后开局。');
+}
+
+async function updateController(event) {
+  event.preventDefault();
+  const game = room;
+  const choice = $('controller-choice').value;
+  if (!choice || $('controller-confirm').disabled || !canChooseController(game)) return;
+  setText('controller-error', '');
+  const request = { route: routeVersion, code: game.code };
+  const current = () => request.route === routeVersion && request.code === room?.code && view === 'game';
+  const choiceData = choice === 'human' ? { kind: 'human' } : { kind: 'model', modelId: choice.slice(6) };
+  const send = (snapshot) => api(`/rooms/${request.code}/controller`, 'POST', { ...choiceData, version: snapshot.version });
+  controllerPending = request;
+  renderController();
+  try {
+    let response;
+    try { response = await send(game); }
+    catch (error) {
+      if (error.code !== 'stale' || !current()) throw error;
+      const latest = (await api(`/rooms/${request.code}`)).room;
+      if (!current()) return;
+      acceptRoom(latest);
+      if (!canChooseController(room) || chosenController(room.controllers[room.myColor]) !== chosenController(game.controllers[game.myColor])) throw error;
+      response = await send(room);
+    }
+    if (current()) acceptRoom(response.room);
+  } catch (error) {
+    if (!current() || handleSessionError(error, request.code)) return;
+    setText('controller-error', friendly(error));
+    if (error.status === 409) void refreshRoom();
+    if (error.status === 404) void customize.loadModelLibrary().catch(() => {});
+  } finally {
+    if (controllerPending === request) controllerPending = null;
+    if (current()) {
+      renderController();
+      schedulePoll();
+    }
+  }
+}
+
+function renderUndo() {
+  const game = room, undo = $('undo');
+  if (!undo) return;
+  const supported = game.myColor && !(game.ai && modelAt(game, game.myColor));
+  const allowed = supported && game.status === 'playing' && !game.undo && !game.drawOffer && game.history.some((move) => move.color === game.myColor);
+  undo.hidden = !supported;
+  undo.disabled = reviewPly !== null || !allowed || !!game.winner || busyMove;
+  const request = game.undo;
+  $('undo-panel').hidden = !request;
+  if (!request) return;
+  const mine = request.requestedBy === game.myColor;
+  setText('undo-text', mine ? '等待对方同意悔棋' : `${side(request.requestedBy)}申请悔棋 ${request.plies} 步`);
+  $('undo-accept').hidden = !game.myColor || mine;
+  $('undo-reject').hidden = !game.myColor || mine;
+  $('undo-cancel').hidden = !mine;
+  for (const button of ['undo-accept', 'undo-reject', 'undo-cancel']) $(button).disabled = reviewPly !== null || busyMove;
+}
+
+function renderDraw() {
+  const game = room, button = $('offer-draw'), panel = $('draw-panel');
+  if (!button || !panel) return;
+  const supported = Object.hasOwn(game, 'drawOffer') && !game.ai && !game.winner;
+  const playing = game.status === 'playing';
+  const request = supported && playing ? game.drawOffer : null;
+  const canReply = reviewPly === null && !busyMove;
+  button.hidden = !supported || !game.myColor;
+  button.disabled = !playing || !canReply || !!game.undo || !!request;
+  button.title = playing ? '提出和棋' : '开局后可求和';
+  panel.hidden = !request;
+  if (!request) return;
+  const mine = request.requestedBy === game.myColor;
+  setText('draw-text', mine ? '已求和，等待对方回应' : `${side(request.requestedBy)}提出和棋`);
+  for (const action of ['accept', 'reject', 'cancel']) {
+    const response = $(`draw-${action}`);
+    if (!response) continue;
+    response.hidden = !game.myColor || (action === 'cancel' ? !mine : mine);
+    response.disabled = !canReply;
+  }
+}
+
+function renderMute() {
+  const button = $('mute-game');
+  if (!button) return;
+  const muted = audioEffects.muted;
+  button.setAttribute('aria-pressed', String(muted));
+  const label = button.querySelector('[data-mute-label]');
+  if (label) label.textContent = muted ? '取消静音' : '静音';
+  button.title = muted ? '取消静音' : '静音';
+  button.querySelector('use')?.setAttribute('href', muted ? '#i-volume-off' : '#i-volume');
+}
+
+function renderControls() {
+  setText('room-code', room.code);
+  setText('room-state', room.myColor ? ({ waiting: '待入座', setup: '待开局', playing: '对局中', finished: '已结束' })[room.status] : '观战中');
+  $('room-code').hidden = false;
+  $('room-filter').hidden = room.filterLegal !== true;
+  $('copy-invite').hidden = false;
+  $('copy-invite').disabled = false;
+  $('resign').disabled = reviewPly !== null || busyMove || !room.myColor || room.status !== 'playing';
+  $('resign').hidden = room.status === 'finished';
+  const archived = hasArchivedModel(room);
+  $('rematch').hidden = room.status !== 'finished' || archived;
+  $('result-rematch').hidden = archived;
+  $('take-seat').hidden = !(!room.myColor && room.status === 'waiting' && (!room.red || !room.black));
+  renderUndo();
+  renderDraw();
+  renderController();
+  renderHostRoomSettings();
+  $('flip-board').setAttribute('aria-pressed', String(flipped));
+  renderMute();
+}
+
+function render() {
+  if (view !== 'game' || !room) return;
+  const position = boardView();
+  $('game-view').dataset.reviewing = String(reviewPly !== null);
+  renderBoard(position);
+  boardController.renderPlayers({ position, room, reviewPly, modelAt });
+  renderStatus(position);
+  boardController.renderHistory({ position, room, reviewPly });
+  renderControls();
+  audioEffects.setBackground(user?.sounds?.music?.background ?? null, room.status === 'playing');
+}
+
+function updateRoomURL(code) {
+  const url = new URL(location.href);
+  if (code) url.searchParams.set('room', code);
+  else {
+    url.searchParams.delete('room');
+    url.searchParams.delete('replay');
+  }
+  if (url.href !== location.href) history.replaceState(null, '', url);
+}
+
+function showView(next) {
+  view = next;
+  for (const section of ['account', 'lobby', 'game']) $(`${section}-view`).hidden = next !== section;
+  if (next !== 'game') {
+    room = null;
+    controllerLoadKey = '';
+    controllerKey = '';
+    reviewPly = null;
+    clearSelection();
+    clearTimeout(pollTimer);
+    closeResultDialog();
+    setResultMusicState(false);
+    audioEffects.setBackground(null, false);
+    audioEffects.stop();
+  }
+}
+
+function goLobby({ preserveInvite = false } = {}) {
+  routeVersion++;
+  if (!preserveInvite) updateRoomURL(null);
+  showView('lobby');
+  renderAccount();
+  focusHeading('lobby');
+}
+
+async function leaveForLobby() {
+  const game = room;
+  if (leavingRoom) return;
+  if (!game?.myColor || game.status === 'finished') {
+    goLobby();
+    return;
+  }
+  if (game.status === 'playing' && !window.confirm('对局还未结束。确认返回大厅将立即判负，是否退出？')) return;
+  leavingRoom = true;
+  const button = $('back-to-lobby');
+  button.disabled = true;
+  const version = routeVersion;
+  try {
+    const { room: ended } = await api(`/rooms/${game.code}/leave`, 'POST');
+    if (routeVersion !== version) return;
+    goLobby();
+    if (ended?.reason === 'left') notify('已退出，本局判负');
+  } catch (error) {
+    if (routeVersion !== version || handleSessionError(error, game.code)) return;
+    if (error.status === 404) goLobby();
+    else notify(friendly(error));
+  } finally {
+    leavingRoom = false;
+    button.disabled = false;
+  }
+}
+
+function captureDelta(previous, next) {
+  if (!previous || previous.history.length >= next.history.length) return;
+  if (!previous.history.every((move, index) => {
+    const otherMove = next.history[index];
+    return move.from === otherMove.from && move.to === otherMove.to && move.color === otherMove.color && move.position === otherMove.position;
+  })) return;
+  for (const move of next.history.slice(previous.history.length)) {
+    if (move.captured) audioEffects.capture(move, next.myColor);
+  }
+}
+
+function acceptRoom(next, { enter = false } = {}) {
+  if (!next || !next.code || (!enter && next.code !== room?.code)) return;
+  const different = room?.code !== next.code;
+  const changedSeat = room?.myColor !== next.myColor;
+  if (!different && room.version > next.version) return;
+  const previous = room;
+  const drawOnlyChange = !different && previous.drawOffer?.requestedBy !== next.drawOffer?.requestedBy
+    && previous.history.length === next.history.length && previous.turn === next.turn && !next.undo && !next.winner;
+  if (!drawOnlyChange && (different || next.version !== previous.version)) clearSelection();
+  if (different || (reviewPly !== null && reviewPly >= next.history.length)) reviewPly = null;
+  if (different || changedSeat) setText('controller-error', '');
+  room = next;
+  connectionLost = false;
+  if (enter) {
+    const enteringGame = view !== 'game';
+    if (different) {
+      closeResultDialog();
+      setResultMusicState(false);
+      audioEffects.stop();
+    }
+    showView('game');
+    if (different || changedSeat || enteringGame) flipped = next.myColor === 'black';
+    updateRoomURL(next.code);
+    if (different || enteringGame) focusHeading('game');
+  }
+  render();
+  if (canChooseController(next)) {
+    const key = `${next.code}/${next.myColor}`;
+    if (key !== controllerLoadKey) {
+      controllerLoadKey = key;
+      void customize.loadModelLibrary().catch((error) => {
+        if (room?.code !== next.code || room.myColor !== next.myColor || !canChooseController(room)) return;
+        if (!handleSessionError(error, next.code)) setText('controller-error', '暂时无法读取模型，可以先选择亲自下棋。');
+      });
+    }
+  }
+  if (!enter && view === 'game') {
+    if (next.myColor && reviewPly === null) captureDelta(previous, next);
+    if (next.myColor && previous?.drawOffer && !next.drawOffer && !next.winner) notify('求和申请已结束');
+    if (reviewPly === null && previous && !previous.winner && next.winner) {
+      const musicActive = ['red', 'black'].includes(next.winner) && !!next.myColor
+        ? audioEffects.result(next.winner, next.myColor, user?.sounds?.result, () => setResultMusicState(false))
+        : false;
+      openResultDialog(next, musicActive);
+    }
+  }
+}
+
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  if (!room || view !== 'game' || room.status === 'finished') return;
+  const aiThinking = room.status === 'playing' && !room.undo
+    && ((room.ai && room.turn === room.ai.color) || (modelAt(room, room.turn) && !room.drawOffer));
+  pollTimer = setTimeout(refreshRoom, document.hidden ? 7500 : aiThinking ? 400 : 1250);
+}
+
+async function refreshRoom() {
+  if (!room || view !== 'game' || refreshInFlight) return;
+  refreshInFlight = true;
+  const { code } = room, version = routeVersion;
+  try {
+    const response = await api(`/rooms/${code}`);
+    if (room?.code === code && view === 'game' && version === routeVersion) acceptRoom(response.room);
+  } catch (error) {
+    if (room?.code !== code || view !== 'game' || version !== routeVersion) return;
+    if (handleSessionError(error)) return;
+    if (error.status === 404) {
+      goLobby();
+      notify('这个房间已经关闭');
+    } else if (error.code === 'spectators_disabled') {
+      goLobby();
+      notify('房主已关闭观战');
+    } else {
+      connectionLost = true;
+      renderStatus();
+    }
+  } finally {
+    refreshInFlight = false;
+    schedulePoll();
+  }
+}
+
+async function clickPoint(index) {
+  const game = room;
+  if (!canMove(game)) return;
+  if (selected === index) { clearSelection(); renderBoard(); return; }
+  if (selected !== null && destinations.includes(index)) {
+    const from = selected, version = routeVersion;
+    clearSelection();
+    busyMove = true;
+    renderBoard();
+    renderControls();
+    try {
+      const data = await api(`/rooms/${game.code}/move`, 'POST', { from, to: index, version: game.version });
+      if (version === routeVersion) acceptRoom(data.room);
+    } catch (error) {
+      if (version === routeVersion && !handleSessionError(error)) {
+        notify(friendly(error));
+        void refreshRoom();
+      }
+    } finally {
+      busyMove = false;
+      if (room && view === 'game') renderControls();
+    }
+    return;
+  }
+  if (game.board[index]?.color === game.turn) {
+    selected = index;
+    destinations = legalMoves(game.board, game.turn, index, game.history);
+  } else clearSelection();
+  renderBoard();
+}
+
+async function resign() {
+  const game = room, version = routeVersion;
+  if (reviewPly !== null || !game || game.winner || busyMove) return;
+  const color = game.myColor;
+  if (!color || !window.confirm(`${side(color)}确认认输？`)) return;
+  busyMove = true;
+  renderControls();
+  try {
+    const body = game.ai && modelAt(game, color) ? {} : { version: game.version };
+    const result = await api(`/rooms/${game.code}/resign`, 'POST', body);
+    if (version === routeVersion) acceptRoom(result.room);
+  } catch (error) {
+    if (version === routeVersion && !handleSessionError(error)) { notify(friendly(error)); void refreshRoom(); }
+  } finally {
+    busyMove = false;
+    if (room && view === 'game') renderControls();
+  }
+}
+
+async function updateUndo(action = 'request') {
+  const game = room, version = routeVersion;
+  if (reviewPly !== null || busyMove || !game || game.winner || game.drawOffer || !game.myColor || game.status !== 'playing'
+    || (game.ai && modelAt(game, game.myColor))) return;
+  busyMove = true;
+  renderControls();
+  try {
+    const { room: update } = await api(`/rooms/${game.code}/undo`, 'POST', { action, version: game.version });
+    if (version !== routeVersion) return;
+    acceptRoom(update);
+    if (action === 'accept' || (action === 'request' && game.ai)) notify('已悔棋');
+    if (action === 'reject') notify('已拒绝悔棋');
+  } catch (error) {
+    if (version === routeVersion && !handleSessionError(error)) { notify(friendly(error)); void refreshRoom(); }
+  } finally {
+    busyMove = false;
+    if (room && view === 'game') renderControls();
+  }
+}
+
+async function updateDraw(action = 'request') {
+  const game = room, version = routeVersion;
+  if (reviewPly !== null || busyMove || !game?.myColor || game.status !== 'playing' || game.winner || game.ai || game.undo || !Object.hasOwn(game, 'drawOffer')) return;
+  const request = game.drawOffer;
+  const mine = request?.requestedBy === game.myColor;
+  if (action === 'request' ? request : (!request || (action === 'cancel' ? !mine : mine))) return;
+  busyMove = true;
+  renderControls();
+  try {
+    const { room: update } = await api(`/rooms/${game.code}/draw`, 'POST', { action, version: game.version });
+    if (version !== routeVersion) return;
+    acceptRoom(update);
+    if (action === 'request') notify('已发送求和申请');
+    if (action === 'reject') notify('已拒绝求和');
+    if (action === 'cancel') notify('已撤回求和');
+  } catch (error) {
+    if (version === routeVersion && !handleSessionError(error)) { notify(friendly(error)); void refreshRoom(); }
+  } finally {
+    busyMove = false;
+    if (room && view === 'game') renderControls();
+  }
+}
+
+function showAuth(mode = 'login') {
+  routeVersion++;
+  localPreview = false;
+  customize.resetSession();
+  resetAudioLabels();
+  document.querySelectorAll('dialog[open]').forEach((el) => el.close());
+  setAuthMode(mode);
+  showView('account');
+  $('auth-email').focus({ preventScroll: true });
+}
+
+function handleSessionError(error, code) {
+  if (error?.status !== 401) return false;
+  user = null;
+  if (code) updateRoomURL(code);
+  showAuth();
+  setText('auth-error', '登录已过期，请重新登录');
+  return true;
+}
+
+function setAuthMode(next) {
+  authMode = next;
+  const register = next === 'register';
+  $('login-tab').setAttribute('aria-selected', String(!register));
+  $('register-tab').setAttribute('aria-selected', String(register));
+  $('display-name-field').hidden = !register;
+  $('auth-display-name').required = register;
+  $('email-code-field').hidden = !register;
+  $('auth-code').required = register;
+  $('auth-password').autocomplete = register ? 'new-password' : 'current-password';
+  $('auth-password').minLength = register ? 8 : 1;
+  setText('auth-submit', register ? '注册并登录' : '登录');
+  setText('auth-error', '');
+  setText('auth-message', '');
+  refreshCodeButton();
+}
+
+function renderAccount() {
+  setText('account-name', user?.displayName || '');
+  setText('lobby-name', user?.displayName || '');
+  $('account-session').hidden = !user;
+  $('logout').hidden = localPreview;
+  for (const id of ['lobby-avatar', 'profile-avatar']) {
+    $(id)?.replaceChildren(...(user ? [makePiece({ color: 'red', type: 'k' }, user)] : []));
+  }
+}
+
+async function authSubmit(event) {
+  event.preventDefault();
+  const submit = $('auth-submit');
+  submit.disabled = true;
+  setText('auth-error', '');
+  try {
+    const body = { email: $('auth-email').value.trim(), password: $('auth-password').value };
+    if (authMode === 'register') {
+      body.displayName = $('auth-display-name').value.trim();
+      body.code = $('auth-code').value.trim();
+    }
+    user = (await api(`/${authMode}`, 'POST', body)).user;
+    $('auth-form').reset();
+    await enterAuthenticated();
+  } catch (error) {
+    setText('auth-error', friendly(error));
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+function refreshCodeButton() {
+  clearTimeout(codeTimer);
+  const button = $('send-email-code'), seconds = Math.ceil((nextCodeAt - Date.now()) / 1000);
+  if (!button) return;
+  button.disabled = seconds > 0;
+  setText('send-email-code', seconds > 0 ? `${seconds} 秒后重发` : '发送验证码');
+  if (seconds > 0) codeTimer = setTimeout(refreshCodeButton, 1000);
+}
+
+async function sendEmailCode() {
+  const email = $('auth-email');
+  if (!email.reportValidity() || Date.now() < nextCodeAt) return;
+  nextCodeAt = Date.now() + 60000;
+  refreshCodeButton();
+  setText('auth-error', '');
+  setText('auth-message', '');
+  try {
+    const result = await api('/email-code', 'POST', { email: email.value.trim() });
+    setText('auth-message', result.delivery === 'local' ? '验证码已写入本地测试收件箱' : '验证码已发送，请查看邮箱');
+    $('auth-code').focus();
+  } catch (error) {
+    if (error.status !== 429) { nextCodeAt = 0; refreshCodeButton(); }
+    setText('auth-error', friendly(error));
+  }
+}
+
+async function logout() {
+  if (localPreview) return;
+  try {
+    await api('/logout', 'POST');
+    user = null;
+    updateRoomURL(null);
+    showAuth();
+    notify('已退出账号');
+  } catch (error) {
+    notify(friendly(error));
+  }
+}
+
+function openRoom(code = '', { load = true, resume = false } = {}) {
+  if (!user || view !== 'lobby') return;
+  setText('room-error', '');
+  $('join-code').value = code;
+  const fresh = !$('room-dialog').open;
+  dialog('room-dialog');
+  if (fresh || !roomDirectory) {
+    roomDirectory = { rooms: [], next: null, lookup: '', request: null };
+    renderRoomDirectory();
+    setText('public-rooms-message', '');
+  }
+  if (load) return loadRoomDirectory(code ? { lookup: code, resume } : {});
+}
+
+function renderRoomDirectory() {
+  const state = roomDirectory;
+  if (!state) return;
+  setText('public-rooms-heading', state.lookup ? '搜索结果' : '公开房间');
+  const refresh = $('public-rooms-refresh');
+  refresh.textContent = state.lookup ? '返回列表' : '刷新';
+  refresh.disabled = !!state.request && !state.lookup;
+  const more = $('public-rooms-more');
+  more.hidden = !state.next;
+  more.disabled = !!state.request;
+  $('public-rooms-list').replaceChildren(...state.rooms.map((entry) => {
+    const row = audioElement('li', 'public-room-row');
+    row.dataset.code = entry.code;
+    const description = document.createElement('div');
+    description.append(
+      audioElement('strong', 'public-room-name', entry.hostName || '房主'),
+      audioElement('span', 'public-room-status', entry.status === 'playing' ? '对弈中' : '等待中')
+    );
+    const actions = audioElement('div', 'public-room-actions');
+    for (const [action, label, enabled] of [['join', '对弈', entry.canJoin], ['watch', '观战', entry.canWatch]]) {
+      const button = audioElement('button', 'button button-secondary', label);
+      button.type = 'button';
+      button.dataset.roomAction = action;
+      button.disabled = enabled !== true;
+      actions.append(button);
+    }
+    row.append(description, actions);
+    return row;
+  }));
+}
+
+async function loadRoomDirectory({ lookup = '', more = false, resume = false } = {}) {
+  const state = roomDirectory;
+  if (!user || !state || !$('room-dialog').open || (more && (!state.next || state.request))) return;
+  const token = {};
+  const query = new URLSearchParams();
+  if (lookup) {
+    query.set('lookup', lookup);
+    if (resume) query.set('resume', '1');
+  } else if (more) {
+    query.set('before', state.next);
+  }
+  if (!more) { state.rooms = []; state.next = null; }
+  state.lookup = lookup;
+  state.request = token;
+  const current = () => roomDirectory === state && state.request === token && $('room-dialog').open;
+  renderRoomDirectory();
+  setText('public-rooms-message', lookup ? '正在查找房间…' : '正在读取房间…');
+  try {
+    const data = await api(`/rooms${query.size ? `?${query}` : ''}`);
+    if (!current()) return;
+    if (resume && data.seated) {
+      setText('public-rooms-message', '');
+      await watchRoom(lookup);
+      return;
+    }
+    const entries = (lookup ? [data.room] : data.rooms).filter((entry) => validCode(entry?.code));
+    const codes = new Set(state.rooms.map(({ code }) => code));
+    for (const entry of entries) if (!codes.has(entry.code)) { state.rooms.push(entry); codes.add(entry.code); }
+    state.next = !lookup && typeof data.next === 'string' ? data.next : null;
+    setText('public-rooms-message', state.rooms.length ? '' : lookup ? '没有找到这个房间。' : '暂时没有公开房间。');
+  } catch (error) {
+    if (!current() || handleSessionError(error)) return;
+    setText('public-rooms-message', error.code === 'room_not_found' ? '没有找到这个房间。' : friendly(error));
+  } finally {
+    if (current()) {
+      state.request = null;
+      renderRoomDirectory();
+    }
+  }
+}
+
+function renderAiModels() {
+  aiDialog.renderModels({
+    models: customize.availableModels(),
+    loading: customize.isLoadingModels(),
+    hasLibrary: customize.hasModelLibrary()
+  });
+}
+
+function openAiDialog() {
+  if (!user || view !== 'lobby') return;
+  setText('ai-error', '');
+  if (!aiDialog.isLoaded()) void aiDialog.loadLevels();
+  aiDialog.render();
+  dialog('ai-dialog');
+  renderAiModels();
+  void customize.loadModelLibrary().catch((error) => {
+    if ($('ai-dialog').open && !handleSessionError(error)) setText('ai-error', '暂时无法读取模型，可亲自下棋。');
+  });
+}
+
+async function connectRoom(code, options = {}) {
+  if (!user || changingRoom) return;
+  const isAi = Boolean(!code && options.aiLevel);
+  const button = options.button || (code ? $('take-seat') : (isAi ? $('ai-start') : $('lobby-create')));
+  const version = routeVersion;
+  changingRoom = true;
+  if (button) button.disabled = true;
+  setText('room-error', '');
+  setText('ai-error', '');
+  try {
+    const destination = code ? `/rooms/${code}/join` : '/rooms';
+    const payload = code ? {} : {
+      color: options.color || 'red',
+      ...(options.aiLevel ? { aiLevel: options.aiLevel } : {}),
+      ...(options.modelId ? { modelId: options.modelId } : {})
+    };
+    const data = await api(destination, 'POST', payload);
+    if (version !== routeVersion) return;
+    $('room-dialog').close();
+    $('ai-dialog')?.close();
+    acceptRoom(data.room, { enter: true });
+    if (!code) notify(options.aiLevel ? `已开始对弈 · ${data.room.ai?.name || 'AI'}` : '房间已创建');
+    schedulePoll();
+  } catch (error) {
+    if (version !== routeVersion || handleSessionError(error, code)) return;
+    if ($('ai-dialog')?.open) setText('ai-error', friendly(error));
+    else if ($('room-dialog').open) setText('room-error', friendly(error));
+    else { notify(friendly(error)); void refreshRoom(); }
+  } finally {
+    changingRoom = false;
+    if (button) button.disabled = false;
+  }
+}
+
+function rematchCurrent() {
+  if (hasArchivedModel(room)) return;
+  const modelId = modelAt(room, room?.myColor)?.modelId;
+  const nextOptions = room?.ai
+    ? { color: room.myColor || other(room.ai.color), aiLevel: room.ai.level, modelId }
+    : {};
+  closeResultDialog();
+  audioEffects.stop();
+  setResultMusicState(false);
+  void connectRoom(undefined, nextOptions);
+}
+
+function readRoomCode() {
+  let code = $('join-code').value.trim();
+  try { code = new URL(code, location.origin).searchParams.get('room') || code; } catch { /* A short room code is also valid. */ }
+  code = code.toUpperCase();
+  if (validCode(code)) return code;
+  setText('room-error', '请填写有效的房间号或邀请链接');
+  return null;
+}
+
+function searchRoom(event) {
+  event.preventDefault();
+  const code = readRoomCode();
+  if (code) {
+    setText('room-error', '');
+    void loadRoomDirectory({ lookup: code });
+  }
+}
+
+async function watchRoom(code, { button } = {}) {
+  if (!user || changingRoom) return;
+  const version = routeVersion;
+  changingRoom = true;
+  if (button) button.disabled = true;
+  setText('room-error', '');
+  try {
+    const { room: next } = await api(`/rooms/${code}`);
+    if (version !== routeVersion) return;
+    $('room-dialog').close();
+    acceptRoom(next, { enter: true });
+    schedulePoll();
+  } catch (error) {
+    if (version !== routeVersion || handleSessionError(error, code)) return;
+    updateRoomURL(null);
+    if (!$('room-dialog').open) openRoom(code, { load: false });
+    setText('room-error', friendly(error));
+  } finally {
+    changingRoom = false;
+    if (button) button.disabled = false;
+  }
+}
+
+async function copyInvite() {
+  if (!room) return;
+  const url = new URL('/', location.origin);
+  url.searchParams.set('room', room.code);
+  try {
+    if (!navigator.clipboard) throw new Error();
+    await navigator.clipboard.writeText(url.href);
+    notify('邀请链接已复制');
+  } catch {
+    window.prompt('复制邀请链接', url.href);
+  }
+}
+
+async function enterAuthenticated() {
+  const query = new URL(location.href).searchParams;
+  const invite = query.get('room');
+  goLobby({ preserveInvite: validCode(invite) });
+  void Promise.all([audioEffects.loadDefaults(), loadAudioLabels()])
+    .then(([defaults]) => { customize.setDefaultSounds(defaults); });
+  if (!aiDialog.isLoaded()) void aiDialog.loadLevels();
+  if (validCode(invite)) {
+    if (query.get('replay') === '1') await watchRoom(invite);
+    else await openRoom(invite, { resume: true });
+  } else if (query.get('settings') === 'history') {
+    customize.open({ records: true });
+  } else if (query.get('settings') === 'models') {
+    customize.open({ models: true });
+  }
+}
+
+function bind() {
+  $('login-tab').addEventListener('click', () => setAuthMode('login'));
+  $('register-tab').addEventListener('click', () => setAuthMode('register'));
+  $('auth-form').addEventListener('submit', authSubmit);
+  $('send-email-code').addEventListener('click', () => void sendEmailCode());
+  $('logout').addEventListener('click', logout);
+  $('open-customize').addEventListener('click', () => customize.open());
+  customize.bind();
+  $('controller-form').addEventListener('submit', updateController);
+  $('controller-choice').addEventListener('change', () => {
+    setText('controller-error', '');
+    renderController();
+  });
+  $('open-room').addEventListener('click', () => openRoom());
+  $('open-ai')?.addEventListener('click', openAiDialog);
+  $('ai-side-red')?.addEventListener('click', () => aiDialog.setSide('red'));
+  $('ai-side-black')?.addEventListener('click', () => aiDialog.setSide('black'));
+  $('ai-form')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void connectRoom(undefined, aiDialog.getSelection());
+  });
+  $('lobby-create').addEventListener('click', () => void connectRoom());
+  $('join-form').addEventListener('submit', searchRoom);
+  $('public-rooms-refresh').addEventListener('click', () => {
+    if (roomDirectory?.lookup) $('join-code').value = '';
+    setText('room-error', '');
+    void loadRoomDirectory();
+  });
+  $('public-rooms-more').addEventListener('click', () => void loadRoomDirectory({ more: true }));
+  $('public-rooms-list').addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-room-action]');
+    const code = button?.closest('[data-code]')?.dataset.code;
+    if (!button || button.disabled || !validCode(code)) return;
+    if (button.dataset.roomAction === 'join') void connectRoom(code, { button });
+    else void watchRoom(code, { button });
+  });
+  $('room-dialog').addEventListener('close', () => {
+    if ($('room-dialog').open) return;
+    roomDirectory = null;
+    if (view === 'lobby') updateRoomURL(null);
+  });
+  $('room-allow-spectators').addEventListener('change', () => void saveHostRoomSettings());
+  $('room-public-recruiting').addEventListener('change', () => void saveHostRoomSettings());
+  $('take-seat')?.addEventListener('click', () => { if (room?.code) void connectRoom(room.code); });
+  $('back-to-lobby').addEventListener('click', () => void leaveForLobby());
+  $('mute-game').addEventListener('click', () => {
+    audioEffects.setMuted(!audioEffects.muted);
+    if (audioEffects.muted) setResultMusicState(false);
+    renderMute();
+  });
+  $('result-stop-music')?.addEventListener('click', () => {
+    audioEffects.stop();
+    setResultMusicState(false);
+  });
+  $('result-rematch')?.addEventListener('click', rematchCurrent);
+  $('rematch')?.addEventListener('click', rematchCurrent);
+  $('result-lobby')?.addEventListener('click', () => {
+    closeResultDialog();
+    goLobby();
+  });
+  $('result-dialog')?.addEventListener('close', () => {
+    audioEffects.stop();
+    setResultMusicState(false);
+  });
+  $('resign').addEventListener('click', resign);
+  $('undo')?.addEventListener('click', () => void updateUndo());
+  for (const action of ['accept', 'reject', 'cancel']) $(`undo-${action}`)?.addEventListener('click', () => void updateUndo(action));
+  $('offer-draw')?.addEventListener('click', () => void updateDraw());
+  for (const action of ['accept', 'reject', 'cancel']) $(`draw-${action}`)?.addEventListener('click', () => void updateDraw(action));
+  $('flip-board').addEventListener('click', () => { flipped = !flipped; clearSelection(); renderBoard(); renderControls(); });
+  $('move-list').addEventListener('click', (event) => {
+    const row = event.target.closest('button[data-ply]');
+    if (row) selectHistory(Number(row.dataset.ply), event);
+  });
+  $('copy-invite').addEventListener('click', copyInvite);
+  for (const button of document.querySelectorAll('[data-close-dialog]')) {
+    button.addEventListener('click', () => {
+      const el = button.closest('dialog');
+      if (el?.id === 'customize-dialog' && customize.isBusy()) return;
+      el?.close();
+    });
+  }
+  document.addEventListener('pointerup', () => { void audioEffects.unlock(); }, { capture: true });
+  document.addEventListener('keydown', () => { void audioEffects.unlock(); }, { capture: true });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshRoom(); });
+  window.addEventListener('online', () => void refreshRoom());
+}
+
+async function start() {
+  boardController.setup();
+  customize.setup();
+  aiDialog.setup();
+  bind();
+  void aiDialog.loadLevels();
+  try {
+    const session = await api('/me');
+    user = session.user;
+    localPreview = session.localPreview === true;
+    if (user) await enterAuthenticated();
+    else showAuth();
+  } catch (error) {
+    showAuth();
+    if (error.status !== 401) setText('auth-error', friendly(error));
+  }
+}
+
+void start();

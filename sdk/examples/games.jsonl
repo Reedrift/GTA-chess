@@ -1,0 +1,3 @@
+{"game_id":"opening-demo","moves":["h2e2","h9g7","h0g2","i9h9","i0h0","b7e7"]}
+{"game_id":"red-rooks-mate","start_fen":"4k4/R7R/9/9/9/9/9/9/9/3K5 b - - 0 1","moves":["e9f9","a8a9"],"result":"1-0"}
+{"game_id":"black-rooks-mate","start_fen":"3k5/9/9/9/9/9/9/9/r7r/4K4 w - - 0 1","moves":["e0f0","a1a0"],"result":"0-1"}

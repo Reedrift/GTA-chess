@@ -1,0 +1,27 @@
+{
+  "name": "gta-chess",
+  "version": "1.0.0",
+  "description": "GTA-chess (臭棋篓子杯) — Online Chinese Chess (Xiangqi) club with friend rooms, leveled Pikafish AI, custom piece skins/audio, and Xiaozu-M model battles.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "homepage": "https://github.com/Reedrift/GTA-chess#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Reedrift/GTA-chess.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Reedrift/GTA-chess/issues"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "preview": "node server.mjs --local-preview",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "nodemailer": "10.6.4"
+  }
+}
