@@ -4,9 +4,11 @@ export async function api(path, method = 'GET', body, binaryType = 'audio/wav') 
     cache: 'no-store',
     credentials: 'same-origin',
     signal: AbortSignal.timeout(15000),
-    ...(body === undefined ? {} : body instanceof Blob
-      ? { headers: { 'Content-Type': binaryType }, body }
-      : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    ...(body === undefined ? {} : body instanceof FormData
+      ? { body }
+      : body instanceof Blob
+        ? { headers: { 'Content-Type': binaryType }, body }
+        : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   });
   const data = await result.json().catch(() => null);
   if (!result.ok || (!data && result.status !== 204)) {

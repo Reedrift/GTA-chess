@@ -804,7 +804,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 #piece-audio-fields { margin-top: 8px; }
 
 .model-library { display: grid; gap: 10px; }
-.model-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.model-arch-tabs { margin-bottom: 2px; }
+.model-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; }
+.model-title { display: inline-flex; align-items: center; gap: 7px; }
+.model-arch-tag {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--edge);
+  color: var(--muted);
+  font: 600 11px var(--mono);
+}
 .model-fields input[type="file"] { padding: 6px 8px; color: var(--body); font-size: 12px; font-weight: 500; }
 .model-fields input::file-selector-button { min-height: 28px; margin-inline-end: 8px; padding: 0 8px; border: 1px solid var(--edge-strong); border-radius: 6px; background: var(--surface-subtle); color: var(--ink); font: inherit; cursor: pointer; }
 #model-upload { justify-self: start; min-height: 36px; }
@@ -1159,7 +1169,7 @@ button.lb-rank-pill:disabled { cursor: default; }
 }
 .lb-active-banner .button { min-height: 36px; }
 
-.lb-table-panel { padding: 12px 14px; --lb-cols: 40px minmax(0, 1.35fr) minmax(0, .85fr) 42px 42px 42px 72px; }
+.lb-table-panel { padding: 12px 14px; --lb-cols: 38px minmax(0, 1.3fr) minmax(0, .8fr) 64px 38px 38px 38px 70px; }
 .lb-head {
   display: grid;
   grid-template-columns: var(--lb-cols);
@@ -1172,7 +1182,7 @@ button.lb-rank-pill:disabled { cursor: default; }
   font-size: 12px;
   font-weight: 600;
 }
-.lb-col-num, .lb-col-stat { text-align: center; }
+.lb-col-num, .lb-col-stat, .lb-col-param { text-align: center; }
 .lb-head-action { justify-self: end; }
 .lb-list { margin: 4px 0 0; padding: 0; list-style: none; }
 .lb-row {
@@ -1205,6 +1215,13 @@ button.lb-rank-pill:disabled { cursor: default; }
 }
 .lb-model-name { font-weight: 700; color: var(--ink); font-size: 14.5px; }
 .lb-owner-name { color: var(--muted); font-size: 13px; }
+.lb-param {
+  text-align: center;
+  color: var(--muted);
+  font: 500 12.5px var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .lb-stat {
   text-align: center;
   color: var(--ink);
@@ -1409,7 +1426,7 @@ button.lb-rank-pill:disabled { cursor: default; }
   .lb-doc-link { display: none; }
   .lb-doc-mobile-rule { display: inline; }
   .lb-table-panel { --lb-cols: 34px minmax(0, 1fr) 32px 32px 32px 62px; }
-  .lb-head > :nth-child(3), .lb-row > .lb-owner-name { display: none; }
+  .lb-head > :nth-child(3), .lb-head > :nth-child(4), .lb-row > .lb-owner-name, .lb-row > .lb-param { display: none; }
   .lb-row-action .button { padding: 0 9px; }
   .arena-matchup { grid-template-columns: 1fr; text-align: center; gap: 8px; justify-items: center; }
   .arena-team, .arena-team-challenger, .arena-team-defender { align-items: center; justify-content: center; text-align: center; }

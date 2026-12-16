@@ -201,6 +201,7 @@
             <span class="lb-col-num">排名</span>
             <span>模型</span>
             <span>作者</span>
+            <span class="lb-col-param">参数量</span>
             <span class="lb-col-stat">胜</span>
             <span class="lb-col-stat">和</span>
             <span class="lb-col-stat">负</span>
@@ -382,9 +383,14 @@
         <details class="settings-fold" id="models-settings">
           <summary>我的模型 <span class="settings-count" id="models-count"></span></summary>
           <div class="settings-fold-body model-library">
-            <p class="settings-note" id="model-file-hint">支持 Xiaozu-M .npz（≤ 8 MiB） · <a href="/model-doc.html" target="_blank" rel="noopener">模型接口</a></p>
+            <p class="settings-note" id="model-file-hint">权重 ≤ 10 MB · 支持默认架构或自定义 JSON 架构 · <a href="/model-doc.html" target="_blank" rel="noopener">模型接口与规范</a></p>
+            <div class="dialog-tabs model-arch-tabs" role="radiogroup" aria-label="选择网络架构">
+              <button id="model-arch-default" type="button" role="radio" aria-checked="true" aria-selected="true">默认架构（Xiaozu-M）</button>
+              <button id="model-arch-custom" type="button" role="radio" aria-checked="false" aria-selected="false">自定义架构（JSON + NPZ）</button>
+            </div>
             <div class="model-fields">
               <label class="field">模型名称<input id="model-name" form="model-form" maxlength="12" required autocomplete="off" placeholder="最多 12 字"></label>
+              <label class="field" id="model-spec-field" hidden>架构文件（.json）<input id="model-spec-file" form="model-form" type="file" accept=".json,application/json" aria-describedby="model-file-hint"></label>
               <label class="field">权重文件（.npz）<input id="model-file" form="model-form" type="file" required accept=".npz" aria-describedby="model-file-hint"></label>
             </div>
             <button class="button button-secondary" id="model-upload" form="model-form" type="submit">上传模型</button>

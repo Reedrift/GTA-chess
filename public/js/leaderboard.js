@@ -5,6 +5,14 @@ import { makePiece, TRAD } from './pieces.js';
 
 const RECENT_PAGE_SIZE = 5;
 
+function formatParamCount(count) {
+  if (!Number.isFinite(count) || count <= 0) return '-';
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(2)}M`;
+  if (count >= 100_000) return `${Math.round(count / 1_000)}K`;
+  if (count >= 1_000) return `${(count / 1_000).toFixed(1)}K`;
+  return String(count);
+}
+
 export function createLeaderboardController({ showView, goLobby, openModelsSettings, onSessionError }) {
   let boardData = null;
   let selectedModelId = '';
@@ -155,6 +163,11 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
       const ownerEl = audioElement('span', 'lb-owner-name', entry.ownerName);
       ownerEl.title = entry.ownerName;
 
+      const paramEl = audioElement('span', 'lb-param', formatParamCount(entry.parameters));
+      if (Number.isFinite(entry.parameters) && entry.parameters > 0) {
+        paramEl.title = `${entry.parameters.toLocaleString('en-US')} 参数`;
+      }
+
       const winsEl = audioElement('span', 'lb-stat', String(entry.wins));
       const drawsEl = audioElement('span', 'lb-stat', String(entry.draws));
       const lossesEl = audioElement('span', 'lb-stat', String(entry.losses));
@@ -178,7 +191,7 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
       }
       actionCell.append(btn);
 
-      row.append(rankEl, nameEl, ownerEl, winsEl, drawsEl, lossesEl, actionCell);
+      row.append(rankEl, nameEl, ownerEl, paramEl, winsEl, drawsEl, lossesEl, actionCell);
       return row;
     }));
 

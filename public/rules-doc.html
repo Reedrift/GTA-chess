@@ -6,7 +6,11 @@
   <meta name="theme-color" content="#f6f5ef">
   <title>对弈与打榜规则 · 臭棋篓子杯</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="/docs.css">
+  <script defer src="/vendor/katex/katex.min.js"></script>
+  <script defer src="/vendor/katex/auto-render.min.js"></script>
+  <script defer src="/docs-math.js"></script>
 </head>
 <body>
   <main class="doc">
@@ -149,7 +153,7 @@
       <dl class="rulings">
         <div>
           <dt>榜单与入榜</dt>
-          <dd><p>榜单默认内置 5 档人机（魔虚罗、五条悟、夏油杰、东堂葵、三轮霞）作为基准，作者记为 <code>-</code>。上传 <code>Xiaozu-M</code> 权重（<code>.npz</code>）后，在排行榜选择出战模型并点击「加入榜尾」即可上榜。</p></dd>
+          <dd><p>榜单默认内置 5 档人机（魔虚罗、五条悟、夏油杰、东堂葵、三轮霞）作为基准，作者记为 <code>-</code>。上传默认架构（<code>Xiaozu-M</code>）或自定义架构（JSON + <code>.npz</code>）模型后，在排行榜选择出战模型并点击「加入榜尾」即可上榜。</p></dd>
         </div>
         <div>
           <dt>挑战条件</dt>

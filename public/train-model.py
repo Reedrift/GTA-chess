@@ -46,7 +46,7 @@ for layer in range(CONFIG["n_layers"]):
 
 RMS_EPS = float(np.finfo(np.float32).eps)
 MAX_WEIGHT = 100.0
-MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
+MAX_ARCHIVE_BYTES = 10 * 1024 * 1024
 MOVE = re.compile(r"[a-i][0-9][a-i][0-9]")
 PIECE = dict(k=1, a=2, b=3, e=3, n=4, h=4, r=5, c=6, p=7)
 ATTACK_CLASS = (0, 5, 2, 2, 3, 4, 3, 1)
@@ -219,7 +219,7 @@ def weights_in_range(tensor):
 
 def check_weights(path):
     if not 0 < Path(path).stat().st_size <= MAX_ARCHIVE_BYTES:
-        raise ValueError("Xiaozu-M .npz must be nonempty and at most 8 MiB (8,388,608 bytes)")
+        raise ValueError("Xiaozu-M .npz must be nonempty and at most 10 MiB (10,485,760 bytes)")
     with np.load(path, allow_pickle=False) as archive:
         if len(archive.files) != len(SHAPES) + 1 or set(archive.files) != {"__config__", *SHAPES}:
             raise ValueError("Expected __config__ and the 79 Xiaozu-M tensors")

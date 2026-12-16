@@ -7,7 +7,8 @@ import { BLANK_FACE, FONT_BY_ID, FONT_PRESETS, makePiece, normalizeFace, ROLE_NA
 const EFFECTS = { capture: '吃子声', captured: '被吃声' };
 const RESULTS = { win: '胜利声', loss: '落败声' };
 const MUSIC = { background: '背景音乐' };
-const MAX_MODEL_BYTES = 8 * 1024 * 1024;
+const MAX_MODEL_BYTES = 10 * 1024 * 1024;
+const MAX_SPEC_BYTES = 256 * 1024;
 const rateFormat = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 });
 const matchDate = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' });
 const matchOutcomes = { win: '胜', draw: '和', loss: '负' };
@@ -24,7 +25,22 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
   let modelLibrary = null;
   let modelLibraryRequest = null;
   let modelSaving = false;
+  let modelArchMode = 'default';
   let matchHistory = null;
+
+  function setModelArchMode(mode) {
+    modelArchMode = mode === 'custom' ? 'custom' : 'default';
+    const isCustom = modelArchMode === 'custom';
+    $('model-arch-default')?.setAttribute('aria-checked', String(!isCustom));
+    $('model-arch-default')?.setAttribute('aria-selected', String(!isCustom));
+    $('model-arch-custom')?.setAttribute('aria-checked', String(isCustom));
+    $('model-arch-custom')?.setAttribute('aria-selected', String(isCustom));
+    const specField = $('model-spec-field');
+    const specInput = $('model-spec-file');
+    if (specField) specField.hidden = !isCustom;
+    if (specInput) specInput.required = isCustom;
+    setText('models-error', '');
+  }
 
   const availableModels = () => (modelLibrary?.models ?? []).filter((model) => !model.archived);
 
@@ -381,7 +397,12 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
       panel.replaceChildren(...items.map((model) => {
         const item = audioElement('section', 'model-item');
         const title = audioElement('h3', 'model-title', model.name);
-        if (model.archived) title.append(audioElement('small', 'settings-note', '（已归档）'));
+        if (model.archived) {
+          title.append(audioElement('small', 'settings-note', '（已归档）'));
+        } else if (model.architecture) {
+          const archLabel = model.architecture === 'custom-graph-v1' ? '自定义' : model.architecture;
+          title.append(audioElement('span', 'model-arch-tag', archLabel));
+        }
         const remove = audioElement('button', 'button button-secondary model-remove', '删除');
         remove.type = 'button';
         remove.disabled = modelSaving || !!modelLibraryRequest;
@@ -458,13 +479,33 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     event.preventDefault();
     const name = $('model-name').value.trim();
     const file = $('model-file').files[0];
+    const isCustom = modelArchMode === 'custom';
     if (!name || glyphCount(name) > 12) {
       setText('models-error', '请输入模型名称，最多 12 个字。');
       $('model-name').focus();
       return;
     }
+    if (isCustom) {
+      const specFile = $('model-spec-file').files[0];
+      if (!specFile || !specFile.name.toLowerCase().endsWith('.json') || !specFile.size || specFile.size > MAX_SPEC_BYTES) {
+        setText('models-error', '请选择不超过 256 KB 的网络架构 .json 文件。');
+        $('model-spec-file').focus();
+        return;
+      }
+      if (!file || !file.name.toLowerCase().endsWith('.npz') || !file.size || file.size > MAX_MODEL_BYTES) {
+        setText('models-error', '请选择不超过 10 MB 的 .npz 权重文件。');
+        $('model-file').focus();
+        return;
+      }
+      const query = new URLSearchParams({ name, architecture: 'custom' });
+      const form = new FormData();
+      form.append('spec', specFile);
+      form.append('weights', file);
+      await saveModelChange(() => api(`/models?${query}`, 'POST', form), '自定义架构模型已上传。');
+      return;
+    }
     if (!file || !file.name.toLowerCase().endsWith('.npz') || !file.size || file.size > MAX_MODEL_BYTES) {
-      setText('models-error', '请选择不超过 8 MiB 的 Xiaozu-M .npz 权重文件。');
+      setText('models-error', '请选择不超过 10 MB 的 Xiaozu-M .npz 权重文件。');
       $('model-file').focus();
       return;
     }
@@ -565,6 +606,8 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
   function bind() {
     $('customize-form').addEventListener('submit', saveSkin);
     $('model-form').addEventListener('submit', uploadModel);
+    $('model-arch-default')?.addEventListener('click', () => setModelArchMode('default'));
+    $('model-arch-custom')?.addEventListener('click', () => setModelArchMode('custom'));
     $('history-settings').addEventListener('toggle', (event) => {
       if (event.currentTarget.open) openMatchHistory();
     });

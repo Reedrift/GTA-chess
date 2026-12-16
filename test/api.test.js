@@ -277,7 +277,7 @@ test('verified accounts can play, customize their pieces, request undo and recon
     const save = async (request, name, bytes) => {
       const response = await ok(request, url(name), post(bytes));
       assert.equal(response.limit, 10);
-      assert.equal(response.maxBytes, 8_388_608);
+      assert.equal(response.maxBytes, 10_485_760);
       assert.equal(response.architecture, 'Xiaozu-M');
       const candidate = response.models.find(model => model.name === name);
       assert.ok(candidate);
@@ -292,9 +292,9 @@ test('verified accounts can play, customize their pieces, request undo and recon
     const legacy = Buffer.alloc(LEGACY_MODEL_BYTES);
     legacy.write(LEGACY_MODEL_MAGIC, 'ascii');
     assert.equal((await alice(url('legacy'), post(legacy))).status, 422);
-    assert.equal((await alice(url('invalid-max'), post(Buffer.alloc(8_388_608)))).status, 422);
+    assert.equal((await alice(url('invalid-max'), post(Buffer.alloc(10_485_760)))).status, 422);
     assert.equal((await alice(url('模型名字超过十二个字符长度'), post(good))).status, 400);
-    assert.equal((await alice(url('oversize'), post(Buffer.alloc(8_388_609)))).status, 413);
+    assert.equal((await alice(url('oversize'), post(Buffer.alloc(10_485_761)))).status, 413);
     const redModel = await save(alice, 'Red opening', good);
     let spare;
     for (let i = 1; i <= 9; i++) spare = await save(alice, `Spare ${i}`, good);

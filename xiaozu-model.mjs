@@ -7,8 +7,16 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 export const MODEL_ARCHITECTURE = 'Xiaozu-M';
+export const CUSTOM_MODEL_ARCHITECTURE = 'custom-graph-v1';
 export const MODEL_PARAMETERS = 1597587;
-export const MODEL_MAX_BYTES = 8 * 1024 * 1024;
+export const CUSTOM_MODEL_MAX_PARAMETERS = 2500000;
+export const MODEL_MAX_BYTES = 10 * 1024 * 1024;
+export const MODEL_SPEC_MAX_BYTES = 256 * 1024;
+
+export function isSupportedArchitecture(architecture) {
+  return architecture === MODEL_ARCHITECTURE || architecture === CUSTOM_MODEL_ARCHITECTURE;
+}
+
 const script = fileURLToPath(new URL('./xiaozu-worker.py', import.meta.url));
 
 export function modelMoveRoll(seed, ply) {
@@ -61,11 +69,11 @@ export function createModelRuntime({ python = process.env.CHESS_MODEL_PYTHON || 
     return child;
   }
 
-  function request(payload) {
+  function request(payload, timeoutMs = 5000) {
     const child = worker ?? start();
     const id = ++serial;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => drop(child, new Error('Xiaozu worker timed out')), 5000);
+      const timer = setTimeout(() => drop(child, new Error('Xiaozu worker timed out')), timeoutMs);
       pending = { id, resolve, reject, timer };
       child.stdin.write(JSON.stringify({ id, ...payload }) + '\n');
     });
@@ -81,37 +89,63 @@ export function createModelRuntime({ python = process.env.CHESS_MODEL_PYTHON || 
     return job;
   }
 
-  function write(id, bytes) {
+  function write(id, bytes, spec = null) {
     if (!/^[a-f0-9]{32}$/.test(id)) throw new TypeError('Invalid model cache key');
     dir ??= mkdtempSync(join(tmpdir(), 'chess-xiaozu-'));
     const path = join(dir, `${id}.npz`);
     writeFileSync(path, bytes, { mode: 0o600, flag: 'wx' });
-    return path;
+    let specPath = null;
+    if (spec != null) {
+      specPath = join(dir, `${id}.json`);
+      writeFileSync(specPath, spec, { mode: 0o600, flag: 'wx' });
+    }
+    return { path, specPath };
   }
 
   async function forget(id) {
-    const path = files.get(id);
-    if (!path) return;
+    const entry = files.get(id);
+    if (!entry) return;
     files.delete(id);
-    try { if (worker) await request({ op: 'release', path }); }
-    finally { rmSync(path, { force: true }); }
+    try { if (worker) await request({ op: 'release', path: entry.path }); }
+    finally {
+      rmSync(entry.path, { force: true });
+      if (entry.specPath) rmSync(entry.specPath, { force: true });
+    }
   }
 
   return {
-    check(id, bytes) {
+    check(id, bytes, spec = null) {
       return submit(async () => {
-        const path = write(id, bytes);
-        try { return await request({ op: 'check', path }); }
-        finally { rmSync(path, { force: true }); }
+        const entry = write(id, bytes, spec);
+        try {
+          return await request(
+            { op: 'check', path: entry.path, ...(entry.specPath ? { spec_path: entry.specPath } : {}) },
+            8000
+          );
+        } finally {
+          rmSync(entry.path, { force: true });
+          if (entry.specPath) rmSync(entry.specPath, { force: true });
+        }
       });
     },
     predict(id, load, fen, legal, roll) {
       return submit(async () => {
         if (!files.has(id)) {
           if (files.size >= 12) await forget(files.keys().next().value);
-          files.set(id, write(id, load()));
+          const loaded = load();
+          const weights = Buffer.isBuffer(loaded) ? loaded : loaded.weights;
+          const spec = Buffer.isBuffer(loaded) ? null : loaded.spec ?? null;
+          files.set(id, write(id, weights, spec));
         }
-        const { move } = await request({ op: 'predict', path: files.get(id), fen, legal, roll });
+        const entry = files.get(id);
+        const { move } = await request({
+          op: 'predict',
+          path: entry.path,
+          ...(entry.specPath ? { spec_path: entry.specPath } : {}),
+          fen,
+          legal,
+          roll
+        });
         return move;
       });
     },
@@ -119,8 +153,11 @@ export function createModelRuntime({ python = process.env.CHESS_MODEL_PYTHON || 
     close() {
       closed = true;
       if (worker) drop(worker, new Error('Model service stopped'));
-      for (const path of files.values()) {
-        try { rmSync(path, { force: true }); } catch {}
+      for (const entry of files.values()) {
+        try { rmSync(entry.path, { force: true }); } catch {}
+        if (entry.specPath) {
+          try { rmSync(entry.specPath, { force: true }); } catch {}
+        }
       }
       if (dir) {
         try { rmdirSync(dir); } catch {}

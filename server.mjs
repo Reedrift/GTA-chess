@@ -19,7 +19,14 @@ import { createRoomService } from './lib/rooms.mjs';
 import { createLeaderboardService } from './lib/leaderboard.mjs';
 import { RULES_VERSION } from './public/rules.js';
 import { backgroundAudioType, effects, maxBackgroundSize, maxWavSize, openSoundStore, results, roles, validWav } from './sounds.mjs';
-import { createModelRuntime, MODEL_ARCHITECTURE, MODEL_MAX_BYTES } from './xiaozu-model.mjs';
+import {
+  createModelRuntime,
+  CUSTOM_MODEL_ARCHITECTURE,
+  MODEL_ARCHITECTURE,
+  MODEL_MAX_BYTES,
+  MODEL_PARAMETERS,
+  MODEL_SPEC_MAX_BYTES
+} from './xiaozu-model.mjs';
 
 const base = dirname(fileURLToPath(import.meta.url));
 const config = loadConfig(base);
@@ -42,20 +49,80 @@ async function handleModelRoute(req, url, user) {
     auth.limit('model-upload:' + user.id, 30, 15 * 60_000);
     const name = shortText(url.searchParams.get('name'), 12, '模型名');
     if (store.stmts.modelCount.get(user.id).n >= config.maxModels) fail(409, '最多同时保存 10 个模型。');
-    if (!/^application\/octet-stream(?:;|$)/i.test(req.headers['content-type'] || '')) fail(415, '请上传 Xiaozu-M .npz 权重文件。');
-    const weights = await rawBody(req, MODEL_MAX_BYTES);
-    if (weights.length < 4 || weights.readUInt32LE(0) !== 0x04034b50) fail(422, '权重文件与 Xiaozu-M 格式不符。');
+
+    const archParam = (url.searchParams.get('architecture') || '').trim();
+    const isCustom = archParam === 'custom' || archParam === CUSTOM_MODEL_ARCHITECTURE;
+    if (archParam && !isCustom && archParam !== 'default' && archParam !== MODEL_ARCHITECTURE) {
+      fail(400, '不支持的网络架构类型。');
+    }
+
+    let weights;
+    let specText = null;
+    let targetArchitecture = MODEL_ARCHITECTURE;
+    const contentType = req.headers['content-type'] || '';
+
+    if (isCustom) {
+      if (!/^multipart\/form-data(?:;|$)/i.test(contentType)) {
+        fail(415, '自定义架构需要同时上传 .json 结构文件与 .npz 权重文件。');
+      }
+      const raw = await rawBody(req, MODEL_MAX_BYTES + MODEL_SPEC_MAX_BYTES + 64 * 1024);
+      let form;
+      try {
+        form = await new Response(raw, { headers: { 'content-type': contentType } }).formData();
+      } catch {
+        fail(400, '上传表单解析失败，请重新选择 JSON 与权重文件。');
+      }
+      const specPart = form.get('spec');
+      const weightsPart = form.get('weights');
+      if (!specPart || typeof specPart === 'string' && !specPart.trim()) {
+        fail(400, '请上传网络架构 JSON 文件。');
+      }
+      if (!weightsPart || typeof weightsPart === 'string') {
+        fail(400, '请上传 .npz 权重文件。');
+      }
+      const specBuf = typeof specPart === 'string'
+        ? Buffer.from(specPart, 'utf8')
+        : Buffer.from(await specPart.arrayBuffer());
+      if (!specBuf.length || specBuf.length > MODEL_SPEC_MAX_BYTES) {
+        fail(413, '架构 JSON 文件不能为空且不能超过 256 KB。');
+      }
+      specText = specBuf.toString('utf8');
+      weights = Buffer.from(await weightsPart.arrayBuffer());
+      if (!weights.length || weights.length > MODEL_MAX_BYTES) {
+        fail(413, '权重文件不能为空且不能超过 10 MB。');
+      }
+      if (weights.length < 4 || weights.readUInt32LE(0) !== 0x04034b50) {
+        fail(422, '权重文件必须是有效的 .npz 格式。');
+      }
+      targetArchitecture = CUSTOM_MODEL_ARCHITECTURE;
+    } else {
+      if (!/^application\/octet-stream(?:;|$)/i.test(contentType)) {
+        fail(415, '请上传 Xiaozu-M .npz 权重文件。');
+      }
+      weights = await rawBody(req, MODEL_MAX_BYTES);
+      if (weights.length < 4 || weights.readUInt32LE(0) !== 0x04034b50) {
+        fail(422, '权重文件与 Xiaozu-M 格式不符。');
+      }
+    }
+
     const id = rand(16);
+    let checkMeta;
     try {
-      await modelRuntime.check(id, weights);
+      checkMeta = await modelRuntime.check(id, weights, specText);
     } catch (error) {
-      if (error.code === 'invalid_weights') fail(422, '权重文件与 Xiaozu-M 格式不符。');
+      if (error.code === 'invalid_weights') {
+        const detail = typeof error.message === 'string' && error.message ? error.message.slice(0, 240) : '';
+        fail(422, isCustom && detail ? `自定义架构或权重校验失败：${detail}` : '权重文件与 Xiaozu-M 格式不符。');
+      }
       console.error('模型校验服务不可用：', error);
       fail(503, '暂时无法校验权重，请稍后重试。');
     }
+    const paramCount = isCustom
+      ? (Number.isInteger(checkMeta?.parameters) ? checkMeta.parameters : null)
+      : MODEL_PARAMETERS;
     if (store.stmts.modelCount.get(user.id).n >= config.maxModels) fail(409, '最多同时保存 10 个模型。');
-    store.db.prepare('INSERT INTO models (id,owner,name,weights,created_at,architecture) VALUES (?,?,?,?,?,?)')
-      .run(id, user.id, name, weights, Date.now(), MODEL_ARCHITECTURE);
+    store.db.prepare('INSERT INTO models (id,owner,name,weights,created_at,architecture,spec,param_count) VALUES (?,?,?,?,?,?,?,?)')
+      .run(id, user.id, name, weights, Date.now(), targetArchitecture, specText, paramCount);
     return store.modelList(user.id);
   }
 

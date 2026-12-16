@@ -4,22 +4,47 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fafbf9">
-  <title>模型接口 · 臭棋篓子杯</title>
+  <title>模型接口与架构规范 · 臭棋篓子杯</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="/docs.css">
+  <script defer src="/vendor/katex/katex.min.js"></script>
+  <script defer src="/vendor/katex/auto-render.min.js"></script>
+  <script defer src="/docs-math.js"></script>
 </head>
 <body>
   <main class="doc model-doc">
     <nav aria-label="文档导航"><a href="/">← 返回臭棋篓子杯</a><a href="/rules-doc.html">对弈与打榜规则</a></nav>
-    <h1>模型接口</h1>
-    <p class="intro">本站采用小卒 M（Xiaozu-M）的网络结构。你可以用本站提供的 PyTorch 代码搭建模型，训练后上传自己的权重出战。</p>
+    <header class="doc-hero">
+      <h1>模型接口与架构规范</h1>
+      <p class="intro">支持直接沿用内置的<strong>默认架构（Xiaozu-M）</strong>，或上传<strong>自定义网络架构（JSON + NPZ）</strong>。两种模型共享同一套行棋方视角编码与 8,100 维着法索引，均可参加房间对弈与模型排行榜。</p>
+      <div class="arch-compare">
+        <div class="arch-card">
+          <div class="arch-card-head">
+            <strong>默认架构（Xiaozu-M）</strong>
+            <span class="arch-badge">仅需 .npz</span>
+          </div>
+          <p>固定 6 层 Transformer（1,597,587 参数），提供开箱即用的 PyTorch 开发包与校验脚本，权重文件 ≤ 10 MiB。</p>
+          <a class="arch-card-link" href="#overview">查看默认架构说明 →</a>
+        </div>
+        <div class="arch-card">
+          <div class="arch-card-head">
+            <strong>自定义架构（custom-graph-v1）</strong>
+            <span class="arch-badge">.json + .npz</span>
+          </div>
+          <p>支持自由搭建 CNN / ResNet / SE-ResNet / MLP / 自定义 Transformer，JSON ≤ 256 KiB，权重 ≤ 10 MiB，服务端纯 NumPy 推理。</p>
+          <a class="arch-card-link" href="#custom-architecture">查看自定义架构规范 →</a>
+        </div>
+      </div>
+    </header>
     <nav class="contents" aria-label="本页目录">
-      <a href="#overview">模型结构</a>
+      <a href="#overview">默认架构</a>
       <a href="#parameters">参数量</a>
-      <a href="#inputs">输入与输出</a>
+      <a href="#inputs">坐标与编码</a>
       <a href="#position-example">完整局面示例</a>
-      <a href="#make-weights">开发包与权重导出</a>
-      <a href="#weights">权重规格</a>
+      <a href="#make-weights">开发包与导出</a>
+      <a href="#weights">默认权重规格</a>
+      <a href="#custom-architecture">自定义网络架构</a>
       <a href="#runtime">上传与对弈</a>
     </nav>
 
@@ -30,7 +55,10 @@
         <img src="/xiaozu-m-architecture.svg" width="466" height="694" alt="棋面经嵌入后依次通过六层 Transformer，第六层展开自注意力、SwiGLU 和两条残差。嵌入、各层和输出头都标有参数计算式，全网共 1,597,587 个参数。各维含义见下方参数表。">
         <figcaption><a href="/xiaozu-m-architecture.svg" target="_blank" rel="noopener">查看原图</a></figcaption>
       </figure>
-      <p>策略头将起点和终点各投影到 128 维，用缩放点积和偏置给着法打分。值头对 90 格取平均，再给出胜、和、负三项分数。</p>
+      <p>策略头将起点和终点各投影到 128 维，通过缩放点积加偏置为全部 $90 \times 90 = 8100$ 对起终点打分；值头对 90 格取平均后输出胜、和、负三项原始分数：</p>
+      <div class="math-block">
+        $$\text{policy}_{i,j} = \frac{q_i \cdot k_j^{\top}}{\sqrt{128}} + b_{i,j}, \qquad \text{wdl} = W_2\,\text{GELU}\!\left(W_1\,\frac{1}{90}\sum_{s=0}^{89} x_s + b_1\right) + b_2$$
+      </div>
     </section>
 
     <section class="doc-section" aria-labelledby="parameters">
@@ -79,9 +107,11 @@
 
     <section class="doc-section" aria-labelledby="inputs">
       <h2 id="inputs">输入与输出</h2>
-      <h3>棋盘坐标</h3>
-      <p>列从 a 到 i，编号 0 到 8；行从红方底线的 0 数到黑方底线的 9。格号 = 行号 × 9 + 列号。</p>
-      <p>执红时用原坐标。执黑时，行号换成 9 减原行号，列号不变，棋子的敌我身份互换。着法的起点和终点也这样换算。</p>
+      <h3>棋盘坐标与着法编号</h3>
+      <p>列 $c \in \{0,\dots,8\}$ 对应 <code>a</code> 到 <code>i</code>，行 $r \in \{0,\dots,9\}$ 从红方底线 0 数到黑方底线 9。执红保持原坐标；执黑时上下翻转并互换敌我棋子身份：</p>
+      <div class="math-block">
+        $$\text{sq}(r, c) = 9r + c, \qquad \text{flip}(r, c) = (9 - r,\; c), \qquad \text{move\_id} = 90 \cdot s_{\text{from}} + s_{\text{to}}$$
+      </div>
 
       <h3 id="model-inputs">模型输入</h3>
       <p>B 是一批的局面数。对弈时每次处理一个局面，B 为 1。</p>
@@ -199,7 +229,10 @@
           <tr><th scope="row"><code>e9e8</code></th><td>373</td><td>3.0</td><td>0%（非法）</td></tr>
         </tbody>
       </table>
-      <p>e9e8 走完仍然被将军，分数即使最高也会被排除。本站只取前三行合法着法的分数，除以温度 0.5，再对这三项做 softmax，最后按概率抽取。局面分数不参与选着。</p>
+      <p><code>e9e8</code> 走完仍然被将军，分数即使最高也会被排除。本站仅在合法着法集合 $\mathcal{L}$ 内按温度 $T = 0.5$ 采样，局面分数不参与选着：</p>
+      <div class="math-block">
+        $$P(m) = \frac{\exp(z_m / T)}{\sum_{m' \in \mathcal{L}} \exp(z_{m'} / T)}, \qquad T = 0.5$$
+      </div>
 
       <details class="example-code">
         <summary>展开 Python 代码，复现完整输入和输出</summary>
@@ -261,27 +294,134 @@ python check_example.py</code></pre>
     </section>
 
     <section class="doc-section" aria-labelledby="weights">
-      <h2 id="weights">权重规格</h2>
+      <h2 id="weights">默认架构权重规格</h2>
       <dl class="file-spec">
-        <div><dt>文件</dt><dd>.npz，最大 8 MiB（8,388,608 字节）。</dd></div>
-        <div><dt>配置</dt><dd>__config__ 是保存 JSON 配置的标量 Unicode 字符串。字段见脚本里的 CONFIG。</dd></div>
-        <div><dt>张量</dt><dd>79 个小端 float32 数组，按行连续存储。数值须有限且在 −100 到 100 之间。名称和形状见脚本里的 SHAPES。</dd></div>
+        <div><dt>文件</dt><dd><code>.npz</code>，最大 10 MiB（10,485,760 字节）。</dd></div>
+        <div><dt>配置</dt><dd><code>__config__</code> 是保存 JSON 配置的标量 Unicode 字符串。字段见脚本里的 <code>CONFIG</code>。</dd></div>
+        <div><dt>张量</dt><dd>79 个小端 float32 数组，按行连续存储。数值须有限且在 −100 到 100 之间。名称和形状见脚本里的 <code>SHAPES</code>。</dd></div>
       </dl>
-      <p>权重格式与<a href="https://github.com/jamesliuai/xiaozu-xiangqi/tree/6c507e0087ac4449ca6ee995a366b49a5d525e81">小卒 M</a> 一致。</p>
+      <p>默认架构权重格式与<a href="https://github.com/jamesliuai/xiaozu-xiangqi/tree/6c507e0087ac4449ca6ee995a366b49a5d525e81">小卒 M</a> 一致。</p>
+    </section>
+
+    <section class="doc-section" aria-labelledby="custom-architecture">
+      <h2 id="custom-architecture">自定义网络架构（custom-graph-v1）</h2>
+      <p>如果你想设计自己的 CNN / ResNet / SE-ResNet / MLP / 自定义 Transformer 或混合架构，只需在上传时切换到「自定义架构（JSON + NPZ）」，同时提交一份<strong>声明式计算图 JSON</strong> 与一份 <strong>float32 <code>.npz</code> 权重文件</strong>。服务端使用纯 NumPy 执行前向推理，不执行任何外部代码。</p>
+
+      <h3>1. 顶层 JSON 结构与体积限制</h3>
+      <dl class="file-spec">
+        <div><dt>文件限制</dt><dd>架构 <code>.json</code> 不超过 <strong>256 KiB</strong>（UTF-8，不可含重复键）；权重 <code>.npz</code> 不超过 <strong>10 MiB（10,485,760 字节）</strong>。</dd></div>
+        <div><dt>算力限制</dt><dd>最多 <strong>256 层</strong>、<strong>512 个权重张量</strong>、<strong>2,500,000 总参数量</strong>、单节点中间张量 ≤ 262,144 元素、单次前向计算量 ≤ <strong>2.5 亿 MACs</strong>。</dd></div>
+        <div><dt>权重格式</dt><dd>所有权重须为行优先（C-contiguous）小端 <code>float32 (&lt;f4)</code>，数值有限且位于 <code>[-100, 100]</code>（<code>batch_norm2d.running_var</code> 须 ≥ 0）。键名与 JSON 中声明一致；PyTorch 导出的 <code>*.num_batches_tracked</code> 会自动忽略。</dd></div>
+        <div><dt>顶层字段</dt><dd><code>"version": 1</code>（必填）、<code>"layers": [...]</code>（按拓扑序排列的层数组）、<code>"outputs": {"policy": "&lt;节点名&gt;", "value": "&lt;可选节点名&gt;"}</code>。</dd></div>
+        <div><dt>输出要求</dt><dd><code>outputs.policy</code> 形状必须为 <code>[8100]</code> 或 <code>[90, 90]</code>（走法索引 <code>from * 90 + to</code>，与默认架构一致）；<code>outputs.value</code> 可选，形状为 <code>[3]</code> 或 <code>[1]</code>。</dd></div>
+      </dl>
+
+      <h3>2. 内置输入节点</h3>
+      <p>棋面始终自动转换至<strong>当前行棋方视角</strong>（己方在下方第 0–4 行向上进攻），以下内置节点名可直接作为任意层的 <code>"in"</code> 或 <code>"inputs"</code>：</p>
+      <table class="custom-inputs-table">
+        <thead><tr><th scope="col">节点名</th><th scope="col">形状与类型</th><th scope="col">含义</th></tr></thead>
+        <tbody>
+          <tr><td><code>board</code></td><td><code>[15, 10, 9]</code> float32</td><td>15 通道 one-hot 棋盘平面：0 为空位，1–7 为己方帅仕相马车炮兵，8–14 为对方将士象马车炮卒。</td></tr>
+          <tr><td><code>attack_planes</code></td><td><code>[20, 10, 9]</code> float32</td><td>20 通道 one-hot 攻击特征平面（己方/对方攻击子数各 4 通道 + 最低攻击子类别各 6 通道）。</td></tr>
+          <tr><td><code>board_35</code></td><td><code>[35, 10, 9]</code> float32</td><td><code>board</code> 与 <code>attack_planes</code> 按通道拼接的 35 通道特征图，适合 CNN / ResNet 直接输入。</td></tr>
+          <tr><td><code>tokens</code></td><td><code>[90]</code> int64</td><td>按行展开的 90 格棋子编号（0–14），适合 <code>embedding</code> 层。</td></tr>
+          <tr><td><code>attack_feats</code></td><td><code>[90, 4]</code> int64</td><td>每格 4 项攻击特征原始编号，与默认架构完全一致。</td></tr>
+        </tbody>
+      </table>
+
+      <h3>3. 支持的层与算子</h3>
+      <p>每层需提供唯一的 <code>"name"</code>（字母/数字/<code>_</code>/<code>.</code>/<code>-</code>，≤ 64 字符）与 <code>"type"</code>；带参数层的权重键名默认以 <code>name</code> 为前缀，也可用可选字段 <code>"weight_prefix"</code> 映射任意 PyTorch <code>state_dict</code> 键名。</p>
+      <table class="custom-ops-table">
+        <thead><tr><th scope="col">type</th><th scope="col">主要参数</th><th scope="col">对应 .npz 权重键名与形状</th></tr></thead>
+        <tbody>
+          <tr><td><code>conv2d</code></td><td><code>in</code>, <code>in_channels</code>, <code>out_channels</code>, <code>kernel_size</code> (1–5), <code>stride</code> (1–2), <code>padding</code> (0–2), <code>groups</code>, <code>bias</code></td><td><code>{p}.weight [out, in/g, kH, kW]</code>，可选 <code>{p}.bias [out]</code></td></tr>
+          <tr><td><code>batch_norm2d</code></td><td><code>in</code>, <code>num_features</code>, <code>eps</code> (默认 1e-5), <code>affine</code> (默认 true)</td><td><code>{p}.running_mean [C]</code>, <code>{p}.running_var [C]</code>，可选 <code>{p}.weight</code> / <code>bias [C]</code></td></tr>
+          <tr><td><code>linear</code></td><td><code>in</code>, <code>in_features</code>, <code>out_features</code>, <code>bias</code> (默认 true)</td><td><code>{p}.weight [out, in]</code>，可选 <code>{p}.bias [out]</code>（作用于最后一维）</td></tr>
+          <tr><td><code>embedding</code></td><td><code>in</code> (int), <code>num_embeddings</code>, <code>dim</code>, 可选 <code>offsets</code>, <code>reduce</code> (<code>sum</code>/<code>mean</code>)</td><td><code>{p}.weight [N, dim]</code></td></tr>
+          <tr><td><code>add_param</code></td><td><code>in</code>, <code>shape</code>（可广播至输入形状）</td><td><code>{p} [shape]</code>（用于位置编码、策略偏置等）</td></tr>
+          <tr><td><code>layer_norm</code></td><td><code>in</code>, <code>normalized_shape</code>, <code>eps</code>, <code>affine</code></td><td>可选 <code>{p}.weight [D]</code>, <code>{p}.bias [D]</code></td></tr>
+          <tr><td><code>rms_norm</code></td><td><code>in</code>, <code>dim</code>, <code>eps</code> (默认 1.19e-7)</td><td><code>{p}.weight [dim]</code></td></tr>
+          <tr><td><code>self_attention</code></td><td><code>in</code> <code>[T, D]</code>, <code>dim</code>, <code>num_heads</code>, <code>bias</code>, <code>rel_pos_bias</code> (T=90)</td><td><code>{p}.qkv.weight [3D, D]</code>, <code>proj.weight [D, D]</code>，可选 <code>bias</code> 与 <code>{p}.rel [H, 323]</code></td></tr>
+          <tr><td><code>bilinear_policy</code></td><td><code>inputs: [q, k]</code>（均为 <code>[90, D]</code>）, 可选 <code>scale</code></td><td>无参数，输出 <code>(q @ k^T).reshape(8100) * scale</code></td></tr>
+          <tr><td><code>relu</code> / <code>gelu</code> / <code>silu</code> / <code>sigmoid</code> / <code>tanh</code> / <code>leaky_relu</code> / <code>swiglu</code></td><td><code>in</code>（<code>leaky_relu</code> 支持 <code>slope</code>；<code>swiglu</code> 将末维折半）</td><td>无参数</td></tr>
+          <tr><td><code>add</code> / <code>mul</code> / <code>concat</code></td><td><code>inputs: [...]</code>（<code>concat</code> 需指定 <code>axis</code>；<code>add</code>/<code>mul</code> 支持广播，可用于残差与 SE 注意力）</td><td>无参数</td></tr>
+          <tr><td><code>reshape</code> / <code>transpose</code> / <code>flatten</code></td><td><code>in</code> + <code>shape</code>（最多含一个 -1）/ <code>perm</code> / <code>start_dim</code></td><td>无参数</td></tr>
+          <tr><td><code>global_avg_pool</code> / <code>global_max_pool</code></td><td><code>in</code>（2D 或 3D）, 可选 <code>keepdims</code></td><td>无参数</td></tr>
+        </tbody>
+      </table>
+
+      <h3>4. 关键算子数值定义</h3>
+      <p>自定义架构在服务端以 <code>float32</code> 精确执行下列公式，确保与 PyTorch <code>eval()</code> 前向一致：</p>
+      <div class="math-block">
+        $$\text{RMSNorm}(x) = \frac{x}{\sqrt{\frac{1}{D}\sum_{i=1}^{D} x_i^2 + \varepsilon}} \odot w, \qquad \text{SwiGLU}([g, u]) = \frac{g}{1 + e^{-g}} \odot u$$
+        $$\text{SelfAttention}(X) = \text{softmax}\!\left(\frac{QK^{\top}}{\sqrt{d_h}} + B_{\text{rel}}\right) V, \qquad \text{BilinearPolicy}(Q, K) = \text{vec}\!\left(\frac{QK^{\top}}{\sqrt{d_p}}\right)$$
+      </div>
+
+      <h3>5. 完整示例：轻量 ResNet（JSON + PyTorch 导出）</h3>
+      <p>下面是一个输入 <code>board_35</code>、包含 1 个残差块和双线性策略头（参数量约 11 万）的极简示例，可直接照此扩展通道数与残差块数：</p>
+      <details class="example-code">
+        <summary>展开示例 JSON（custom-resnet.json）</summary>
+        <pre class="snippet"><code>{
+  "version": 1,
+  "name": "mini-resnet",
+  "layers": [
+    { "name": "stem_conv", "type": "conv2d", "in": "board_35", "in_channels": 35, "out_channels": 64, "kernel_size": 3, "padding": 1, "bias": false },
+    { "name": "stem_bn", "type": "batch_norm2d", "in": "stem_conv", "num_features": 64 },
+    { "name": "stem_act", "type": "relu", "in": "stem_bn" },
+
+    { "name": "b0_c1", "type": "conv2d", "in": "stem_act", "in_channels": 64, "out_channels": 64, "kernel_size": 3, "padding": 1, "bias": false },
+    { "name": "b0_bn1", "type": "batch_norm2d", "in": "b0_c1", "num_features": 64 },
+    { "name": "b0_a1", "type": "relu", "in": "b0_bn1" },
+    { "name": "b0_c2", "type": "conv2d", "in": "b0_a1", "in_channels": 64, "out_channels": 64, "kernel_size": 3, "padding": 1, "bias": false },
+    { "name": "b0_bn2", "type": "batch_norm2d", "in": "b0_c2", "num_features": 64 },
+    { "name": "b0_sum", "type": "add", "inputs": ["stem_act", "b0_bn2"] },
+    { "name": "b0_out", "type": "relu", "in": "b0_sum" },
+
+    { "name": "hwc", "type": "transpose", "in": "b0_out", "perm": [1, 2, 0] },
+    { "name": "seq", "type": "reshape", "in": "hwc", "shape": [90, 64] },
+    { "name": "pq", "type": "linear", "in": "seq", "in_features": 64, "out_features": 64 },
+    { "name": "pk", "type": "linear", "in": "seq", "in_features": 64, "out_features": 64 },
+    { "name": "p_raw", "type": "bilinear_policy", "inputs": ["pq", "pk"] },
+    { "name": "pbias", "type": "add_param", "in": "p_raw", "shape": [8100] }
+  ],
+  "outputs": { "policy": "pbias" }
+}</code></pre>
+      </details>
+
+      <details class="example-code">
+        <summary>展开 PyTorch 导出 .npz 代码片段</summary>
+        <pre class="snippet"><code>import numpy as np
+import torch
+
+def export_custom_npz(model: torch.nn.Module, out_path: str):
+    model.eval()
+    arrays = {}
+    for key, tensor in model.state_dict().items():
+        if key.endswith(".num_batches_tracked"):
+            continue
+        arr = np.ascontiguousarray(tensor.detach().cpu().float().numpy(), dtype="&lt;f4")
+        if not np.isfinite(arr).all() or np.max(np.abs(arr)) &gt; 100.0:
+            raise ValueError(f"{key} 超出 [-100, 100] 或包含 NaN/Inf")
+        arrays[key] = arr
+    np.savez(out_path, **arrays)  # 或使用 np.savez_compressed 减小体积</code></pre>
+      </details>
+
+      <aside class="example">
+        <p><strong>上传前检查提示：</strong>① 确保所有张量为 <code>float32</code> 且无 <code>NaN/Inf</code>；② 如果 PyTorch 模块名和 JSON 的 <code>name</code> 不一致，只需在该层加 <code>"weight_prefix"</code> 映射即可，无需重训；③ 上传失败时弹窗会直接指出具体出错的层名或张量名。</p>
+      </aside>
     </section>
 
     <section class="doc-section" aria-labelledby="runtime">
       <h2 id="runtime">上传与对弈</h2>
-      <p>登录后，在大厅打开「个人设置 → 我的模型」。填写「模型名称」，选择 .npz 文件，再点「上传模型」。文件通过检查后，可以选择它出战：</p>
+      <p>登录后，在大厅打开「个人设置 → 我的模型」：选择<strong>默认架构（Xiaozu-M）</strong>只需上传 <code>.npz</code>；选择<strong>自定义架构（JSON + NPZ）</strong>需同时上传 <code>.json</code> 与 <code>.npz</code>。通过服务端校验与试算后，即可在以下场景使用：</p>
       <ul>
-        <li><strong>人机对弈：</strong>打开「人机对弈」，在「出战方式」里选择模型，然后开局。</li>
-        <li><strong>好友房间：</strong>在「你的出战方式」里选择模型，点「确认」。双方确认后开局。</li>
+        <li><strong>创建房间：</strong>可让自己的模型执红或执黑对战内置人机、好友，或与自己的另一个模型互搏。</li>
+        <li><strong>模型排行榜：</strong>点击「加入榜尾」后，即可向榜单上任意更高名次的对手发起 20 局打榜。</li>
       </ul>
-      <p>模型只在合法着法中抽取。本站用温度 0.5 把策略分数换成概率，分数越高，越容易被选中。局面分数不参与选着。</p>
-      <p>每盘开局生成一个随机种子，整盘沿用。换一盘可能走出不同的棋，也可能抽到相同的着法。终局仍按<a href="/rules-doc.html">对弈规则</a>判定。</p>
+      <p>模型只在合法着法中抽取。本站用温度 0.5 把策略分数换成概率，分数越高越容易被选中；局面分数不参与选着。终局与打榜赛制见<a href="/rules-doc.html">对弈与打榜规则</a>。</p>
     </section>
 
-    <footer><a href="/">返回对弈</a><a href="/rules-doc.html">本站对弈规则</a></footer>
+    <footer><a href="/">← 返回臭棋篓子杯</a><a href="/rules-doc.html">对弈与打榜规则</a></footer>
   </main>
 </body>
 </html>

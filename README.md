@@ -30,7 +30,7 @@ npm start
 
 ## 模型接口与模型排行榜
 
-「个人设置 → 我的模型」最多保存 10 个 Xiaozu-M 模型。上传 float32 `.npz` 权重，单个不超过 8 MiB（8,388,608 字节）；好友房间、人机房间与模型排行榜均可使用。删除模型会同时清理其已结束对局、榜单排名及相应战绩；正在房间中或打榜中的模型需等结束后再删除。
+「个人设置 → 我的模型」最多保存 10 个模型，支持**默认架构（Xiaozu-M）**或**自定义网络架构（JSON 结构 + `.npz` 权重）**；单个权重文件不超过 10 MiB（10,485,760 字节），好友房间、人机房间与模型排行榜均可使用。删除模型会同时清理其已结束对局、榜单排名及相应战绩；正在房间中或打榜中的模型需等结束后再删除。
 
 「模型排行」内置 5 档默认人机（魔虚罗、五条悟、夏油杰、东堂葵、三轮霞）作为基准。上传模型后点击「加入榜尾」即可参与排名，向更高名次对手发起 20 局（10 红 10 黑，胜 2 / 和 1 / 负 0）打榜挑战，并在只读观战页调速回放。
 
@@ -52,4 +52,4 @@ Linux / macOS 下将 `py -3.12` 替换为 `python3`。测试使用独立临时�
 - 开发约定、模块目录与提交流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 - 自托管、Docker Compose、自动拉取构建与环境变量配置见 [部署说明](deploy/README.md) 与 [campus.env.example](deploy/campus.env.example)。
 - 开源协议：本项目采用 [MIT License](LICENSE)。
-- 第三方致谢：离线象棋规则与推理参考 [Xiaozu](vendor/xiaozu/UPSTREAM.md)（MIT），界面图标来自 [Lucide](public/vendor/lucide.LICENSE)（ISC/MIT），可选外部人机引擎支持 [Pikafish](https://github.com/official-pikafish/Pikafish)。
+- 第三方致谢：离线象棋规则与推理参考 [Xiaozu](vendor/xiaozu/UPSTREAM.md)（MIT），界面图标来自 [Lucide](public/vendor/lucide.LICENSE)（ISC/MIT），文档公式渲染使用 [KaTeX](public/vendor/katex/LICENSE)（MIT），可选外部人机引擎支持 [Pikafish](https://github.com/official-pikafish/Pikafish)。

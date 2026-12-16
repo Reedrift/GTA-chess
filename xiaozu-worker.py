@@ -20,18 +20,21 @@ sys.dont_write_bytecode = True
 
 import numpy as np
 
+from custom_net import CustomModelError, MAX_CUSTOM_ARCHIVE, MAX_SPEC_BYTES, load_custom_model
 from vendor.xiaozu.geometry import encode_position, normalise_move
 from vendor.xiaozu.np_infer import NumpyNet
 from vendor.xiaozu.rules import Position, uci_to_move
 
 
-MAX_ARCHIVE = 8 * 1024 * 1024
+MAX_ARCHIVE = MAX_CUSTOM_ARCHIVE  # 10 MiB
 MAX_HEADER = 512
 MAX_CONFIG = 512  # UTF-32 code units in the NPY scalar
 MAX_WEIGHT = 100.0
 MAX_REQUEST = 16 * 1024
 CACHE_SIZE = 4
 CONFIG_NAME = "__config__.npy"
+START_FEN = "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1"
+START_TOKENS = encode_position(Position(START_FEN).board, Position(START_FEN).side)[None]
 CONFIG = {
     "d_model": 144, "n_layers": 6, "n_heads": 6, "ffn_mult": 4.0,
     "policy_dim": 128, "value_dim": 128, "abs_bias": False, "swiglu": True,
@@ -159,8 +162,8 @@ def decode_model(data):
     return weights
 
 
-def signature(info):
-    if not stat.S_ISREG(info.st_mode) or not (0 < info.st_size <= MAX_ARCHIVE):
+def signature(info, max_bytes=MAX_ARCHIVE):
+    if not stat.S_ISREG(info.st_mode) or not (0 < info.st_size <= max_bytes):
         raise InvalidModel("Invalid model file size or type")
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
@@ -175,27 +178,60 @@ class Worker:
             raise ValueError("Invalid model path")
         return Path(path).resolve(strict=strict)
 
-    def model(self, path, keep):
+    def _read_bounded(self, path_str, max_bytes):
+        file_path = self.path(path_str)
+        current = signature(file_path.stat(), max_bytes)
+        with file_path.open("rb") as file:
+            current = signature(os.fstat(file.fileno()), max_bytes)
+            data = file.read(max_bytes + 1)
+            if len(data) != current[2] or current != signature(os.fstat(file.fileno()), max_bytes):
+                raise InvalidModel("Model file changed while reading")
+        return file_path, current, data
+
+    def model(self, path, keep, spec_path=None):
         try:
             model_path = self.path(path)
-            current = signature(model_path.stat())
-            entry = self.models.get(model_path)
+            resolved_spec = self.path(spec_path) if spec_path else None
+            w_sig = signature(model_path.stat(), MAX_ARCHIVE)
+            s_sig = signature(resolved_spec.stat(), MAX_SPEC_BYTES) if resolved_spec else None
+            cache_key = (model_path, resolved_spec)
+            current = (w_sig, s_sig)
+            entry = self.models.get(cache_key)
             if entry is not None and entry[0] == current:
-                self.models.move_to_end(model_path)
+                self.models.move_to_end(cache_key)
                 return entry[1], entry[2]
-            self.models.pop(model_path, None)
-            with model_path.open("rb") as file:
-                current = signature(os.fstat(file.fileno()))
-                data = file.read(MAX_ARCHIVE + 1)
-                if len(data) != current[2] or current != signature(os.fstat(file.fileno())):
-                    raise InvalidModel("Model file changed while reading")
+            self.models.pop(cache_key, None)
+            _, w_sig, data = self._read_bounded(path, MAX_ARCHIVE)
+            if resolved_spec is not None:
+                _, s_sig, spec_data = self._read_bounded(spec_path, MAX_SPEC_BYTES)
+            else:
+                spec_data = None
+            current = (w_sig, s_sig)
+        except InvalidModel:
+            raise
         except (OSError, RuntimeError) as error:
             raise RuntimeError("Could not read model file") from error
-        weights = decode_model(data)
-        metadata = {"sha256": sha256(data).hexdigest(), "bytes": len(data)}
-        net = NumpyNet.from_weights(CONFIG, weights) if keep else None
+
+        if spec_data is not None:
+            try:
+                net, stats = load_custom_model(spec_data, data, dry_run_tokens=START_TOKENS if not keep else None)
+            except CustomModelError as error:
+                raise InvalidModel(str(error)) from error
+            metadata = {
+                "sha256": sha256(data).hexdigest(),
+                "bytes": len(data),
+                "spec_bytes": len(spec_data),
+                **stats,
+            }
+            if not keep:
+                net = None
+        else:
+            weights = decode_model(data)
+            metadata = {"sha256": sha256(data).hexdigest(), "bytes": len(data)}
+            net = NumpyNet.from_weights(CONFIG, weights) if keep else None
+
         if keep:
-            self.models[model_path] = (current, net, metadata)
+            self.models[cache_key] = (current, net, metadata)
             if len(self.models) > CACHE_SIZE:
                 self.models.popitem(last=False)
         return net, metadata
@@ -203,9 +239,17 @@ class Worker:
     def call(self, request):
         op = request.get("op")
         if op == "release":
-            return {"released": self.models.pop(self.path(request.get("path"), strict=False), None) is not None}
+            target = self.path(request.get("path"), strict=False)
+            released = False
+            for key in [k for k in self.models if k[0] == target]:
+                self.models.pop(key, None)
+                released = True
+            return {"released": released}
+        spec_path = request.get("spec_path")
+        if spec_path is not None and not isinstance(spec_path, str):
+            raise ValueError("Invalid spec path")
         if op in ("check", "load"):
-            _, metadata = self.model(request.get("path"), op == "load")
+            _, metadata = self.model(request.get("path"), op == "load", spec_path=spec_path)
             return metadata
         if op != "predict":
             raise ValueError("Unknown operation")
@@ -230,7 +274,7 @@ class Worker:
             raise ValueError("Invalid position FEN") from error
         if position.board.count(1) != 1 or position.board.count(-1) != 1:
             raise ValueError("Position must contain both generals")
-        model, _ = self.model(request.get("path"), True)
+        model, _ = self.model(request.get("path"), True, spec_path=spec_path)
         ids = [normalise_move(uci_to_move(move), position.side) for move in legal]
         with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
             logits, wdl = model.forward(encode_position(position.board, position.side)[None])
