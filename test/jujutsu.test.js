@@ -329,6 +329,7 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
     await rm(directory, { force: true, recursive: true });
   });
 
+  const cardsDir = path.join(directory, 'private-cards');
   let stdout = '';
   server = spawn(process.execPath, ['server.mjs'], {
     cwd: project,
@@ -340,6 +341,7 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
       PORT: '0',
       CHESS_DB: dbPath,
       CHESS_MAIL_LOG: mailPath,
+      CHESS_CARDS_DIR: cardsDir,
       CHESS_PUBLIC_ORIGIN: '',
       CHESS_SMTP_URL: '',
       CHESS_PIKAFISH: ''
@@ -361,12 +363,17 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   const redUser = await registerUser(red, mailPath, 'jjred@example.com', '五条红');
   await registerUser(black, mailPath, 'jjblack@example.com', '宿傩黑');
 
-  // Verify all 12 JPG card assets serve cleanly
-  for (const id of ['miwa', 'inumaki', 'nobara', 'panda', 'mai', 'maki', 'todo', 'megumi', 'higuruma', 'geto', 'gojo', 'sukuna']) {
-    const imgRes = await red(`/assets/cards/${id}.jpg`);
-    assert.equal(imgRes.status, 200, `missing card image ${id}.jpg`);
-    assert.ok(imgRes.contentType.includes('image/jpeg'));
-  }
+  // Verify card assets serve cleanly with copyright-free SVG fallback when CHESS_CARDS_DIR is empty,
+  // and serve private JPG override when present in CHESS_CARDS_DIR
+  const fallbackRes = await red('/assets/cards/gojo');
+  assert.equal(fallbackRes.status, 200);
+  assert.ok(fallbackRes.contentType.includes('image/svg+xml'));
+  const { mkdir, writeFile } = await import('node:fs/promises');
+  await mkdir(cardsDir, { recursive: true });
+  await writeFile(path.join(cardsDir, 'gojo.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]));
+  const overrideRes = await red('/assets/cards/gojo');
+  assert.equal(overrideRes.status, 200);
+  assert.ok(overrideRes.contentType.includes('image/jpeg'));
 
   // Fresh account starts with 0 cards (no free Miwa!)
   const initEcon = await red('/api/economy');

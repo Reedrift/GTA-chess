@@ -144,7 +144,7 @@ export function createBoardController({ getFlipped, onClickPoint, onClearSelecti
         const ply = index + 1;
         const row = document.createElement('button');
         row.type = 'button';
-        row.className = `move-row ${move.color || (index % 2 ? 'black' : 'red')}`;
+        row.className = `move-row ${move.color || (index % 2 ? 'black' : 'red')}${move.cardId ? ' is-card-move' : ''}`;
         row.dataset.ply = ply;
         const number = document.createElement('span');
         number.className = 'move-number';

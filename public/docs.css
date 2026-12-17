@@ -228,6 +228,16 @@ dd { margin: 0; }
 table { width: 100%; border-collapse: collapse; font-size: .92rem; line-height: 1.65; table-layout: fixed; margin-block: 12px 16px; }
 th, td { text-align: left; vertical-align: top; padding: 9px 11px; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
 thead th { background: var(--tint); font-weight: 700; }
+.cards-table th:nth-child(1) { width: 3.6rem; }
+.cards-table th:nth-child(2) { width: 9.2rem; }
+.cards-table th:nth-child(3) { width: 3.8rem; }
+.cards-table th:nth-child(4) { width: 4.8rem; }
+.cards-table td:nth-child(3) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cards-table td:nth-child(1), .cards-table td:nth-child(4) { white-space: nowrap; }
+.tier-tag { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: .78rem; font-weight: 700; }
+.tier-tag.rare { background: rgba(2, 132, 199, .12); color: #0369a1; }
+.tier-tag.sr { background: rgba(126, 34, 206, .12); color: #6b21a8; }
+.tier-tag.ssr { background: rgba(217, 119, 6, .16); color: #92400e; }
 tbody tr:hover td, tbody tr:hover th { background: rgba(241, 242, 234, .45); }
 th:first-child { width: 6.5rem; }
 td code { white-space: nowrap; }

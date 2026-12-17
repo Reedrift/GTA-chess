@@ -8,6 +8,7 @@ import { createAuthService, rand } from './lib/auth.mjs';
 import { loadConfig } from './lib/config.mjs';
 import { openDatabase } from './lib/db.mjs';
 import { createEconomyService, MAX_CUSTOM_EMOTE_BYTES } from './lib/economy.mjs';
+import { getCard } from './lib/jujutsu.mjs';
 import {
   applySecurityHeaders,
   buildStaticPaths,
@@ -376,6 +377,49 @@ const server = createServer(async (req, res) => {
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.end(JSON.stringify(payload));
       }
+      return;
+    }
+    const cardAssetId = url.pathname.match(/^\/assets\/cards\/([a-z0-9_]+)(?:\.jpg)?$/)?.[1];
+    if (cardAssetId && ['GET', 'HEAD'].includes(req.method)) {
+      const card = getCard(cardAssetId);
+      if (!card) fail(404, '找不到这张卡牌。');
+      const candidates = [
+        [resolve(config.cardsDir, `${cardAssetId}.jpg`), 'image/jpeg'],
+        [resolve(config.cardsDir, `${cardAssetId}.jpeg`), 'image/jpeg'],
+        [resolve(config.cardsDir, `${cardAssetId}.webp`), 'image/webp'],
+        [resolve(config.cardsDir, `${cardAssetId}.png`), 'image/png']
+      ];
+      const hit = candidates.find(([filePath]) => existsSync(filePath));
+      if (hit) {
+        const buf = readFileSync(hit[0]);
+        res.setHeader('Content-Type', hit[1]);
+        res.setHeader('Cache-Control', config.production ? 'public, max-age=300' : 'no-cache');
+        res.setHeader('Content-Length', buf.length);
+        res.end(req.method === 'HEAD' ? undefined : buf);
+        return;
+      }
+      // Copyright-free minimalist geometric emblem fallback when no private artwork is mounted
+      const palette = card.tier === 'ssr'
+        ? ['#2a1a07', '#0e0b08', '#f59e0b', '#fef08a']
+        : card.tier === 'sr'
+          ? ['#24113d', '#0c0916', '#a855f7', '#e9d5ff']
+          : ['#0e2540', '#08101c', '#38bdf8', '#bae6fd'];
+      const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const svg = Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 640">`
+        + `<defs><radialGradient id="g" cx="50%" cy="38%" r="68%"><stop offset="0%" stop-color="${palette[0]}"/><stop offset="100%" stop-color="${palette[1]}"/></radialGradient></defs>`
+        + `<rect width="480" height="640" fill="url(#g)"/>`
+        + `<circle cx="240" cy="248" r="142" fill="none" stroke="${palette[2]}" stroke-width="2" stroke-opacity=".45" stroke-dasharray="10 8"/>`
+        + `<circle cx="240" cy="248" r="106" fill="none" stroke="${palette[3]}" stroke-width="1.5" stroke-opacity=".35"/>`
+        + `<polygon points="240,126 346,248 240,370 134,248" fill="none" stroke="${palette[2]}" stroke-width="2" stroke-opacity=".55"/>`
+        + `<text x="240" y="266" text-anchor="middle" font-family="serif" font-size="78" font-weight="700" fill="${palette[3]}" fill-opacity=".9">${esc(card.skill.slice(0, 2))}</text>`
+        + `</svg>`,
+        'utf8'
+      );
+      res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+      res.setHeader('Cache-Control', config.production ? 'public, max-age=300' : 'no-cache');
+      res.setHeader('Content-Length', svg.length);
+      res.end(req.method === 'HEAD' ? undefined : svg);
       return;
     }
     const emoteAssetId = url.pathname.match(/^\/assets\/emotes\/([a-z0-9_]+)$/)?.[1];

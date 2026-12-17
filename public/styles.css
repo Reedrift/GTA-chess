@@ -2268,6 +2268,10 @@ button.lb-rank-pill:disabled { cursor: default; }
   font-weight: 700;
   white-space: nowrap;
 }
+.move-row.is-card-move .move-notation {
+  font-weight: 700;
+  color: #5b21b6;
+}
 
 .jujutsu-tool-btn.is-jj-ready {
   border-color: rgba(109, 40, 217, .42);
@@ -2395,17 +2399,17 @@ button.lb-rank-pill:disabled { cursor: default; }
   width: min(92%, 380px);
   padding: 10px 14px 10px 10px;
   border-radius: 14px;
-  background: rgba(15, 20, 26, .92);
+  background: #0f151f;
   color: #f8fafc;
   border: 2px solid #38bdf8;
-  box-shadow: 0 16px 36px rgba(0, 0, 0, .42);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, .48);
   animation: jj-cutin 2.6s var(--ease-out) forwards;
 }
 .jj-flash-banner.tier-rare { border-color: #38bdf8; box-shadow: 0 14px 32px rgba(2, 132, 199, .38); }
 .jj-flash-banner.tier-sr { border-color: #a855f7; box-shadow: 0 14px 34px rgba(124, 58, 237, .44); }
 .jj-flash-banner.tier-ssr {
   border-color: #f59e0b;
-  background: linear-gradient(135deg, rgba(20, 17, 12, .95), rgba(32, 22, 42, .94));
+  background: linear-gradient(135deg, #17120c, #241830);
   box-shadow: 0 16px 42px rgba(245, 158, 11, .48);
 }
 .jj-flash-thumb {

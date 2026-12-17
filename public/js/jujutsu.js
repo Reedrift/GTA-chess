@@ -166,7 +166,7 @@ export const CARD_MAP = new Map(CARDS.map(c => [c.id, c]));
 export const PROP_MAP = new Map(PROPS.map(p => [p.id, p]));
 
 export function cardImageUrl(cardId) {
-  return `/assets/cards/${cardId}.jpg`;
+  return `/assets/cards/${cardId}`;
 }
 
 // ============================================================================
