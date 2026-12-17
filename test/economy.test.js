@@ -103,11 +103,11 @@ test('economy check-in, achievement rewards, shop purchase/equip, and room emote
   assert.equal(userA.economy.coins, 20);
   assert.equal(userA.economy.checkedInToday, false);
 
-  // 2. Daily check-in grants +5 and rejects duplicate check-in with 409
+  // 2. Daily check-in grants +10 and rejects duplicate check-in with 409
   const ci1 = await alice('/api/economy/checkin', 'POST', {});
   assert.equal(ci1.status, 200);
-  assert.equal(ci1.data.reward, 5);
-  assert.equal(ci1.data.economy.coins, 25);
+  assert.equal(ci1.data.reward, 10);
+  assert.equal(ci1.data.economy.coins, 30);
   assert.equal(ci1.data.economy.checkedInToday, true);
   assert.equal(ci1.data.economy.checkinStreak, 1);
 
@@ -121,7 +121,7 @@ test('economy check-in, achievement rewards, shop purchase/equip, and room emote
   const removedThemeBuy = await alice('/api/economy/buy', 'POST', { itemType: 'theme', itemId: 'celadon' });
   assert.equal(removedThemeBuy.status, 400);
 
-  // 4. Customizing piece style unlocks custom_style achievement (+5 coins -> 30)
+  // 4. Customizing piece style unlocks custom_style achievement (+5 coins -> 35)
   const patch = await alice('/api/profile', 'PATCH', {
     displayName: '爱丽丝',
     riverName: '楚河汉界',
@@ -132,7 +132,7 @@ test('economy check-in, achievement rewards, shop purchase/equip, and room emote
 
   const econAfterAch = await alice('/api/economy');
   assert.equal(econAfterAch.status, 200);
-  assert.equal(econAfterAch.data.economy.coins, 30);
+  assert.equal(econAfterAch.data.economy.coins, 35);
   assert.ok(econAfterAch.data.economy.ledger.some((e) => e.kind === 'achievement' && e.delta === 5));
 
   // 5. Room emotes: free emote works without bumping room.version; unowned emote returns 403; cooldown returns 429

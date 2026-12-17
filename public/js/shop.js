@@ -56,7 +56,7 @@ export function createShopController({
       accountCheckinBtn.textContent = checkedIn ? '已签' : '签到';
       accountCheckinBtn.disabled = checkedIn || busy;
       accountCheckinBtn.classList.toggle('is-done', checkedIn);
-      accountCheckinBtn.title = checkedIn ? `今日已签到（连签 ${streak}/7 天）` : '每日签到领取 +5 偷偷币（连签 7 天额外 +15）';
+      accountCheckinBtn.title = checkedIn ? `今日已签到（连签 ${streak}/7 天）` : '每日签到领取 +10 偷偷币（连签 7 天额外 +30）';
     }
 
     const shopBtn = $('shop-checkin-btn');
