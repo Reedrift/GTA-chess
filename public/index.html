@@ -81,7 +81,7 @@
       <div class="lobby-actions">
         <button class="button button-primary" id="lobby-create" type="button">创建房间</button>
         <button class="button button-secondary" id="open-room" type="button">加入房间</button>
-        <button class="button button-secondary" id="open-leaderboard" type="button">模型排行</button>
+        <button class="button button-secondary" id="open-leaderboard" type="button">模型大厅</button>
         <div class="lobby-actions-split">
           <button class="button button-secondary" id="open-shop" type="button">小卖部</button>
           <button class="button button-secondary" id="open-customize" type="button">个人设置</button>
@@ -190,7 +190,7 @@
     <div class="lb-shell">
       <header class="lb-header">
         <button class="tool-button" id="lb-back" type="button"><svg class="icon back-arrow" aria-hidden="true"><use href="#i-arrow"/></svg><span>返回大厅</span></button>
-        <h1 class="lb-title" id="leaderboard-heading" tabindex="-1">模型排行榜</h1>
+        <h1 class="lb-title" id="leaderboard-heading" tabindex="-1">模型大厅</h1>
         <div class="lb-header-actions">
           <a class="tool-button lb-doc-link" href="/rules-doc.html#leaderboard" target="_blank" rel="noopener">规则文档</a>
           <button class="tool-button" id="lb-refresh" type="button">刷新</button>
@@ -226,10 +226,14 @@
               <h2 class="lb-sub-heading">出战模型</h2>
               <button class="lb-rank-pill" id="lb-my-status" type="button" disabled>未上榜</button>
             </div>
-            <label class="sr-only" for="lb-my-model">选择出战模型</label>
-            <select id="lb-my-model"></select>
-            <button class="button button-primary form-button" id="lb-enroll" type="button" hidden>加入榜尾</button>
-            <button class="button button-secondary form-button" id="lb-upload-link" type="button" hidden>上传模型</button>
+            <label class="field">
+              <span class="sr-only">选择出战模型</span>
+              <select id="lb-my-model"></select>
+            </label>
+            <div class="lb-model-actions">
+              <button class="button button-primary" id="lb-enroll" type="button" hidden>加入榜尾</button>
+              <button class="button button-secondary" id="lb-my-models" type="button" aria-haspopup="dialog" aria-controls="models-dialog">我的模型</button>
+            </div>
             <nav class="lb-doc-links" aria-label="相关文档">
               <a href="/model-doc.html" target="_blank" rel="noopener">模型接口文档</a>
               <a class="lb-doc-mobile-rule" href="/rules-doc.html#leaderboard" target="_blank" rel="noopener">打榜规则</a>
@@ -255,7 +259,7 @@
     <h1 class="sr-only" id="arena-heading" tabindex="-1">模型打榜</h1>
     <div class="arena-shell">
       <header class="lb-panel arena-topbar" aria-label="打榜总比分">
-        <button class="tool-button arena-back-btn" id="arena-back" type="button"><svg class="icon back-arrow" aria-hidden="true"><use href="#i-arrow"/></svg><span>返回排行</span></button>
+        <button class="tool-button arena-back-btn" id="arena-back" type="button"><svg class="icon back-arrow" aria-hidden="true"><use href="#i-arrow"/></svg><span>返回模型大厅</span></button>
         <div class="arena-matchup">
           <div class="arena-team arena-team-challenger">
             <span class="arena-team-wdl" id="arena-challenger-wdl">0胜 0和 0负</span>
@@ -398,25 +402,6 @@
             <div id="piece-audio-fields" class="piece-audio-fields"></div>
           </div>
         </details>
-        <details class="settings-fold" id="models-settings">
-          <summary>我的模型 <span class="settings-count" id="models-count"></span></summary>
-          <div class="settings-fold-body model-library">
-            <p class="settings-note" id="model-file-hint">权重 ≤ 10 MB · 支持默认架构或自定义 JSON 架构 · <a href="/model-doc.html" target="_blank" rel="noopener">模型接口与规范</a></p>
-            <div class="dialog-tabs model-arch-tabs" role="radiogroup" aria-label="选择网络架构">
-              <button id="model-arch-default" type="button" role="radio" aria-checked="true" aria-selected="true">默认架构（Xiaozu-M）</button>
-              <button id="model-arch-custom" type="button" role="radio" aria-checked="false" aria-selected="false">自定义架构（JSON + NPZ）</button>
-            </div>
-            <div class="model-fields">
-              <label class="field">模型名称<input id="model-name" form="model-form" maxlength="12" required autocomplete="off" placeholder="最多 12 字"></label>
-              <label class="field" id="model-spec-field" hidden>架构文件（.json）<input id="model-spec-file" form="model-form" type="file" accept=".json,application/json" aria-describedby="model-file-hint"></label>
-              <label class="field">权重文件（.npz）<input id="model-file" form="model-form" type="file" required accept=".npz" aria-describedby="model-file-hint"></label>
-            </div>
-            <button class="button button-secondary" id="model-upload" form="model-form" type="submit">上传模型</button>
-            <p class="form-error" id="models-error" role="alert" hidden></p>
-            <p class="form-message" id="models-message" role="status" hidden></p>
-            <div id="models-list"></div>
-          </div>
-        </details>
         <details class="settings-fold" id="achievements-settings">
           <summary>我的成就 <span class="settings-count" id="achievements-count"></span></summary>
           <div class="settings-fold-body achievements-panel">
@@ -435,7 +420,28 @@
           <button class="button button-primary" id="customize-save" type="submit">保存设置</button>
         </footer>
       </form>
-      <form id="model-form"></form>
+    </div>
+  </dialog>
+
+  <dialog class="dialog models-dialog" id="models-dialog" aria-labelledby="models-heading">
+    <div class="dialog-content">
+      <header class="dialog-header"><h2 id="models-heading">我的模型 <span class="settings-count" id="models-count"></span></h2><button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <form class="model-library" id="model-form">
+        <p class="settings-note" id="model-file-hint">权重文件不超过 10 MB · <a href="/model-doc.html" target="_blank" rel="noopener">模型接口与规范</a></p>
+        <div class="dialog-tabs model-arch-tabs" role="radiogroup" aria-label="选择网络架构">
+          <button id="model-arch-default" type="button" role="radio" aria-checked="true" aria-selected="true">默认架构<span>（Xiaozu-M）</span></button>
+          <button id="model-arch-custom" type="button" role="radio" aria-checked="false" aria-selected="false">自定义架构<span>（JSON + NPZ）</span></button>
+        </div>
+        <div class="model-fields">
+          <label class="field">模型名称<input id="model-name" required autocomplete="off" placeholder="最多 20 字"></label>
+          <label class="field" id="model-spec-field" hidden>架构文件（.json）<input id="model-spec-file" type="file" accept=".json,application/json" aria-describedby="model-file-hint"></label>
+          <label class="field">权重文件（.npz）<input id="model-file" type="file" required accept=".npz" aria-describedby="model-file-hint"></label>
+        </div>
+        <button class="button button-primary" id="model-upload" type="submit">上传模型</button>
+        <p class="form-error" id="models-error" role="alert" hidden></p>
+        <p class="form-message" id="models-message" role="status" hidden></p>
+      </form>
+      <div id="models-list"></div>
     </div>
   </dialog>
 
