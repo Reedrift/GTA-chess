@@ -288,7 +288,9 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
     if (submitting) return;
     const total = boardData?.totalGames || 20;
     const half = Math.floor(total / 2);
-    const fee = boardData?.challengeFee ?? 10;
+    const fee = boardData?.challengeFee ?? 2;
+    const winBonus = boardData?.challengeWinBonus ?? 10;
+    const defenderBonus = boardData?.challengeDefenderBonus ?? 5;
     const targetName = defender.modelName ?? defender.name;
     const targetId = defender.modelId ?? defender.id;
     const isAi = Boolean(defender.isAi);
@@ -296,15 +298,12 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
     pendingChallenge = { challenger, targetId, targetName, defenderRank: defender.rank };
     setText('lb-confirm-challenger', challenger.name);
     setText('lb-confirm-defender', targetName);
-    const winPayout = isMine
-      ? `胜出退还 ${fee} 币门票`
-      : `胜出返还 20 币（净赚 +10）`;
-    const loseRule = (!isAi && !isMine)
-      ? `落败门票不退，守擂方得 +5 币赏金`
-      : `落败门票不退`;
+    const coinRule = isMine
+      ? '挑战自己名下的模型，不扣偷偷币，也不发奖励。'
+      : `门票 ${fee} 偷偷币。胜出退回门票，另奖励 ${winBonus} 币（受每日奖励限制）；平分或落败损失全部门票${isAi ? '' : `，守擂方最多获 ${defenderBonus} 币赏金`}。`;
     setText(
       'lb-confirm-desc',
-      `共 ${total} 局（${half} 局执红 + ${half} 局执黑），胜 2 分、和 1 分、负 0 分；总分高于对方即升至第 ${defender.rank} 名。发起需消耗 ${fee} 偷偷币：${winPayout}；${loseRule}。`
+      `共 ${total} 局（${half} 局执红 + ${half} 局执黑），胜 2 分、和 1 分、负 0 分；总分高于对方即升至第 ${defender.rank} 名。${coinRule}`
     );
     const slowAi = targetId === 'ai:provincial' || targetId === 'ai:master';
     const noteEl = $('lb-confirm-note');

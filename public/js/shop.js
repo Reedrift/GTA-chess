@@ -350,6 +350,10 @@ export function createShopController({
     }
   }
 
+  function gachaPrice(count) {
+    return count === 10 ? (snapshot?.gachaTenPrice ?? 90) : (snapshot?.gachaSinglePrice ?? 10);
+  }
+
   function renderGacha() {
     if (!snapshot) return;
     const coins = Number(snapshot.coins ?? 0);
@@ -367,9 +371,15 @@ export function createShopController({
     if (ssrPill) ssrPill.textContent = `特级保底 ${pitySsr} / 80`;
 
     const pull1 = $('gacha-pull-1');
-    if (pull1) pull1.disabled = busy || coins < 10;
+    if (pull1) {
+      pull1.textContent = `单抽 · ${gachaPrice(1)} 币`;
+      pull1.disabled = busy || coins < gachaPrice(1);
+    }
     const pull10 = $('gacha-pull-10');
-    if (pull10) pull10.disabled = busy || coins < 100;
+    if (pull10) {
+      pull10.textContent = `十连 · ${gachaPrice(10)} 币`;
+      pull10.disabled = busy || coins < gachaPrice(10);
+    }
 
     // 9-card foil collection gallery (4 columns)
     const cardCount = $('gacha-card-count');
@@ -502,8 +512,8 @@ export function createShopController({
       meta.textContent = parts.join(' · ');
     }
     if (againBtn) {
-      const need = lastGachaCount === 10 ? 100 : 10;
-      againBtn.textContent = lastGachaCount === 10 ? '再来十连 · 100 币' : '再来一抽 · 10 币';
+      const need = gachaPrice(lastGachaCount);
+      againBtn.textContent = `${lastGachaCount === 10 ? '再来十连' : '再来一抽'} · ${need} 币`;
       againBtn.disabled = busy || Number(snapshot?.coins ?? 0) < need;
     }
 
@@ -533,8 +543,7 @@ export function createShopController({
       renderGacha();
       if ($('gacha-result-dialog')?.open) {
         const againBtn = $('gacha-result-again');
-        const need = lastGachaCount === 10 ? 100 : 10;
-        if (againBtn) againBtn.disabled = Number(snapshot?.coins ?? 0) < need;
+        if (againBtn) againBtn.disabled = Number(snapshot?.coins ?? 0) < gachaPrice(lastGachaCount);
       }
     }
   }

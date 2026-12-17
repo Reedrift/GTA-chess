@@ -8,6 +8,8 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createEngine } from '../engine.mjs';
+import { openDatabase } from '../lib/db.mjs';
+import { createEconomyService } from '../lib/economy.mjs';
 import { modelFixture } from './xiaozu-fixture.js';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -36,13 +38,14 @@ test('model leaderboard enrolls, runs red/black challenges, promotes on higher s
   const temporaryRoot = await realpath(tmpdir());
   const directory = await mkdtemp(path.join(temporaryRoot, 'chess-lb-test-'));
   const mailPath = path.join(directory, 'mail.log');
-  let server;
+  let server, rawDb;
   t.after(async () => {
     if (server?.pid && server.exitCode === null && server.signalCode === null) {
       const closed = once(server, 'close');
       server.kill();
       await closed;
     }
+    rawDb?.close();
     await rm(directory, { force: true, recursive: true });
   });
 
@@ -106,6 +109,8 @@ test('model leaderboard enrolls, runs red/black challenges, promotes on higher s
   // Built-in default AI bots are seeded at ranks 1..5 with ownerName '-'.
   const initialBoard = await alice('/api/leaderboard');
   assert.equal(initialBoard.status, 200);
+  assert.equal(initialBoard.data.challengeFee, 2);
+  assert.equal(initialBoard.data.challengeWinBonus, 10);
   const expectedAiIds = ['ai:master', 'ai:provincial', 'ai:dorm', 'ai:park', 'ai:rookie'];
   assert.deepEqual(initialBoard.data.entries.map((e) => [e.rank, e.modelId, e.ownerName, e.isAi]), [
     [1, 'ai:master', '-', true],
@@ -148,13 +153,13 @@ test('model leaderboard enrolls, runs red/black challenges, promotes on higher s
     return null;
   }
 
-  // 8 (m3) challenges 6 (m1) for 4 games (2 red + 2 black); costs 10 偷偷币 entry fee.
+  // 8 (m3) challenges 6 (m1) for 4 games (2 red + 2 black); costs 2 偷偷币 entry fee.
   const bobBeforeCoins = (await bob('/api/economy')).data.economy.coins;
   const aliceBeforeCoins = (await alice('/api/economy')).data.economy.coins;
   const started = await bob('/api/leaderboard/challenges', 'POST', { challengerModelId: m3, defenderModelId: m1 });
   assert.equal(started.status, 200);
   assert.equal(started.data.challenge.totalGames, 4);
-  assert.equal(started.data.economy.coins, bobBeforeCoins - 10);
+  assert.equal(started.data.economy.coins, bobBeforeCoins - 2);
 
   const finalChallenge = await waitChallenge(bob, started.data.challenge.id);
   assert.ok(finalChallenge, `challenge did not finish in time: ${stderr}`);
@@ -173,10 +178,11 @@ test('model leaderboard enrolls, runs red/black challenges, promotes on higher s
   // Verify challenge coin settlement ledger entries.
   const bobAfterEcon = (await bob('/api/economy')).data.economy;
   const aliceAfterEcon = (await alice('/api/economy')).data.economy;
-  assert.ok(bobAfterEcon.ledger.some((r) => r.kind === 'challenge_fee' && r.delta === -10));
+  assert.ok(bobAfterEcon.ledger.some((r) => r.kind === 'challenge_fee' && r.delta === -2));
   if (finalChallenge.succeeded) {
-    assert.ok(bobAfterEcon.ledger.some((r) => r.kind === 'challenge_win' && r.delta === 20));
+    assert.ok(bobAfterEcon.ledger.some((r) => r.kind === 'challenge_win' && r.delta === 12));
   } else {
+    assert.equal(bobAfterEcon.ledger.some((r) => r.kind === 'challenge_win'), false);
     assert.ok(aliceAfterEcon.ledger.some((r) => r.kind === 'challenge_defend' && r.delta === 5));
     assert.ok(aliceAfterEcon.coins >= aliceBeforeCoins + 5);
   }
@@ -243,16 +249,71 @@ test('model leaderboard enrolls, runs red/black challenges, promotes on higher s
   const poor = client(origin);
   await register(poor, 'poor-lb@example.test', '穷棋手');
   const pm = (await poor('/api/models?name=PoorM', 'POST', weights)).data.models[0].id;
-  await poor('/api/leaderboard/enroll', 'POST', { modelId: pm });
-  // Sync welcome + first_model achievement coins first, then set balance below 10.
+  const pm2 = (await poor('/api/models?name=PoorM2', 'POST', weights)).data.models.find((m) => m.name === 'PoorM2').id;
+  assert.equal((await poor('/api/leaderboard/enroll', 'POST', { modelId: pm })).status, 200);
+  assert.equal((await poor('/api/leaderboard/enroll', 'POST', { modelId: pm2 })).status, 200);
+  // Sync existing rewards, then set balance below the 2-coin ticket.
   assert.equal((await poor('/api/economy')).status, 200);
   const { DatabaseSync } = await import('node:sqlite');
-  const rawDb = new DatabaseSync(path.join(directory, 'chess.sqlite'));
-  rawDb.prepare("UPDATE users SET coins = 5 WHERE email = 'poor-lb@example.test'").run();
-  rawDb.close();
+  rawDb = new DatabaseSync(path.join(directory, 'chess.sqlite'));
+  rawDb.prepare("UPDATE users SET coins = 1 WHERE email = 'poor-lb@example.test'").run();
   const poorAttempt = await poor('/api/leaderboard/challenges', 'POST', { challengerModelId: pm, defenderModelId: 'ai:rookie' });
   assert.equal(poorAttempt.status, 409);
   assert.equal(poorAttempt.data.code, 'insufficient_coins');
+
+  const downAttempt = await poor('/api/leaderboard/challenges', 'POST', { challengerModelId: pm, defenderModelId: pm2 });
+  assert.equal(downAttempt.status, 409);
+  assert.notEqual(downAttempt.data.code, 'insufficient_coins');
+  const ownAttempt = await poor('/api/leaderboard/challenges', 'POST', { challengerModelId: pm2, defenderModelId: pm });
+  assert.equal(ownAttempt.status, 200);
+  assert.equal(ownAttempt.data.economy.coins, 1);
+  const ownId = ownAttempt.data.challenge.id;
+  assert.equal((await waitChallenge(poor, ownId))?.status, 'completed');
+  assert.equal((await poor('/api/economy')).data.economy.coins, 1);
+  assert.equal(rawDb.prepare('SELECT count(*) AS count FROM coin_ledger WHERE ref_id=?').get(ownId).count, 0);
+});
+
+test('challenge settlement uses the paid ticket for winnings, refunds and the daily bonus cap', (t) => {
+  const store = openDatabase(':memory:');
+  const { db } = store;
+  t.after(() => db.close());
+  const economy = createEconomyService({ store });
+  const now = Date.now();
+  const insertUser = db.prepare('INSERT INTO users (id, email, password, display_name, coins) VALUES (?, ?, ?, ?, 50)');
+  for (const id of ['challenger', 'defender']) insertUser.run(id, `${id}@example.test`, 'unused', id);
+  const addLedger = db.prepare("INSERT INTO coin_ledger (user_id, delta, kind, ref_id, note, created_at) VALUES ('challenger', ?, ?, ?, '', ?)");
+  const balance = (id) => db.prepare('SELECT coins FROM users WHERE id=?').get(id).coins;
+  function settle(challengeId, succeeded, defenderOwner = 'defender', defenderId = 'model-b') {
+    return economy.settleChallengeInTx({
+      challengeId, challengerOwner: 'challenger', defenderOwner,
+      challengerName: 'Model A', defenderName: 'Model B', defenderId, succeeded, now
+    });
+  }
+
+  const pay = (id) => assert.equal(economy.debitChallengeEntryInTx('challenger', id, 'Model B', now), true);
+  pay('win');
+  assert.deepEqual(settle('win', true), { challengerPayout: 12, defenderPayout: 0 });
+  assert.equal(balance('challenger'), 60);
+
+  pay('loss');
+  assert.deepEqual(settle('loss', false), { challengerPayout: 0, defenderPayout: 5 });
+  assert.equal(balance('challenger'), 58);
+
+  assert.deepEqual(settle('same-owner', true, 'challenger'), { challengerPayout: 0, defenderPayout: 0 });
+  assert.equal(economy.refundChallengeEntry('challenger', 'same-owner', 'Model B', now), 0);
+  addLedger.run(-10, 'challenge_fee', 'old-same-owner', now);
+  assert.deepEqual(settle('old-same-owner', false, 'challenger'), { challengerPayout: 10, defenderPayout: 0 });
+  addLedger.run(-10, 'challenge_fee', 'old-aborted', now);
+  assert.equal(economy.refundChallengeEntry('challenger', 'old-aborted', 'Model B', now), 10);
+  assert.equal(economy.refundChallengeEntry('challenger', 'old-aborted', 'Model B', now), 0);
+
+  // Today's old win was worth 10 net, so 10 of the 30-coin limit still remains.
+  addLedger.run(-10, 'challenge_fee', 'old-win', now);
+  addLedger.run(20, 'challenge_win', 'old-win', now);
+  pay('last-bonus');
+  assert.deepEqual(settle('last-bonus', true, 'system:ai', 'ai:rookie'), { challengerPayout: 12, defenderPayout: 0 });
+  pay('capped');
+  assert.deepEqual(settle('capped', true, 'system:ai', 'ai:park'), { challengerPayout: 2, defenderPayout: 0 });
 });
 
 test('Pikafish engine pool enforces the 4-core cap', () => {

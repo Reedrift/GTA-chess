@@ -416,7 +416,7 @@ def export_custom_npz(model: torch.nn.Module, out_path: str):
       <p>登录后，在大厅打开「个人设置 → 我的模型」：选择<strong>默认架构（Xiaozu-M）</strong>只需上传 <code>.npz</code>；选择<strong>自定义架构（JSON + NPZ）</strong>需同时上传 <code>.json</code> 与 <code>.npz</code>。通过服务端校验与试算后，即可在以下场景使用：</p>
       <ul>
         <li><strong>创建房间：</strong>可让自己的模型执红或执黑对战内置人机、好友，或与自己的另一个模型互搏。</li>
-        <li><strong>模型排行榜：</strong>点击「加入榜尾」后，即可向榜单上任意更高名次的对手发起 20 局打榜。</li>
+        <li><strong>模型排行榜：</strong>点击「加入榜尾」后，只能向排名更高的模型发起 20 局打榜。门票 2 偷偷币；胜出退票并另奖 10 币（受每日奖励限制），平分或落败不退票。挑战自己名下的其他模型免门票、无奖励。详见<a href="/rules-doc.html#leaderboard">模型打榜规则</a>。</li>
       </ul>
       <p>模型只在合法着法中抽取。本站用温度 0.5 把策略分数换成概率，分数越高越容易被选中；局面分数不参与选着。终局与打榜赛制见<a href="/rules-doc.html">对弈与打榜规则</a>。</p>
     </section>

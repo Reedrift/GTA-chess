@@ -508,6 +508,8 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   const initEcon = await red('/api/economy');
   assert.equal(initEcon.status, 200);
   assert.deepEqual(initEcon.data.economy.ownedCards, []);
+  assert.equal(initEcon.data.economy.gachaSinglePrice, 10);
+  assert.equal(initEcon.data.economy.gachaTenPrice, 90);
 
   // Grant Red & Black 200 coins + unlock cards for 4-card deck & Higuruma testing
   const db = new DatabaseSync(dbPath);
@@ -521,13 +523,15 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   }
   db.close();
 
-  // Ten-pull gacha costs 100 coins and guarantees at least 2 rare+ hits (5-pull pity x2)
+  // Ten-pull gacha charges the catalog price and returns ten draws.
   const gacha = await red('/api/economy/gacha', 'POST', { count: 10 });
   assert.equal(gacha.status, 200);
   assert.equal(gacha.data.pulls.length, 10);
   assert.ok(gacha.data.pulls.some(p => p.kind === 'card'));
   assert.ok(gacha.data.pulls.some(p => p.kind === 'prop'));
   const coinsAfterGacha = gacha.data.economy.coins;
+  // Pulling a new card may also unlock a collection achievement reward.
+  assert.ok(gacha.data.economy.ledger.some(r => r.kind === 'gacha' && r.delta === -90));
 
   // Create Jujutsu entertainment room
   const created = await red('/api/rooms', 'POST', { color: 'red', mode: 'jujutsu' });
