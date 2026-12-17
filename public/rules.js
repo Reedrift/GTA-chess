@@ -68,6 +68,10 @@ export function legalMoves(board, turn, from) {
   return allLegalMoves(board, turn).filter(move => move.from === from).map(move => move.to);
 }
 
+export function inCheck(board, color) {
+  return new Position(positionFen(board, color)).inCheck();
+}
+
 export function allLegalMoves(board, turn) {
   return new Position(positionFen(board, turn)).legalMoves().map(m => {
     const move = fromUci(moveToUci(m));

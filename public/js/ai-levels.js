@@ -62,7 +62,20 @@ export function createAiDialog() {
     $('create-side-black')?.setAttribute('aria-selected', String(!red));
 
     const select = $('create-opponent');
-    if (select && select.value) selectedOpponent = select.value;
+    const modeSelect = $('create-mode');
+    const mode = modeSelect?.value === 'jujutsu' ? 'jujutsu' : 'classic';
+    if (mode === 'jujutsu') {
+      selectedOpponent = 'friend';
+      if (select) {
+        select.value = 'friend';
+        select.disabled = true;
+      }
+    } else {
+      if (select) {
+        select.disabled = false;
+        if (select.value) selectedOpponent = select.value;
+      }
+    }
 
     const isFriend = selectedOpponent === 'friend';
     const wagerField = $('create-wager-field');
@@ -71,8 +84,9 @@ export function createAiDialog() {
     if (wagerField) wagerField.hidden = !isFriend;
     if (!isFriend && wagerSelect) wagerSelect.value = '0';
     const wager = isFriend ? Number(wagerSelect?.value || 0) : 0;
+    const humanOnly = wager > 0 || mode === 'jujutsu';
     if (controllerSelect) {
-      if (wager > 0) {
+      if (humanOnly) {
         controllerSelect.value = '';
         controllerSelect.disabled = true;
       } else {
@@ -80,7 +94,9 @@ export function createAiDialog() {
       }
     }
 
-    const buttonText = isFriend ? (wager > 0 ? `创建彩头局（${wager} 币）` : '创建房间') : '开始对局';
+    const buttonText = !isFriend ? '开始对局'
+      : mode === 'jujutsu' ? (wager > 0 ? `创建娱乐彩头局（${wager} 币）` : '创建娱乐房间')
+      : wager > 0 ? `创建彩头局（${wager} 币）` : '创建房间';
     setText('create-start', buttonText);
   }
 
@@ -119,6 +135,9 @@ export function createAiDialog() {
       selectedOpponent = $('create-opponent').value || 'friend';
       renderSelection();
     });
+    $('create-mode')?.addEventListener('change', () => {
+      renderSelection();
+    });
     $('create-wager')?.addEventListener('change', () => {
       renderSelection();
     });
@@ -141,10 +160,13 @@ export function createAiDialog() {
       };
     }
     const wager = Number($('create-wager')?.value || 0);
+    const mode = $('create-mode')?.value === 'jujutsu' ? 'jujutsu' : 'classic';
+    const humanOnly = wager > 0 || mode === 'jujutsu';
     return {
       color: selectedSide,
-      hostKind: wager > 0 ? 'human' : (selfModelId ? 'model' : 'human'),
-      ...(wager === 0 && selfModelId ? { hostModelId: selfModelId } : {}),
+      mode,
+      hostKind: humanOnly ? 'human' : (selfModelId ? 'model' : 'human'),
+      ...(!humanOnly && selfModelId ? { hostModelId: selfModelId } : {}),
       ...(wager > 0 ? { wager } : {})
     };
   }

@@ -42,34 +42,59 @@ export function createBoardController({ getFlipped, onClickPoint, onClearSelecti
     $('board-targets').append(cells);
   }
 
-  function renderBoard({ game, room, selected, destinations, reviewPly, modelAt }) {
+  function renderBoard({ game, room, selected, destinations, reviewPly, modelAt, jujutsuOverlay = null }) {
     const flipped = getFlipped();
     const skins = { red: room?.red, black: room?.black };
     const last = game.history.at(-1);
     const readOnly = reviewPly !== null || room.status !== 'playing' || !room.myColor || !!modelAt(room, room.myColor);
     const legal = new Set(destinations);
+    const jjValid = jujutsuOverlay?.validTargets;
     const board = $('board');
     board.classList.toggle('flipped', flipped);
+    board.classList.toggle('is-jj-targeting', Boolean(jujutsuOverlay?.targeting));
     board.dataset.readOnly = String(readOnly);
     board.closest('.table-column')?.classList.toggle('flipped', flipped);
     for (let visual = 0; visual < 90; visual += 1) {
       const index = indexAt(visual), piece = game.board[index], btn = points[visual];
       const name = piece ? `${side(piece.color)}${TRAD[piece.color][piece.type]}` : '空位';
       const player = piece && skins[piece.color];
-      const styleKey = piece ? `${piece.color}/${piece.type}/${player?.pieces?.[piece.type] || ''}/${player?.pieceFont || ''}` : '';
+      const isFrozen = Boolean(piece && jujutsuOverlay && jujutsuOverlay.frozenIndex === index);
+      const isMiwa = Boolean(piece && jujutsuOverlay && jujutsuOverlay.miwaIndex === index);
+      const isPanda = Boolean(piece && jujutsuOverlay && jujutsuOverlay.pandaIndex === index);
+      const isGojo = Boolean(piece && jujutsuOverlay && jujutsuOverlay.gojoOwner === piece.color);
+      const badgeKey = isFrozen ? 'F' : isMiwa ? 'M' : isPanda ? 'P' : '';
+      const styleKey = piece ? `${piece.color}/${piece.type}/${player?.pieces?.[piece.type] || ''}/${player?.pieceFont || ''}/${badgeKey}` : '';
       const isLegal = legal.has(index);
+      const isJjTarget = Boolean(jjValid && jjValid.has(index));
+      const isJjPicked = Boolean(jujutsuOverlay && jujutsuOverlay.pickedTarget === index);
       btn.dataset.index = index;
       btn.disabled = readOnly;
       btn.classList.toggle('selected', selected === index);
       btn.classList.toggle('legal', isLegal);
       btn.classList.toggle('capture', isLegal && !!piece);
-      btn.classList.toggle('last', last?.to === index);
+      btn.classList.toggle('last', last?.to === index && !last?.cardId);
       btn.classList.toggle('checked', !!game.check && piece?.type === 'k' && piece.color === game.turn);
-      btn.setAttribute('aria-label', `${name}，第${Math.floor(index / 9) + 1}行第${index % 9 + 1}列${isLegal ? '，可落子' : ''}`);
+      btn.classList.toggle('is-jj-frozen', isFrozen);
+      btn.classList.toggle('is-jj-miwa', isMiwa);
+      btn.classList.toggle('is-jj-panda', isPanda);
+      btn.classList.toggle('is-jj-gojo', isGojo);
+      btn.classList.toggle('is-jj-target', isJjTarget);
+      btn.classList.toggle('is-jj-picked', isJjPicked);
+      btn.setAttribute('aria-label', `${name}，第${Math.floor(index / 9) + 1}行第${index % 9 + 1}列${isLegal ? '，可落子' : ''}${isFrozen ? '，已定身' : ''}`);
       if (piece) btn.setAttribute('aria-pressed', String(selected === index));
       else btn.removeAttribute('aria-pressed');
       if (btn.dataset.piece !== styleKey) {
-        btn.replaceChildren(...(piece ? [makePiece(piece, player)] : []));
+        const nodes = [];
+        if (piece) {
+          nodes.push(makePiece(piece, player));
+          if (badgeKey) {
+            const tag = document.createElement('span');
+            tag.className = `jj-piece-tag ${isFrozen ? 'is-frozen' : isMiwa ? 'is-miwa' : 'is-panda'}`;
+            tag.textContent = isFrozen ? '定' : isMiwa ? '斩' : '护';
+            nodes.push(tag);
+          }
+        }
+        btn.replaceChildren(...nodes);
         btn.dataset.piece = styleKey;
       }
     }

@@ -1,0 +1,1183 @@
+import { allLegalMoves, inCheck, playMove } from '../rules.js';
+import { $, other, side, svgNS } from './dom.js';
+
+export const CARD_TIERS = Object.freeze({
+  rare: { id: 'rare', label: '二级', short: '二级', cost: 2, dupPropCount: 1 },
+  sr: { id: 'sr', label: '一级', short: '一级', cost: 5, dupPropCount: 1 },
+  ssr: { id: 'ssr', label: '特级', short: '特级', cost: 10, dupPropCount: 3 }
+});
+
+export const CARDS = Object.freeze([
+  // 二级（5 张 · 2 币）
+  {
+    id: 'miwa',
+    character: '三轮霞',
+    skill: '简易领域',
+    tier: 'rare',
+    cost: 2,
+    consumesTurn: false,
+    targetType: 'own_non_king',
+    freeDefault: false,
+    description: '己方 1 枚非将帅子挂反斩 1 回合，被吃时反杀吃子敌子。'
+  },
+  {
+    id: 'inumaki',
+    character: '狗卷棘',
+    skill: '咒言·别动',
+    tier: 'rare',
+    cost: 2,
+    consumesTurn: false,
+    targetType: 'enemy_non_king',
+    freeDefault: false,
+    description: '定身 1 枚敌方非将帅子 1 回合，不可移动或位移。'
+  },
+  {
+    id: 'nobara',
+    character: '钉崎野蔷薇',
+    skill: '刍灵咒法',
+    tier: 'rare',
+    cost: 2,
+    consumesTurn: true,
+    targetType: 'enemy_knockback',
+    freeDefault: false,
+    description: '占回合：爆破击退 1 枚敌方非将帅子向敌方底线退 1 格。'
+  },
+  {
+    id: 'panda',
+    character: '熊猫',
+    skill: '铁躯护体',
+    tier: 'rare',
+    cost: 2,
+    consumesTurn: false,
+    targetType: 'own_non_king',
+    freeDefault: false,
+    description: '己方 1 枚非将帅子护体 1 回合，对手下回合无法吃掉。'
+  },
+  {
+    id: 'mai',
+    character: '禅院真依',
+    skill: '构筑术式',
+    tier: 'rare',
+    cost: 2,
+    consumesTurn: true,
+    targetType: 'mai_pawn_spawn',
+    freeDefault: false,
+    description: '占回合：在己方半场兵线空位构筑 1 枚兵/卒（盘面不足 5 枚可用）。'
+  },
+  // 一级（4 张 · 5 币）
+  {
+    id: 'maki',
+    character: '禅院真希',
+    skill: '天与咒缚',
+    tier: 'sr',
+    cost: 5,
+    consumesTurn: false,
+    targetType: 'none',
+    freeDefault: false,
+    description: '本回合己方所有「马」无视蹩马腿、「相／象」无视塞象眼。'
+  },
+  {
+    id: 'todo',
+    character: '东堂葵',
+    skill: '不义游戏',
+    tier: 'sr',
+    cost: 5,
+    consumesTurn: true,
+    targetType: 'swap_own_two',
+    freeDefault: false,
+    description: '占回合：互换两枚己方棋子位置（须合规则且不自将）。'
+  },
+  {
+    id: 'megumi',
+    character: '伏黑惠',
+    skill: '影遁',
+    tier: 'sr',
+    cost: 5,
+    consumesTurn: true,
+    targetType: 'own_to_own_half_empty',
+    freeDefault: false,
+    description: '占回合：将 1 枚己方非将帅子瞬移至己方半场合法空位。'
+  },
+  {
+    id: 'higuruma',
+    character: '日车宽见',
+    skill: '没收',
+    tier: 'sr',
+    cost: 5,
+    consumesTurn: false,
+    targetType: 'none',
+    freeDefault: false,
+    description: '随机封印对手 1 张未发动卡牌，本局不可再用。'
+  },
+  // 特级（3 张 · 10 币）
+  {
+    id: 'geto',
+    character: '夏油杰',
+    skill: '咒灵操术',
+    tier: 'ssr',
+    cost: 10,
+    consumesTurn: false,
+    targetType: 'none',
+    freeDefault: false,
+    description: '本局生效：己方兵/卒过河后可变身为车、马、炮（限 2 次）。'
+  },
+  {
+    id: 'gojo',
+    character: '五条悟',
+    skill: '无量空处',
+    tier: 'ssr',
+    cost: 10,
+    consumesTurn: false,
+    targetType: 'none',
+    freeDefault: false,
+    description: '本回合连走 2 步（首步禁将军），且下回合全子免疫被吃。'
+  },
+  {
+    id: 'sukuna',
+    character: '两面宿傩',
+    skill: '伏魔御厨子',
+    tier: 'ssr',
+    cost: 10,
+    consumesTurn: true,
+    targetType: 'enemy_non_king',
+    freeDefault: false,
+    description: '占回合：直接斩除任意 1 枚敌方非将帅棋子（不触发反斩）。'
+  }
+]);
+
+export const PROPS = Object.freeze([
+  { id: 'egg', tier: 'rare', category: 'throw', name: '扔臭鸡蛋', subtitle: '砸向对手将帅' },
+  { id: 'tea', tier: 'rare', category: 'cheer', name: '奉清茶', subtitle: '敬对手一杯好茶' },
+  { id: 'hourglass', tier: 'rare', category: 'aura', name: '催促沙漏', subtitle: '快点落子啦' },
+  { id: 'basket', tier: 'sr', category: 'throw', name: '扣臭棋篓子', subtitle: '喜提草篓一顶' },
+  { id: 'firework', tier: 'sr', category: 'cheer', name: '小烟花', subtitle: '这手棋真漂亮' },
+  { id: 'blackflash', tier: 'sr', category: 'aura', name: '黑闪火花', subtitle: '黑红闪电震慑' },
+  { id: 'toilet', tier: 'ssr', category: 'throw', name: '颁黄金马桶', subtitle: '至尊臭棋荣誉' },
+  { id: 'domain', tier: 'ssr', category: 'aura', name: '领域威压', subtitle: '全盘咒力震荡' }
+]);
+
+export const PROP_CATEGORIES = Object.freeze({
+  throw: '投掷',
+  cheer: '喝彩',
+  aura: '气势'
+});
+
+export const CARD_MAP = new Map(CARDS.map(c => [c.id, c]));
+export const PROP_MAP = new Map(PROPS.map(p => [p.id, p]));
+
+export function cardImageUrl(cardId) {
+  return `/assets/cards/${cardId}.jpg`;
+}
+
+// ============================================================================
+// Bespoke Collectible Vector SVG Emblems for all 9 Interactive Props
+// ============================================================================
+let svgUid = 0;
+
+function sEl(tag, attrs = {}, children = []) {
+  const el = document.createElementNS(svgNS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    el.setAttribute(k, String(v));
+  }
+  for (const c of children) el.append(c);
+  return el;
+}
+
+function makeLinearGrad(id, x1, y1, x2, y2, stops) {
+  return sEl('linearGradient', { id, x1, y1, x2, y2 }, stops.map(([offset, color, opacity]) =>
+    sEl('stop', { offset, 'stop-color': color, ...(opacity !== undefined ? { 'stop-opacity': opacity } : {}) })
+  ));
+}
+
+function makeRadialGrad(id, cx, cy, r, stops) {
+  return sEl('radialGradient', { id, cx, cy, r }, stops.map(([offset, color, opacity]) =>
+    sEl('stop', { offset, 'stop-color': color, ...(opacity !== undefined ? { 'stop-opacity': opacity } : {}) })
+  ));
+}
+
+export function renderPropGraphic(propId, size = 48) {
+  const prop = PROP_MAP.get(propId) || PROPS[0];
+  const uid = `pg${++svgUid}`;
+  const svg = sEl('svg', {
+    viewBox: '0 0 64 64',
+    width: size,
+    height: size,
+    class: `prop-svg tier-${prop.tier}`,
+    'aria-hidden': 'true'
+  });
+
+  const rimColors = {
+    rare: ['#7dd3fc', '#0284c7', '#0c4a6e'],
+    sr: ['#e9d5ff', '#7c3aed', '#3b0764'],
+    ssr: ['#fef08a', '#d97706', '#78350f']
+  }[prop.tier];
+
+  const bgColors = {
+    rare: ['#172554', '#0f172a'],
+    sr: ['#2e1065', '#110a22'],
+    ssr: ['#291d0a', '#140f08']
+  }[prop.tier];
+
+  const defs = sEl('defs', {}, [
+    makeLinearGrad(`${uid}-rim`, '0%', '0%', '100%', '100%', [
+      ['0%', rimColors[0]], ['50%', rimColors[1]], ['100%', rimColors[2]]
+    ]),
+    makeRadialGrad(`${uid}-bg`, '35%', '28%', '70%', [
+      ['0%', bgColors[0]], ['100%', bgColors[1]]
+    ]),
+    makeLinearGrad(`${uid}-gold`, '0%', '0%', '100%', '100%', [
+      ['0%', '#fef9c3'], ['45%', '#f59e0b'], ['100%', '#b45309']
+    ]),
+    makeLinearGrad(`${uid}-jade`, '0%', '0%', '100%', '100%', [
+      ['0%', '#a7f3d0'], ['55%', '#10b981'], ['100%', '#047857']
+    ])
+  ]);
+  svg.append(defs);
+
+  // Medallion base with double metallic rim
+  svg.append(
+    sEl('circle', { cx: 32, cy: 32, r: 30, fill: `url(#${uid}-rim)` }),
+    sEl('circle', { cx: 32, cy: 32, r: 26.8, fill: `url(#${uid}-bg)` }),
+    sEl('circle', { cx: 32, cy: 32, r: 25.5, fill: 'none', stroke: rimColors[0], 'stroke-width': 0.8, 'stroke-opacity': 0.45 })
+  );
+
+  if (prop.id === 'egg') {
+    // Cracked comedic egg & golden yolk splash
+    svg.append(
+      sEl('path', { d: 'M17 41c-3-4 2-9 7-8 2-6 14-7 17-1 5-1 9 4 6 9-2 4-8 6-15 6s-13-2-15-6Z', fill: '#f59e0b', opacity: 0.9 }),
+      sEl('ellipse', { cx: 32, cy: 39, rx: 9.5, ry: 7.5, fill: '#fde047' }),
+      sEl('path', { d: 'M21 26c0-9 5-14 11-14s11 5 11 14l-4-3-4 4-3-4-4 4-3-3-4 2Z', fill: '#f8fafc', stroke: '#cbd5e1', 'stroke-width': 1.2, 'stroke-linejoin': 'round' }),
+      sEl('circle', { cx: 29, cy: 37, r: 2.2, fill: '#fffbeb', opacity: 0.8 }),
+      sEl('path', { d: 'M18 19l3-3m25 3-3-3', stroke: '#86efac', 'stroke-width': 2, 'stroke-linecap': 'round' })
+    );
+  } else if (prop.id === 'tea') {
+    // Celadon porcelain teacup & curling aromatic steam
+    svg.append(
+      sEl('ellipse', { cx: 32, cy: 46, rx: 16, ry: 4.5, fill: '#92400e', stroke: '#fbbf24', 'stroke-width': 1 }),
+      sEl('path', { d: 'M19 29h26c0 10-5 16-13 16s-13-6-13-16Z', fill: `url(#${uid}-jade)`, stroke: '#d1fae5', 'stroke-width': 1.3 }),
+      sEl('ellipse', { cx: 32, cy: 29, rx: 13, ry: 3.6, fill: '#ecfdf5', stroke: '#6ee7b7', 'stroke-width': 1 }),
+      sEl('ellipse', { cx: 32, cy: 29.4, rx: 9.5, ry: 2.2, fill: '#34d399' }),
+      sEl('path', { d: 'M26 22c-2-3 2-5 0-8m6 7c-2-3 2-5 0-8m6 9c-2-3 2-5 0-8', fill: 'none', stroke: '#e0f2fe', 'stroke-width': 1.8, 'stroke-linecap': 'round', opacity: 0.88 })
+    );
+  } else if (prop.id === 'hourglass') {
+    // Brass & sapphire hourglass
+    svg.append(
+      sEl('rect', { x: 20, y: 14, width: 24, height: 3.6, rx: 1.8, fill: `url(#${uid}-gold)` }),
+      sEl('rect', { x: 20, y: 46.4, width: 24, height: 3.6, rx: 1.8, fill: `url(#${uid}-gold)` }),
+      sEl('path', { d: 'M23 18h18c0 8-6 11-9 14 3 3 9 6 9 14H23c0-8 6-11 9-14-3-3-9-6-9-14Z', fill: 'rgba(186,230,253,0.2)', stroke: '#bae6fd', 'stroke-width': 1.6, 'stroke-linejoin': 'round' }),
+      sEl('path', { d: 'M26 22h12c-1 4-4 6-6 8-2-2-5-4-6-8Z', fill: '#38bdf8' }),
+      sEl('path', { d: 'M26 45h12c-1-3-4-5-6-7-2 2-5 4-6 7Z', fill: '#fde047' }),
+      sEl('line', { x1: 32, y1: 31, x2: 32, y2: 40, stroke: '#fde047', 'stroke-width': 1.6, 'stroke-dasharray': '2 2' })
+    );
+  } else if (prop.id === 'basket') {
+    // Woven bamboo 「臭棋篓子」 overturned basket crest
+    svg.append(
+      sEl('path', { d: 'M17 40l4-18c1-4 5-7 11-7s10 3 11 7l4 18Z', fill: '#d97706', stroke: '#fef3c7', 'stroke-width': 1.4, 'stroke-linejoin': 'round' }),
+      sEl('path', { d: 'M20 28h24M18.5 34h27M26 16l-2 24M32 15v25M38 16l2 24', stroke: '#78350f', 'stroke-width': 1.5, opacity: 0.78 }),
+      sEl('ellipse', { cx: 32, cy: 40.5, rx: 16.5, ry: 4.5, fill: '#b45309', stroke: '#fde68a', 'stroke-width': 1.5 }),
+      sEl('path', { d: 'M48 16l2 4 4 2-4 2-2 4-2-4-4-2 4-2Z', fill: '#f5d0fe' })
+    );
+  } else if (prop.id === 'firework') {
+    // Multi-ring hanabi firework burst
+    const rays = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
+    for (const deg of rays) {
+      const rad = (deg * Math.PI) / 180;
+      const x1 = 32 + Math.cos(rad) * 7;
+      const y1 = 32 + Math.sin(rad) * 7;
+      const x2 = 32 + Math.cos(rad) * (deg % 60 === 0 ? 20 : 15);
+      const y2 = 32 + Math.sin(rad) * (deg % 60 === 0 ? 20 : 15);
+      svg.append(sEl('line', {
+        x1: x1.toFixed(1), y1: y1.toFixed(1), x2: x2.toFixed(1), y2: y2.toFixed(1),
+        stroke: deg % 60 === 0 ? '#fde047' : '#e879f9', 'stroke-width': deg % 60 === 0 ? 2.4 : 1.8, 'stroke-linecap': 'round'
+      }));
+      svg.append(sEl('circle', {
+        cx: x2.toFixed(1), cy: y2.toFixed(1), r: deg % 60 === 0 ? 2.2 : 1.5,
+        fill: deg % 60 === 0 ? '#fffbeb' : '#f0abfc'
+      }));
+    }
+    svg.append(sEl('circle', { cx: 32, cy: 32, r: 5.2, fill: '#fffbeb' }));
+  } else if (prop.id === 'blackflash') {
+    // Iconic JJK Black Flash (黒閃): pitch-black core + crimson jagged lightning
+    svg.append(
+      sEl('path', { d: 'M32 10l5 13 15-4-10 12 12 8-15 1 2 14-10-10-12 7 6-13-13-6 14-3-4-14 10 8Z', fill: '#dc2626', opacity: 0.92 }),
+      sEl('path', { d: 'M32 16l3.5 10 10.5-2.5-7 8.5 8.5 5.5-10.5.5 1.5 10-7-7-8.5 5 4-9.5-9-4 10-2-3-9.5 7 5.5Z', fill: '#09090b', stroke: '#f87171', 'stroke-width': 1.2 }),
+      sEl('circle', { cx: 32, cy: 32, r: 4.5, fill: '#000', stroke: '#ef4444', 'stroke-width': 2 })
+    );
+  } else if (prop.id === 'toilet') {
+    // Royal Golden Toilet Trophy
+    svg.append(
+      sEl('rect', { x: 19, y: 17, width: 10, height: 18, rx: 2.5, fill: `url(#${uid}-gold)`, stroke: '#fef9c3', 'stroke-width': 1.2 }),
+      sEl('rect', { x: 17.5, y: 15, width: 13, height: 3.4, rx: 1.5, fill: '#fef08a' }),
+      sEl('path', { d: 'M28 29h18c0 9-4.5 13-11 13h-7Z', fill: `url(#${uid}-gold)`, stroke: '#fef9c3', 'stroke-width': 1.2 }),
+      sEl('path', { d: 'M25 42h15l2 6H22Z', fill: '#b45309', stroke: '#fde047', 'stroke-width': 1.1 }),
+      sEl('path', { d: 'M46 15l1.6 3.5 3.5 1.6-3.5 1.6-1.6 3.5-1.6-3.5-3.5-1.6 3.5-1.6Z', fill: '#fef9c3' })
+    );
+  } else {
+    // Domain Expansion cosmic concentric seal
+    svg.append(
+      sEl('circle', { cx: 32, cy: 32, r: 19, fill: 'none', stroke: '#a855f7', 'stroke-width': 1.6, 'stroke-dasharray': '4 3' }),
+      sEl('circle', { cx: 32, cy: 32, r: 13.5, fill: 'rgba(88,28,135,0.55)', stroke: '#fde047', 'stroke-width': 1.5 }),
+      sEl('polygon', { points: '32,16 36,28 48,32 36,36 32,48 28,36 16,32 28,28', fill: `url(#${uid}-gold)`, opacity: 0.92 }),
+      sEl('circle', { cx: 32, cy: 32, r: 5.5, fill: '#09090b', stroke: '#7dd3fc', 'stroke-width': 1.8 })
+    );
+  }
+
+  // Subtle top glass specular arc
+  svg.append(
+    sEl('path', {
+      d: 'M14 21a21 21 0 0 1 36 0',
+      fill: 'none',
+      stroke: '#ffffff',
+      'stroke-width': 1.6,
+      'stroke-linecap': 'round',
+      opacity: 0.24
+    })
+  );
+
+  return svg;
+}
+
+export function decodeBoardSnap(snap) {
+  if (typeof snap !== 'string' || snap.length !== 90) return null;
+  const board = new Array(90).fill(null);
+  for (let i = 0; i < 90; i++) {
+    const ch = snap[i];
+    if (ch === '.') continue;
+    const lower = ch.toLowerCase();
+    board[i] = { color: ch === lower ? 'black' : 'red', type: lower };
+  }
+  return board;
+}
+
+const RED_ADVISOR_POINTS = new Set([66, 68, 76, 84, 86]);
+const BLACK_ADVISOR_POINTS = new Set([3, 5, 13, 21, 23]);
+const RED_ELEPHANT_POINTS = new Set([47, 51, 63, 67, 71, 83, 87]);
+const BLACK_ELEPHANT_POINTS = new Set([2, 6, 18, 22, 26, 38, 42]);
+
+export function isOwnHalf(color, index) {
+  const row = Math.floor(index / 9);
+  return color === 'red' ? row >= 5 : row <= 4;
+}
+
+export function isLegalSquareForPiece(piece, index) {
+  if (!piece || !Number.isInteger(index) || index < 0 || index >= 90) return false;
+  const row = Math.floor(index / 9);
+  const col = index % 9;
+  if (piece.type === 'k') {
+    if (col < 3 || col > 5) return false;
+    return piece.color === 'red' ? row >= 7 && row <= 9 : row >= 0 && row <= 2;
+  }
+  if (piece.type === 'a') {
+    return piece.color === 'red' ? RED_ADVISOR_POINTS.has(index) : BLACK_ADVISOR_POINTS.has(index);
+  }
+  if (piece.type === 'b') {
+    return piece.color === 'red' ? RED_ELEPHANT_POINTS.has(index) : BLACK_ELEPHANT_POINTS.has(index);
+  }
+  if (piece.type === 'p') {
+    if (piece.color === 'red') {
+      if (row > 6) return false;
+      if (row >= 5 && col % 2 !== 0) return false;
+    } else {
+      if (row < 3) return false;
+      if (row <= 4 && col % 2 !== 0) return false;
+    }
+    return true;
+  }
+  return true;
+}
+
+function miwaCounterLeavesAttackerSafe(board, turn, from, to) {
+  const copy = board.slice();
+  copy[from] = null;
+  copy[to] = null;
+  return !inCheck(copy, turn);
+}
+
+function isMaiSpawnSquare(color, index) {
+  if (!Number.isInteger(index) || index < 0 || index >= 90) return false;
+  const row = Math.floor(index / 9);
+  const col = index % 9;
+  if (col % 2 !== 0) return false;
+  return color === 'red' ? (row === 5 || row === 6) : (row === 3 || row === 4);
+}
+
+function nobaraKnockbackDest(oppColor, index) {
+  const dest = oppColor === 'red' ? index + 9 : index - 9;
+  return dest >= 0 && dest < 90 ? dest : -1;
+}
+
+function makiUnblockedMoves(board, turn) {
+  const out = [];
+  const horseDeltas = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+  const elephantDeltas = [[-2, -2], [-2, 2], [2, -2], [2, 2]];
+  for (let from = 0; from < 90; from++) {
+    const p = board[from];
+    if (!p || p.color !== turn || (p.type !== 'n' && p.type !== 'b')) continue;
+    const r = Math.floor(from / 9);
+    const c = from % 9;
+    const deltas = p.type === 'n' ? horseDeltas : elephantDeltas;
+    for (const [dr, dc] of deltas) {
+      const nr = r + dr;
+      const nc = c + dc;
+      if (nr < 0 || nr > 9 || nc < 0 || nc > 8) continue;
+      const to = nr * 9 + nc;
+      if (p.type === 'b' && !isOwnHalf(turn, to)) continue;
+      if (board[to]?.color === turn) continue;
+      const copy = board.slice();
+      copy[to] = p;
+      copy[from] = null;
+      if (!inCheck(copy, turn)) out.push({ from, to });
+    }
+  }
+  return out;
+}
+
+export function jujutsuLegalDestinations(room, fromIndex) {
+  const board = room.board;
+  const turn = room.turn;
+  const jj = room.jujutsu;
+  let base = allLegalMoves(board, turn);
+  if (jj?.effects?.maki?.owner === turn) {
+    const seen = new Set(base.map(m => m.from * 90 + m.to));
+    for (const extra of makiUnblockedMoves(board, turn)) {
+      const key = extra.from * 90 + extra.to;
+      if (!seen.has(key)) {
+        seen.add(key);
+        base.push(extra);
+      }
+    }
+  }
+  if (!jj || !base.length) return base.filter(m => m.from === fromIndex).map(m => m.to);
+  const eff = jj.effects || {};
+  const opp = other(turn);
+
+  const freezeEff = eff.freeze || eff.nobara;
+  const hasGojo = eff.gojo && eff.gojo.owner === opp;
+  const hasPanda = eff.panda && eff.panda.owner === opp;
+  const hasFreeze = freezeEff && freezeEff.targetColor === turn;
+  const hasMiwa = eff.miwa && eff.miwa.owner === opp;
+
+  let candidates = hasMiwa
+    ? base.filter(m => !(m.to === eff.miwa.index && board[m.to]?.color === opp && !miwaCounterLeavesAttackerSafe(board, turn, m.from, m.to)))
+    : base;
+
+  const restricted = candidates.filter(m => {
+    if (hasFreeze && m.from === freezeEff.index) return false;
+    if (hasGojo && board[m.to]?.color === opp) return false;
+    if (hasPanda && m.to === eff.panda.index && board[m.to]?.color === opp) return false;
+    return true;
+  });
+
+  let finalMoves = restricted.length ? restricted : candidates;
+  if ((jj.extraMovesRemaining || 0) > 0) {
+    finalMoves = finalMoves.filter(m => {
+      const next = playMove(board, turn, m.from, m.to, room.history);
+      return next && !next.check;
+    });
+  }
+  return finalMoves.filter(m => m.from === fromIndex).map(m => m.to);
+}
+
+/**
+ * Create a high-craft collectible metallic foil card element (精致闪卡).
+ */
+export function createFoilCardElement(card, {
+  owned = true,
+  statusText = '',
+  compact = false,
+  hero = false,
+  interactive = false,
+  disabled = false,
+  onClick = null
+} = {}) {
+  const tier = CARD_TIERS[card.tier] || CARD_TIERS.rare;
+  const root = document.createElement(interactive ? 'button' : 'div');
+  if (interactive) {
+    root.type = 'button';
+    root.disabled = disabled;
+  }
+  root.className = `jj-card tier-${card.tier}${owned ? ' is-owned' : ' is-locked'}${compact ? ' is-compact' : ''}${hero ? ' is-hero' : ''}${disabled ? ' is-disabled' : ''}`;
+  root.dataset.cardId = card.id;
+  root.title = `${card.character} · ${card.skill}（${tier.label} · ${card.cost} 币）— ${card.description}`;
+
+  const frame = document.createElement('div');
+  frame.className = 'jj-card-frame';
+
+  const artWrap = document.createElement('div');
+  artWrap.className = 'jj-card-art';
+
+  const img = document.createElement('img');
+  img.src = cardImageUrl(card.id);
+  img.alt = `${card.character} · ${card.skill}`;
+  img.loading = 'lazy';
+  img.decoding = 'async';
+  artWrap.append(img);
+
+  const prism = document.createElement('div');
+  prism.className = 'jj-card-prism';
+  prism.setAttribute('aria-hidden', 'true');
+  artWrap.append(prism);
+
+  const foil = document.createElement('div');
+  foil.className = 'jj-card-foil';
+  foil.setAttribute('aria-hidden', 'true');
+  artWrap.append(foil);
+
+  const topBar = document.createElement('div');
+  topBar.className = 'jj-card-top';
+
+  const tierPill = document.createElement('span');
+  tierPill.className = `jj-tier-pill tier-${card.tier}`;
+  tierPill.textContent = tier.label;
+  topBar.append(tierPill);
+
+  const costPill = document.createElement('span');
+  costPill.className = 'jj-cost-pill';
+  costPill.textContent = `${card.cost} 币`;
+  topBar.append(costPill);
+
+  artWrap.append(topBar);
+
+  // Sleek translucent frosted plate at the lower part of the card art
+  const info = document.createElement('div');
+  info.className = 'jj-card-info';
+
+  const titleRow = document.createElement('div');
+  titleRow.className = 'jj-card-titles';
+  const charEl = document.createElement('strong');
+  charEl.className = 'jj-card-char';
+  charEl.textContent = card.character;
+  const skillEl = document.createElement('span');
+  skillEl.className = 'jj-card-skill';
+  skillEl.textContent = card.skill;
+  titleRow.append(charEl, skillEl);
+  info.append(titleRow);
+
+  if (!compact) {
+    const desc = document.createElement('p');
+    desc.className = 'jj-card-desc';
+    desc.textContent = card.description;
+    info.append(desc);
+  }
+
+  if (statusText) {
+    const ribbon = document.createElement('span');
+    ribbon.className = 'jj-card-status';
+    ribbon.textContent = statusText;
+    info.append(ribbon);
+  }
+
+  artWrap.append(info);
+  frame.append(artWrap);
+  root.append(frame);
+  if (interactive && onClick) {
+    root.addEventListener('click', () => onClick(card));
+  }
+  return root;
+}
+
+function generalCoords(board, color, flipped) {
+  let idx = Array.isArray(board) ? board.findIndex(p => p && p.color === color && p.type === 'k') : -1;
+  if (idx < 0) idx = color === 'red' ? 85 : 4;
+  const row = Math.floor(idx / 9);
+  const col = idx % 9;
+  const dispRow = flipped ? 9 - row : row;
+  const dispCol = flipped ? 8 - col : col;
+  return {
+    x: ((dispCol + 0.5) / 9) * 100,
+    y: ((dispRow + 0.5) / 10) * 100
+  };
+}
+
+/**
+ * Play pure CSS/SVG interactive prop FX on `#board-prop-layer`.
+ */
+export function playPropAnimation(layer, propId, senderColor, room, flipped) {
+  if (!layer) return;
+  const prop = PROP_MAP.get(propId);
+  if (!prop) return;
+  const targetColor = other(senderColor);
+  const from = generalCoords(room?.board, senderColor, flipped);
+  const to = generalCoords(room?.board, targetColor, flipped);
+
+  const fx = document.createElement('div');
+  fx.className = `prop-fx prop-fx-${prop.id} tier-${prop.tier}`;
+  fx.style.setProperty('--from-x', `${from.x}%`);
+  fx.style.setProperty('--from-y', `${from.y}%`);
+  fx.style.setProperty('--to-x', `${to.x}%`);
+  fx.style.setProperty('--to-y', `${to.y}%`);
+
+  if (prop.category === 'throw') {
+    const proj = document.createElement('div');
+    proj.className = 'prop-projectile';
+    proj.append(renderPropGraphic(prop.id, 54));
+    const impact = document.createElement('div');
+    impact.className = 'prop-impact';
+    const caption = document.createElement('span');
+    caption.className = 'prop-impact-label';
+    caption.textContent = prop.id === 'egg' ? '啪！臭鸡蛋' : prop.id === 'basket' ? '扣上臭棋篓子！' : '颁授黄金马桶！';
+    impact.append(caption);
+    fx.append(proj, impact);
+  } else if (prop.category === 'cheer') {
+    if (prop.id === 'tea') {
+      const cup = document.createElement('div');
+      cup.className = 'prop-cheer-center';
+      cup.append(renderPropGraphic(prop.id, 68));
+      const label = document.createElement('span');
+      label.className = 'prop-banner-label';
+      label.textContent = `${side(senderColor)}奉上清茶`;
+      fx.append(cup, label);
+    } else {
+      const count = 12;
+      for (let i = 0; i < count; i++) {
+        const p = document.createElement('span');
+        p.className = 'prop-particle';
+        const angle = (360 / count) * i + (i % 3) * 7;
+        const dist = 56 + (i % 3) * 22;
+        p.style.setProperty('--ang', `${angle}deg`);
+        p.style.setProperty('--dist', `${dist}px`);
+        p.style.setProperty('--hue', String((i * 41) % 360));
+        fx.append(p);
+      }
+      const icon = document.createElement('div');
+      icon.className = 'prop-cheer-center';
+      icon.append(renderPropGraphic(prop.id, 64));
+      const label = document.createElement('span');
+      label.className = 'prop-banner-label';
+      label.textContent = '小烟花 · 好棋！';
+      fx.append(icon, label);
+    }
+  } else {
+    const ring = document.createElement('div');
+    ring.className = 'prop-aura-ring';
+    const icon = document.createElement('div');
+    icon.className = 'prop-aura-icon';
+    icon.append(renderPropGraphic(prop.id, 68));
+    const label = document.createElement('span');
+    label.className = 'prop-banner-label';
+    label.textContent = prop.id === 'hourglass' ? '快落子啦…' : prop.id === 'blackflash' ? '黑 闪 ！' : '领 域 威 压';
+    fx.append(ring, icon, label);
+  }
+
+  layer.append(fx);
+  setTimeout(() => fx.remove(), prop.tier === 'ssr' ? 2600 : 2100);
+}
+
+export function createJujutsuController({
+  request,
+  getRoom,
+  getUser,
+  onRoomUpdate,
+  onEconomyUpdate,
+  onOpenGachaShop,
+  showToast,
+  openDialog,
+  closeDialog,
+  renderBoard
+}) {
+  let targeting = null;
+  let busyCard = false;
+  let lastRoomCode = null;
+  let lastEventSeq = 0;
+  let flashTimer = null;
+
+  function ownedCardSet() {
+    const list = getUser()?.economy?.ownedCards || [];
+    return new Set(list);
+  }
+
+  function isFrozen(jj, color, index) {
+    const f = jj?.effects?.freeze || jj?.effects?.nobara;
+    return Boolean(f && f.targetColor === color && f.index === index);
+  }
+
+  function validSwapPartners(board, color, firstIdx, jj) {
+    const pA = board[firstIdx];
+    const out = new Set();
+    if (!pA || pA.color !== color || isFrozen(jj, color, firstIdx)) return out;
+    for (let i = 0; i < 90; i++) {
+      if (i === firstIdx) continue;
+      const pB = board[i];
+      if (!pB || pB.color !== color || isFrozen(jj, color, i)) continue;
+      if (!isLegalSquareForPiece(pA, i) || !isLegalSquareForPiece(pB, firstIdx)) continue;
+      const copy = board.slice();
+      copy[firstIdx] = pB;
+      copy[i] = pA;
+      if (!inCheck(copy, color)) out.add(i);
+    }
+    return out;
+  }
+
+  function validMegumiDestinations(board, color, firstIdx, jj) {
+    const p = board[firstIdx];
+    const out = new Set();
+    if (!p || p.color !== color || p.type === 'k' || isFrozen(jj, color, firstIdx)) return out;
+    for (let i = 0; i < 90; i++) {
+      if (board[i] || !isOwnHalf(color, i) || !isLegalSquareForPiece(p, i)) continue;
+      const copy = board.slice();
+      copy[i] = p;
+      copy[firstIdx] = null;
+      if (!inCheck(copy, color)) out.add(i);
+    }
+    return out;
+  }
+
+  function computeValidTargetSet() {
+    const room = getRoom();
+    const out = new Set();
+    if (!targeting || !room || room.mode !== 'jujutsu' || room.status !== 'playing') return out;
+    const myColor = room.myColor;
+    const opp = other(myColor);
+    const board = room.board;
+    const jj = room.jujutsu;
+    const { card, step, firstIndex } = targeting;
+
+    if (card.targetType === 'own_non_king') {
+      for (let i = 0; i < 90; i++) {
+        if (board[i]?.color === myColor && board[i].type !== 'k') out.add(i);
+      }
+    } else if (card.targetType === 'enemy_non_king') {
+      for (let i = 0; i < 90; i++) {
+        if (board[i]?.color === opp && board[i].type !== 'k') {
+          if (card.id === 'sukuna') {
+            const copy = board.slice();
+            copy[i] = null;
+            if (inCheck(copy, myColor)) continue;
+          }
+          out.add(i);
+        }
+      }
+    } else if (card.targetType === 'enemy_knockback') {
+      for (let i = 0; i < 90; i++) {
+        const p = board[i];
+        if (!p || p.color !== opp || p.type === 'k' || isFrozen(jj, opp, i)) continue;
+        const dest = nobaraKnockbackDest(opp, i);
+        if (dest < 0 || board[dest] || !isLegalSquareForPiece(p, dest)) continue;
+        const copy = board.slice();
+        copy[dest] = p;
+        copy[i] = null;
+        if (!inCheck(copy, myColor)) out.add(i);
+      }
+    } else if (card.targetType === 'mai_pawn_spawn') {
+      const pawnCount = board.filter(p => p && p.color === myColor && p.type === 'p').length;
+      if (pawnCount < 5) {
+        for (let i = 0; i < 90; i++) {
+          if (board[i] || !isMaiSpawnSquare(myColor, i)) continue;
+          const copy = board.slice();
+          copy[i] = { color: myColor, type: 'p' };
+          if (!inCheck(copy, myColor)) out.add(i);
+        }
+      }
+    } else if (card.targetType === 'swap_own_two') {
+      if (step === 1) {
+        for (let i = 0; i < 90; i++) {
+          if (board[i]?.color === myColor && !isFrozen(jj, myColor, i) && validSwapPartners(board, myColor, i, jj).size > 0) {
+            out.add(i);
+          }
+        }
+      } else if (firstIndex !== null) {
+        return validSwapPartners(board, myColor, firstIndex, jj);
+      }
+    } else if (card.targetType === 'own_to_own_half_empty') {
+      if (step === 1) {
+        for (let i = 0; i < 90; i++) {
+          if (board[i]?.color === myColor && board[i].type !== 'k' && !isFrozen(jj, myColor, i) && validMegumiDestinations(board, myColor, i, jj).size > 0) {
+            out.add(i);
+          }
+        }
+      } else if (firstIndex !== null) {
+        return validMegumiDestinations(board, myColor, firstIndex, jj);
+      }
+    }
+    return out;
+  }
+
+  function clearTargeting() {
+    if (!targeting) return;
+    targeting = null;
+    renderTargetBar();
+    renderBoard();
+  }
+
+  function renderTargetBar() {
+    const bar = $('jujutsu-target-bar');
+    if (!bar) return;
+    if (!targeting) {
+      bar.hidden = true;
+      return;
+    }
+    const { card, step } = targeting;
+    let prompt = '';
+    if (card.id === 'miwa') prompt = '点击 1 枚己方非将帅棋子，挂载「简易领域」反斩';
+    else if (card.id === 'inumaki') prompt = '点击 1 枚敌方非将帅棋子，施加咒言「别动」定身';
+    else if (card.id === 'nobara') prompt = '点击 1 枚敌方非将帅棋子，发动「刍灵咒法」向后击退 1 格';
+    else if (card.id === 'panda') prompt = '点击 1 枚己方非将帅棋子，施加「铁躯护体」';
+    else if (card.id === 'mai') prompt = '点击己方半场高亮兵线空位，构筑 1 枚己方兵/卒';
+    else if (card.id === 'sukuna') prompt = '点击 1 枚敌方非将帅棋子，发动「伏魔御厨子」直接斩除';
+    else if (card.id === 'todo') prompt = step === 1 ? '点击第 1 枚要换位的己方棋子' : '点击第 2 枚要互换位置的己方棋子';
+    else if (card.id === 'megumi') prompt = step === 1 ? '点击 1 枚要瞬移的己方非将帅棋子' : '点击己方半场一处高亮空位完成影遁';
+    const textEl = $('jujutsu-target-text');
+    if (textEl) textEl.textContent = `${card.character} · ${card.skill}（${card.cost} 币）：${prompt}`;
+    bar.hidden = false;
+  }
+
+  function cardDisabledReason(card, room) {
+    if (!room || room.mode !== 'jujutsu') return '当前不可发动';
+    if (room.status !== 'playing') return '等待开局';
+    const myColor = room.myColor;
+    const jj = room.jujutsu;
+    if (!myColor || !jj) return '观战不可操作';
+    const myUsed = jj.used?.[myColor] || [];
+    const mySealed = jj.sealed?.[myColor] || [];
+    if (myUsed.includes(card.id)) return '本局已发动';
+    if (mySealed.includes(card.id)) return '已被没收封印';
+    const maxCards = jj.maxCardsPerMatch || 3;
+    if (myUsed.length >= maxCards) return `已达本局上限 (${maxCards}/${maxCards})`;
+    if (card.tier === 'ssr') {
+      const usedSsr = myUsed.filter(id => CARD_MAP.get(id)?.tier === 'ssr').length;
+      if (usedSsr >= (jj.maxSsrPerMatch || 1)) return '本局特级上限已满';
+    }
+    if (room.turn !== myColor) return '等待己方回合';
+    if (jj.pendingPromotion) return '请先完成升变';
+    if (jj.cardUsedThisTurn) return '本回合已发动';
+    const opp = other(myColor);
+    if (card.id === 'sukuna' && jj.effects?.gojo?.owner === opp) return '对方无下限保护中';
+    const coins = Number(getUser()?.economy?.coins ?? 0);
+    if (coins < card.cost) return `偷偷币不足 (${coins}/${card.cost})`;
+    return '';
+  }
+
+  function renderCardDialog() {
+    const grid = $('jujutsu-picker-grid');
+    const room = getRoom();
+    if (!grid || !room || room.mode !== 'jujutsu') return;
+    const myColor = room.myColor;
+    const jj = room.jujutsu;
+    const myUsed = jj?.used?.[myColor] || [];
+    const maxCards = jj?.maxCardsPerMatch || 3;
+    const usedSsr = myUsed.filter(id => CARD_MAP.get(id)?.tier === 'ssr').length;
+    const maxSsr = jj?.maxSsrPerMatch || 1;
+    const coins = Number(getUser()?.economy?.coins ?? 0);
+
+    const meta = $('jujutsu-picker-meta');
+    if (meta) {
+      meta.textContent = `剩余 ${maxCards - myUsed.length}/${maxCards} · 特级 ${maxSsr - usedSsr}/${maxSsr} · 偷偷币 ${coins}`;
+    }
+
+    const owned = ownedCardSet();
+    const ownedCards = CARDS.filter(c => owned.has(c.id));
+    grid.textContent = '';
+
+    if (!ownedCards.length) {
+      const empty = document.createElement('div');
+      empty.className = 'jj-picker-empty';
+      const msg = document.createElement('p');
+      msg.textContent = '你还没有解锁任何娱乐卡牌，可前往小卖部「娱乐卡牌」抽取。';
+      const goBtn = document.createElement('button');
+      goBtn.type = 'button';
+      goBtn.className = 'button button-primary';
+      goBtn.textContent = '前往小卖部抽取';
+      goBtn.addEventListener('click', () => {
+        closeDialog($('jujutsu-dialog'));
+        onOpenGachaShop();
+      });
+      empty.append(msg, goBtn);
+      grid.append(empty);
+      return;
+    }
+
+    for (const card of ownedCards) {
+      const reason = cardDisabledReason(card, room);
+      const el = createFoilCardElement(card, {
+        owned: true,
+        statusText: reason || (card.consumesTurn ? '占回合 · 点击发动' : '瞬发 · 点击发动'),
+        interactive: true,
+        disabled: busyCard || Boolean(reason),
+        onClick: (picked) => handlePickCardFromModal(picked)
+      });
+      grid.append(el);
+    }
+  }
+
+  function handlePickCardFromModal(card) {
+    const room = getRoom();
+    if (!room || busyCard) return;
+    const reason = cardDisabledReason(card, room);
+    if (reason) {
+      showToast(reason);
+      return;
+    }
+    closeDialog($('jujutsu-dialog'));
+    if (card.targetType === 'none') {
+      void activateCard({ cardId: card.id });
+      return;
+    }
+    targeting = { card, step: 1, firstIndex: null };
+    const valid = computeValidTargetSet();
+    if (!valid.size) {
+      targeting = null;
+      showToast(`当前棋盘没有符合「${card.character} · ${card.skill}」条件的目标`);
+      return;
+    }
+    renderTargetBar();
+    renderBoard();
+  }
+
+  async function activateCard(payload) {
+    const room = getRoom();
+    if (!room?.code || busyCard) return;
+    busyCard = true;
+    targeting = null;
+    renderTargetBar();
+    renderBoard();
+    try {
+      const data = await request(`/api/rooms/${room.code}/card`, {
+        method: 'POST',
+        body: { ...payload, version: room.version }
+      });
+      if (data.economy) onEconomyUpdate(data.economy);
+      if (data.room) onRoomUpdate(data.room);
+    } catch (error) {
+      showToast(error.message || '卡牌发动失败');
+    } finally {
+      busyCard = false;
+      if ($('jujutsu-dialog')?.open) renderCardDialog();
+      renderBoard();
+    }
+  }
+
+  async function submitPromotion(pieceType) {
+    const room = getRoom();
+    if (!room?.code || busyCard) return;
+    busyCard = true;
+    try {
+      const data = await request(`/api/rooms/${room.code}/promote`, {
+        method: 'POST',
+        body: { pieceType, version: room.version }
+      });
+      closeDialog($('promote-dialog'));
+      if (data.room) onRoomUpdate(data.room);
+    } catch (error) {
+      showToast(error.message || '升变失败');
+    } finally {
+      busyCard = false;
+    }
+  }
+
+  function handleBoardClick(index) {
+    if (!targeting) return false;
+    const valid = computeValidTargetSet();
+    const { card, step, firstIndex } = targeting;
+    if (step === 2 && index === firstIndex) {
+      targeting = { card, step: 1, firstIndex: null };
+      renderTargetBar();
+      renderBoard();
+      return true;
+    }
+    if (!valid.has(index)) {
+      showToast('请选择高亮标出的合法目标，或点取消退出选定');
+      return true;
+    }
+    if (card.targetType === 'own_non_king' || card.targetType === 'enemy_non_king'
+        || card.targetType === 'enemy_knockback' || card.targetType === 'mai_pawn_spawn') {
+      void activateCard({ cardId: card.id, target: index });
+      return true;
+    }
+    if (card.targetType === 'swap_own_two' || card.targetType === 'own_to_own_half_empty') {
+      if (step === 1) {
+        targeting = { card, step: 2, firstIndex: index };
+        renderTargetBar();
+        renderBoard();
+      } else {
+        void activateCard({ cardId: card.id, from: firstIndex, to: index });
+      }
+      return true;
+    }
+    return true;
+  }
+
+  function showActivationFlash(event) {
+    const layer = $('board-jujutsu-flash');
+    if (!layer || !event?.cardId) return;
+    const card = CARD_MAP.get(event.cardId);
+    if (!card) return;
+    clearTimeout(flashTimer);
+    layer.textContent = '';
+
+    const banner = document.createElement('div');
+    banner.className = `jj-flash-banner tier-${card.tier}`;
+
+    const thumb = document.createElement('img');
+    thumb.className = 'jj-flash-thumb';
+    thumb.src = cardImageUrl(card.id);
+    thumb.alt = card.character;
+
+    const body = document.createElement('div');
+    body.className = 'jj-flash-body';
+    const kicker = document.createElement('span');
+    kicker.className = 'jj-flash-kicker';
+    kicker.textContent = `${side(event.color)}发动 · ${CARD_TIERS[card.tier]?.label || ''}`;
+    const title = document.createElement('strong');
+    title.className = 'jj-flash-title';
+    title.textContent = `${card.character} · ${card.skill}`;
+    const desc = document.createElement('p');
+    desc.className = 'jj-flash-summary';
+    desc.textContent = event.summary || card.description;
+    body.append(kicker, title, desc);
+
+    banner.append(thumb, body);
+    layer.append(banner);
+    flashTimer = setTimeout(() => {
+      banner.remove();
+    }, 2600);
+  }
+
+  function renderEffectsBar(room) {
+    const bar = $('jujutsu-effects-bar');
+    if (!bar) return;
+    if (!room || room.mode !== 'jujutsu' || !room.jujutsu) {
+      bar.hidden = true;
+      bar.textContent = '';
+      return;
+    }
+    const jj = room.jujutsu;
+    const chips = [];
+    if ((jj.extraMovesRemaining || 0) > 0) {
+      chips.push({ cls: 'tier-ssr', text: `${side(room.turn)} 无量空处 · 连走第一步（禁将军）` });
+    }
+    if (jj.effects?.gojo) {
+      chips.push({ cls: 'tier-ssr', text: `${side(jj.effects.gojo.owner)} 无下限护体` });
+    }
+    if (jj.effects?.maki) {
+      chips.push({ cls: 'tier-sr', text: `${side(jj.effects.maki.owner)} 天与咒缚（马不蹩腿·相不塞眼）` });
+    }
+    if (jj.effects?.miwa) {
+      chips.push({ cls: 'tier-rare', text: `${side(jj.effects.miwa.owner)} 简易领域（反斩）` });
+    }
+    const freezeEff = jj.effects?.freeze || jj.effects?.nobara;
+    if (freezeEff) {
+      chips.push({ cls: 'tier-rare', text: `${side(freezeEff.targetColor)} 1 子被定身` });
+    }
+    if (jj.effects?.panda) {
+      chips.push({ cls: 'tier-rare', text: `${side(jj.effects.panda.owner)} 铁躯护体` });
+    }
+    for (const c of ['red', 'black']) {
+      if (jj.getoActive?.[c]) {
+        const left = Math.max(0, 2 - (jj.getoUses?.[c] || 0));
+        chips.push({ cls: 'tier-ssr', text: `${side(c)} 咒灵操术（剩 ${left}/2）` });
+      }
+    }
+    bar.textContent = '';
+    for (const chip of chips) {
+      const el = document.createElement('span');
+      el.className = `jj-effect-chip ${chip.cls}`;
+      el.textContent = chip.text;
+      bar.append(el);
+    }
+    bar.hidden = chips.length === 0;
+  }
+
+  function getBoardOverlay(room, reviewPly) {
+    if (!room || room.mode !== 'jujutsu' || reviewPly !== null || !room.jujutsu) return null;
+    const jj = room.jujutsu;
+    const eff = jj.effects || {};
+    const freezeEff = eff.freeze || eff.nobara;
+    return {
+      frozenIndex: freezeEff ? freezeEff.index : -1,
+      miwaIndex: eff.miwa ? eff.miwa.index : -1,
+      pandaIndex: eff.panda ? eff.panda.index : -1,
+      gojoOwner: eff.gojo ? eff.gojo.owner : null,
+      targeting: Boolean(targeting),
+      validTargets: targeting ? computeValidTargetSet() : null,
+      pickedTarget: targeting?.firstIndex ?? -1
+    };
+  }
+
+  function onRoomSync(room) {
+    const toggle = $('jujutsu-toggle');
+    const isJJ = Boolean(room && room.mode === 'jujutsu');
+    const canSeeBtn = Boolean(isJJ && room.myColor && !room.winner);
+    if (toggle) {
+      toggle.hidden = !canSeeBtn;
+      if (canSeeBtn) {
+        const myUsed = (room.jujutsu?.used?.[room.myColor] || []).length;
+        const maxCards = room.jujutsu?.maxCardsPerMatch || 3;
+        const left = Math.max(0, maxCards - myUsed);
+        const label = toggle.querySelector('[data-jj-label]');
+        if (label) label.textContent = room.status === 'playing' ? `卡牌 (${left})` : '卡牌';
+        const isMyTurn = room.status === 'playing' && room.turn === room.myColor && !room.jujutsu?.cardUsedThisTurn && left > 0;
+        toggle.classList.toggle('is-jj-ready', isMyTurn);
+      }
+    }
+
+    if (!isJJ || room.status !== 'playing' || room.winner || room.turn !== room.myColor) {
+      if (targeting) clearTargeting();
+    }
+    if (!canSeeBtn && $('jujutsu-dialog')?.open) {
+      closeDialog($('jujutsu-dialog'));
+    }
+
+    renderEffectsBar(room);
+
+    const promoDlg = $('promote-dialog');
+    const pendingPromo = isJJ && room.jujutsu?.pendingPromotion;
+    if (pendingPromo && pendingPromo.color === room.myColor && !room.winner) {
+      if (promoDlg && !promoDlg.open) openDialog(promoDlg);
+    } else if (promoDlg?.open) {
+      closeDialog(promoDlg);
+    }
+
+    if (!room) {
+      lastRoomCode = null;
+      lastEventSeq = 0;
+      const flash = $('board-jujutsu-flash');
+      if (flash) flash.textContent = '';
+      return;
+    }
+    if (room.code !== lastRoomCode) {
+      lastRoomCode = room.code;
+      lastEventSeq = room.jujutsu?.lastEvent?.seq || 0;
+      return;
+    }
+    const ev = room.jujutsu?.lastEvent;
+    if (ev && ev.seq > lastEventSeq) {
+      lastEventSeq = ev.seq;
+      showActivationFlash(ev);
+    }
+    if ($('jujutsu-dialog')?.open) renderCardDialog();
+  }
+
+  function bindEvents() {
+    $('jujutsu-toggle')?.addEventListener('click', () => {
+      const dlg = $('jujutsu-dialog');
+      if (!dlg) return;
+      if (dlg.open) {
+        closeDialog(dlg);
+        return;
+      }
+      renderCardDialog();
+      openDialog(dlg);
+    });
+    $('jujutsu-picker-shop')?.addEventListener('click', () => {
+      closeDialog($('jujutsu-dialog'));
+      onOpenGachaShop();
+    });
+    $('jujutsu-target-cancel')?.addEventListener('click', () => clearTargeting());
+    for (const btn of document.querySelectorAll('[data-promote-type]')) {
+      btn.addEventListener('click', () => {
+        void submitPromotion(btn.dataset.promoteType);
+      });
+    }
+  }
+
+  bindEvents();
+
+  return {
+    isTargeting: () => Boolean(targeting),
+    clearTargeting,
+    handleBoardClick,
+    getBoardOverlay,
+    onRoomSync,
+    renderCardDialog
+  };
+}

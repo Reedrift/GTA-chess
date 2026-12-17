@@ -285,6 +285,14 @@ async function route(req, res, url) {
     if (result.error) fail(result.status || 400, result.error);
     return result;
   }
+  if (method === 'POST' && path === '/api/economy/gacha') {
+    auth.requireUser(user);
+    auth.limit('gacha:' + user.id, 60, 10 * 60_000);
+    const { count = 1 } = await readJsonBody(req);
+    const result = economy.pullGacha(user.id, Number(count));
+    if (result.error) fail(result.status || 400, result.error, result.code);
+    return result;
+  }
   if (method === 'PATCH' && path === '/api/economy/emotes') {
     auth.requireUser(user);
     const { emoteId, enabled } = await readJsonBody(req);

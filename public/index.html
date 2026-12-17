@@ -28,6 +28,7 @@
     <symbol id="i-book" viewBox="0 0 24 24"><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M9.5 8h5"/><path d="M9.5 12H16"/><path d="M9.5 16H14"/></symbol>
     <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></symbol>
     <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2 14.8 8.8 22 10l-5.4 4.8L18.2 22 12 18.2 5.8 22l1.6-7.2L2 10l7.2-1.2Z"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
     <symbol id="chess-rook" viewBox="0 0 32 32"><path d="M3.3 20.3v-4.7l4.1-5.6h7.2v-2a1.6 1.6 0 0 1 1.6-1.6h10.9a1.6 1.6 0 0 1 1.6 1.6v12.3H3.3Zm0 0v2h3.3m6.3 0h8m6.2 0h1.6v-2M6.3 15.4h8.3v-5.3" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9.6" cy="22.9" r="3.2" fill="currentColor"/><circle cx="24.1" cy="22.9" r="3.2" fill="currentColor"/></symbol>
     <symbol id="chess-horse" viewBox="0 0 32 32"><path d="M8 5.1l4.3 2.6 2.8-2.7 1.1 4.3c5.6 2.5 8.8 7.3 8.8 14.4H9.2c.6-3.4 2.7-5.6 5.2-7.2l-4 .8-2.1 2-4.6-3 3.8-5.6.5-5.6Z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8.2 27h18.6" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/><circle cx="11.1" cy="12.2" r="1" fill="#f7efda"/></symbol>
@@ -103,6 +104,12 @@
         <div class="captured" id="captured-black" aria-label="黑方吃掉的棋子"></div>
       </div>
 
+      <div class="jj-effects-bar" id="jujutsu-effects-bar" hidden></div>
+      <div class="jj-target-bar" id="jujutsu-target-bar" role="status" hidden>
+        <span id="jujutsu-target-text"></span>
+        <button class="button button-secondary" id="jujutsu-target-cancel" type="button">取消</button>
+      </div>
+
       <div class="board-frame">
         <div class="board" id="board">
           <svg class="board-grid" viewBox="0 0 540 600" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
@@ -113,6 +120,8 @@
           <div class="river-label black" id="river-black">汉界</div>
           <div class="board-targets" id="board-targets"></div>
           <div class="board-emote-layer" id="board-emote-layer" aria-live="polite"></div>
+          <div class="board-prop-layer" id="board-prop-layer" aria-hidden="true"></div>
+          <div class="board-jujutsu-flash" id="board-jujutsu-flash" aria-live="polite"></div>
         </div>
       </div>
 
@@ -128,7 +137,7 @@
         <span class="turn-chip" aria-hidden="true"><span></span></span>
         <div><strong id="status-line">等待棋手</strong><p id="status-detail"></p></div>
       </div>
-      <div class="room-meta"><span id="room-state">在线房间</span><span class="wager-badge" id="room-wager" hidden></span><code id="room-code" hidden></code><span class="room-filter" id="room-filter" hidden>合法着法过滤</span><button class="button button-primary setup-reopen-btn" id="open-start-confirm" type="button" hidden>开局确认</button></div>
+      <div class="room-meta"><span id="room-state">在线房间</span><span class="jujutsu-badge" id="room-jujutsu" hidden>娱乐模式</span><span class="wager-badge" id="room-wager" hidden></span><code id="room-code" hidden></code><span class="room-filter" id="room-filter" hidden>合法着法过滤</span><button class="button button-primary setup-reopen-btn" id="open-start-confirm" type="button" hidden>开局确认</button></div>
     </div>
 
     <section class="match-actions" aria-label="棋局操作">
@@ -137,7 +146,8 @@
         <button id="copy-invite" class="tool-button" type="button" title="复制邀请链接" hidden><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>复制邀请</span></button>
         <button id="take-seat" class="tool-button" type="button" title="加入对弈" hidden><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>加入对弈</span></button>
         <button id="mute-game" class="tool-button" type="button" title="静音" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-volume"/></svg><span data-mute-label>静音</span></button>
-        <button id="emote-toggle" class="tool-button" type="button" title="发送表情" hidden><svg class="icon" aria-hidden="true"><use href="#i-smile"/></svg><span>表情</span></button>
+        <button id="emote-toggle" class="tool-button" type="button" title="发送表情或互动道具" hidden><svg class="icon" aria-hidden="true"><use href="#i-smile"/></svg><span>表情</span></button>
+        <button id="jujutsu-toggle" class="tool-button jujutsu-tool-btn" type="button" title="发动娱乐卡牌" hidden><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg><span data-jj-label>卡牌</span></button>
         <button id="undo" class="tool-button" type="button" title="悔棋" hidden><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg><span>悔棋</span></button>
         <button id="flip-board" class="tool-button" type="button" title="翻转棋盘"><svg class="icon" aria-hidden="true"><use href="#i-flip"/></svg><span>翻转</span></button>
         <button id="rematch" class="tool-button" type="button" title="重开一局" hidden><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>重开一局</span></button>
@@ -411,11 +421,8 @@
           <summary>我的成就 <span class="settings-count" id="achievements-count"></span></summary>
           <div class="settings-fold-body achievements-panel">
             <div class="ach-toolbar">
-              <span class="settings-note" id="ach-pinned-hint">名片展示 0 / 3（勾选已解锁成就）</span>
-              <div class="ach-filters" id="ach-filters" role="group" aria-label="筛选成就">
-                <button class="button button-secondary" type="button" data-ach-filter="all" aria-pressed="true">全部</button>
-                <button class="button button-secondary" type="button" data-ach-filter="unlocked" aria-pressed="false">已解锁</button>
-              </div>
+              <div class="ach-filters" id="ach-filters" role="tablist" aria-label="成就分类"></div>
+              <span class="ach-pin-counter" id="ach-pinned-hint">名片展示 0 / 3</span>
             </div>
             <p class="form-error" id="achievements-error" role="alert" hidden></p>
             <div class="ach-seal-box" id="ach-seal-box" hidden></div>
@@ -436,6 +443,12 @@
     <div class="dialog-content">
       <header class="dialog-header"><h2 id="create-heading">创建房间</h2><button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
       <form class="dialog-form" id="create-form">
+        <label class="field" id="create-mode-field" for="create-mode">对局模式
+          <select id="create-mode">
+            <option value="classic">常规模式</option>
+            <option value="jujutsu">娱乐模式</option>
+          </select>
+        </label>
         <div class="dialog-tabs" role="radiogroup" aria-label="选择先后手">
           <button id="create-side-red" type="button" role="radio" aria-checked="true" aria-selected="true">执红先行</button>
           <button id="create-side-black" type="button" role="radio" aria-checked="false" aria-selected="false">执黑后行</button>
@@ -589,7 +602,7 @@
         <section class="pcard-section" id="pcard-ach-section" aria-label="成就达成">
           <div class="pcard-ach-head">
             <h3 class="pcard-label">成就达成</h3>
-            <span class="pcard-ach-ratio" id="pcard-ach-ratio">0 / 35</span>
+            <span class="pcard-ach-ratio" id="pcard-ach-ratio">0 / 40</span>
           </div>
           <div class="pcard-ach-list" id="pcard-ach-list" hidden></div>
         </section>
@@ -632,6 +645,7 @@
 
       <div class="dialog-tabs shop-tabs" role="tablist" aria-label="小卖部分类">
         <button id="shop-tab-emotes" type="button" role="tab" aria-selected="true" data-shop-tab="emotes">对弈表情</button>
+        <button id="shop-tab-gacha" type="button" role="tab" aria-selected="false" data-shop-tab="gacha">娱乐卡牌</button>
         <button id="shop-tab-ledger" type="button" role="tab" aria-selected="false" data-shop-tab="ledger">账本明细</button>
       </div>
 
@@ -640,6 +654,34 @@
       <section id="shop-panel-emotes" role="tabpanel" aria-labelledby="shop-tab-emotes">
         <p class="form-error" id="custom-emote-error" role="alert" hidden></p>
         <div class="shop-emote-grid" id="shop-emote-grid"></div>
+      </section>
+
+      <section id="shop-panel-gacha" role="tabpanel" aria-labelledby="shop-tab-gacha" hidden>
+        <div class="gacha-banner">
+          <div class="gacha-pity-row">
+            <span class="gacha-pity-pill" id="gacha-pity-rare">二级保底 0 / 5</span>
+            <span class="gacha-pity-pill" id="gacha-pity-sr">一级保底 0 / 20</span>
+            <span class="gacha-pity-pill" id="gacha-pity-ssr">特级保底 0 / 80</span>
+          </div>
+          <div class="gacha-pull-actions">
+            <button class="button button-secondary" id="gacha-pull-1" type="button">单抽 · 10 币</button>
+            <button class="button button-primary" id="gacha-pull-10" type="button">十连 · 100 币</button>
+          </div>
+        </div>
+
+        <div class="gacha-section">
+          <div class="gacha-section-head">
+            <h3>卡牌图鉴 <span class="gacha-count" id="gacha-card-count">0 / 12</span></h3>
+          </div>
+          <div class="gacha-card-grid" id="gacha-card-grid"></div>
+        </div>
+
+        <div class="gacha-section">
+          <div class="gacha-section-head">
+            <h3>互动道具 <span class="gacha-count" id="gacha-prop-count">0 件</span></h3>
+          </div>
+          <div class="gacha-prop-grid" id="gacha-prop-grid"></div>
+        </div>
       </section>
 
       <section id="shop-panel-ledger" role="tabpanel" aria-labelledby="shop-tab-ledger" hidden>
@@ -657,14 +699,71 @@
   <dialog class="dialog emote-dialog" id="emote-dialog" aria-labelledby="emote-dialog-heading">
     <div class="dialog-content">
       <header class="emote-dialog-header">
-        <h2 id="emote-dialog-heading">发送表情</h2>
+        <h2 id="emote-dialog-heading">对局互动</h2>
         <div class="emote-dialog-header-right">
-          <button type="button" class="emote-picker-shop-link" id="emote-picker-shop">更多表情 →</button>
+          <label class="prop-mute-toggle" title="屏蔽他人与自己的互动道具动画">
+            <input id="prop-fx-mute" type="checkbox">
+            <span>屏蔽特效</span>
+          </label>
+          <button type="button" class="emote-picker-shop-link" id="emote-picker-shop">小卖部 →</button>
           <button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
         </div>
       </header>
-      <p class="emote-cooldown-hint" id="emote-cooldown-hint" hidden>表情冷却中，稍候片刻即可再发</p>
+      <div class="dialog-tabs emote-dialog-tabs" role="tablist" aria-label="互动类型">
+        <button id="emote-tab-emotes" type="button" role="tab" aria-selected="true">对弈表情</button>
+        <button id="emote-tab-props" type="button" role="tab" aria-selected="false">互动道具</button>
+      </div>
+      <p class="emote-cooldown-hint" id="emote-cooldown-hint" hidden>冷却中，稍候片刻即可再发</p>
       <div class="emote-dialog-grid" id="emote-picker-grid"></div>
+      <div class="prop-picker-grid" id="prop-picker-grid" hidden></div>
+    </div>
+  </dialog>
+
+  <dialog class="dialog gacha-result-dialog" id="gacha-result-dialog" aria-labelledby="gacha-result-heading">
+    <div class="dialog-content">
+      <header class="emote-dialog-header">
+        <div>
+          <h2 id="gacha-result-heading">抽取结果</h2>
+          <p class="jj-picker-meta" id="gacha-result-meta"></p>
+        </div>
+        <button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </header>
+      <div class="gacha-result-grid" id="gacha-result-grid"></div>
+      <footer class="gacha-result-footer">
+        <button class="button button-secondary" id="gacha-result-again" type="button">再来一次</button>
+        <button class="button button-primary" type="button" data-close-dialog>收下</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog class="dialog jujutsu-dialog" id="jujutsu-dialog" aria-labelledby="jujutsu-dialog-heading">
+    <div class="dialog-content">
+      <header class="emote-dialog-header">
+        <div>
+          <h2 id="jujutsu-dialog-heading">发动卡牌</h2>
+          <p class="jj-picker-meta" id="jujutsu-picker-meta">剩余 3/3 · 特级 1/1</p>
+        </div>
+        <div class="emote-dialog-header-right">
+          <button type="button" class="emote-picker-shop-link" id="jujutsu-picker-shop">娱乐卡牌 →</button>
+          <button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+      </header>
+      <div class="jj-picker-grid" id="jujutsu-picker-grid"></div>
+    </div>
+  </dialog>
+
+  <dialog class="dialog promote-dialog" id="promote-dialog" aria-labelledby="promote-heading">
+    <div class="dialog-content">
+      <header class="dialog-header">
+        <h2 id="promote-heading">夏油杰 · 咒灵操术</h2>
+      </header>
+      <p class="promote-desc">己方兵/卒已过河，选择是否变身为以下棋子：</p>
+      <div class="promote-choices">
+        <button class="button button-primary" type="button" data-promote-type="r">变身为 车</button>
+        <button class="button button-primary" type="button" data-promote-type="n">变身为 马</button>
+        <button class="button button-primary" type="button" data-promote-type="c">变身为 炮</button>
+        <button class="button button-secondary" type="button" data-promote-type="skip">暂不变身</button>
+      </div>
     </div>
   </dialog>
 

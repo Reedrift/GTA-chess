@@ -1,4 +1,5 @@
 import { getEmoteMeta, makeEmoteBubble, renderEmoteGraphic } from './emotes.js';
+import { CARDS, CARD_TIERS, PROPS, PROP_CATEGORIES, createFoilCardElement, playPropAnimation, renderPropGraphic } from './jujutsu.js';
 
 function formatLedgerDate(ms) {
   if (!ms) return '';
@@ -26,11 +27,18 @@ export function createShopController({
 
   let snapshot = null;
   let activeTab = 'emotes';
+  let activePickerTab = 'emotes';
+  let lastGachaPulls = [];
+  let lastGachaCount = 1;
   let busy = false;
   let emoteCooldownUntil = 0;
   let emoteCooldownTimer = null;
   let lastSeenRoomCode = null;
   let lastSeenEmoteSeq = 0;
+  let lastSeenPropSeq = 0;
+  let propFxMuted = (() => {
+    try { return localStorage.getItem('chess_mute_prop_fx') === '1'; } catch { return false; }
+  })();
   const bubbleTimers = { red: null, black: null };
 
   function renderSummary(econ) {
@@ -342,17 +350,207 @@ export function createShopController({
     }
   }
 
+  function renderGacha() {
+    if (!snapshot) return;
+    const coins = Number(snapshot.coins ?? 0);
+    const pityRare = Number(snapshot.gachaPityRare ?? 0);
+    const pitySr = Number(snapshot.gachaPitySr ?? 0);
+    const pitySsr = Number(snapshot.gachaPitySsr ?? 0);
+    const ownedSet = new Set(snapshot.ownedCards || []);
+    const propCounts = snapshot.props || {};
+
+    const rarePill = $('gacha-pity-rare');
+    if (rarePill) rarePill.textContent = `二级保底 ${pityRare} / 5`;
+    const srPill = $('gacha-pity-sr');
+    if (srPill) srPill.textContent = `一级保底 ${pitySr} / 20`;
+    const ssrPill = $('gacha-pity-ssr');
+    if (ssrPill) ssrPill.textContent = `特级保底 ${pitySsr} / 80`;
+
+    const pull1 = $('gacha-pull-1');
+    if (pull1) pull1.disabled = busy || coins < 10;
+    const pull10 = $('gacha-pull-10');
+    if (pull10) pull10.disabled = busy || coins < 100;
+
+    // 9-card foil collection gallery (4 columns)
+    const cardCount = $('gacha-card-count');
+    if (cardCount) cardCount.textContent = `${ownedSet.size} / ${CARDS.length}`;
+    const cardGrid = $('gacha-card-grid');
+    if (cardGrid) {
+      cardGrid.textContent = '';
+      for (const card of CARDS) {
+        const isOwned = ownedSet.has(card.id);
+        const el = createFoilCardElement(card, {
+          owned: isOwned,
+          statusText: isOwned ? '已拥有' : '未解锁'
+        });
+        cardGrid.append(el);
+      }
+    }
+
+    // 9 bespoke SVG interactive props backpack
+    let totalProps = 0;
+    const propGrid = $('gacha-prop-grid');
+    if (propGrid) {
+      propGrid.textContent = '';
+      for (const prop of PROPS) {
+        const count = Number(propCounts[prop.id] || 0);
+        totalProps += count;
+        const item = document.createElement('div');
+        item.className = `gacha-prop-card tier-${prop.tier}${count > 0 ? ' has-stock' : ''}`;
+
+        const top = document.createElement('div');
+        top.className = 'gacha-prop-top';
+        const tierBadge = document.createElement('span');
+        tierBadge.className = `jj-tier-pill tier-${prop.tier}`;
+        tierBadge.textContent = CARD_TIERS[prop.tier]?.short || '';
+        const countEl = document.createElement('span');
+        countEl.className = 'gacha-prop-qty';
+        countEl.textContent = `×${count}`;
+        top.append(tierBadge, countEl);
+
+        const art = document.createElement('div');
+        art.className = 'gacha-prop-art';
+        art.append(renderPropGraphic(prop.id, 46));
+
+        const name = document.createElement('strong');
+        name.className = 'gacha-prop-name';
+        name.textContent = prop.name;
+        const meta = document.createElement('span');
+        meta.className = 'gacha-prop-sub';
+        meta.textContent = `${PROP_CATEGORIES[prop.category] || ''} · ${prop.subtitle}`;
+        item.append(top, art, name, meta);
+        propGrid.append(item);
+      }
+    }
+    const propCountEl = $('gacha-prop-count');
+    if (propCountEl) propCountEl.textContent = `${totalProps} 件`;
+  }
+
+  function openGachaResultDialog() {
+    const dlg = $('gacha-result-dialog');
+    const grid = $('gacha-result-grid');
+    const heading = $('gacha-result-heading');
+    const meta = $('gacha-result-meta');
+    const againBtn = $('gacha-result-again');
+    if (!dlg || !grid || !lastGachaPulls.length) return;
+
+    const isSingle = lastGachaPulls.length === 1;
+    grid.classList.toggle('is-single', isSingle);
+    grid.textContent = '';
+
+    let newCards = 0;
+    let totalPropsAdded = 0;
+    for (const item of lastGachaPulls) {
+      const wrap = document.createElement('div');
+      wrap.className = 'gacha-result-item';
+
+      if (item.kind === 'card') {
+        const card = CARDS.find(c => c.id === item.cardId);
+        if (!card) continue;
+        newCards += 1;
+        const el = createFoilCardElement(card, {
+          owned: true,
+          compact: !isSingle,
+          hero: isSingle,
+          statusText: '新解锁！'
+        });
+        el.classList.add('is-new-pull');
+        wrap.append(el);
+      } else {
+        const prop = PROPS.find(p => p.id === (item.propId || item.prop?.id));
+        if (!prop) continue;
+        const qty = Number(item.propCount || 1);
+        totalPropsAdded += qty;
+        const pCard = document.createElement('div');
+        pCard.className = `gacha-result-prop tier-${prop.tier}${isSingle ? ' is-hero' : ''}`;
+        const top = document.createElement('div');
+        top.className = 'gacha-result-prop-top';
+        const tierBadge = document.createElement('span');
+        tierBadge.className = `jj-tier-pill tier-${prop.tier}`;
+        tierBadge.textContent = CARD_TIERS[prop.tier]?.short || '';
+        const qtyBadge = document.createElement('span');
+        qtyBadge.className = 'gacha-result-prop-qty';
+        qtyBadge.textContent = `×${qty}`;
+        top.append(tierBadge, qtyBadge);
+
+        const art = document.createElement('div');
+        art.className = 'gacha-result-prop-art';
+        art.append(renderPropGraphic(prop.id, isSingle ? 72 : 52));
+
+        const name = document.createElement('strong');
+        name.className = 'gacha-result-prop-name';
+        name.textContent = prop.name;
+        const sub = document.createElement('span');
+        sub.className = 'gacha-result-prop-sub';
+        sub.textContent = prop.subtitle;
+        const tag = document.createElement('span');
+        tag.className = 'gacha-result-prop-tag';
+        tag.textContent = '互动道具';
+
+        pCard.append(top, art, name, sub, tag);
+        wrap.append(pCard);
+      }
+      grid.append(wrap);
+    }
+
+    if (heading) heading.textContent = isSingle ? '单抽结果' : '十连结果';
+    if (meta) {
+      const parts = [];
+      if (newCards > 0) parts.push(`获得 ${newCards} 张卡牌`);
+      if (totalPropsAdded > 0) parts.push(`获得 ${totalPropsAdded} 件互动道具`);
+      parts.push(`余额 ${snapshot?.coins ?? 0} 偷偷币`);
+      meta.textContent = parts.join(' · ');
+    }
+    if (againBtn) {
+      const need = lastGachaCount === 10 ? 100 : 10;
+      againBtn.textContent = lastGachaCount === 10 ? '再来十连 · 100 币' : '再来一抽 · 10 币';
+      againBtn.disabled = busy || Number(snapshot?.coins ?? 0) < need;
+    }
+
+    if (!dlg.open) dlg.showModal();
+  }
+
+  async function handleGachaPull(count) {
+    if (busy) return;
+    busy = true;
+    lastGachaCount = count === 10 ? 10 : 1;
+    setMessage($('shop-error'), '');
+    renderGacha();
+    try {
+      const data = await request('/api/economy/gacha', {
+        method: 'POST',
+        body: { count: lastGachaCount }
+      });
+      lastGachaPulls = data.pulls || [];
+      syncSnapshotIntoUser(data.economy);
+      renderShop();
+      openGachaResultDialog();
+    } catch (error) {
+      setMessage($('shop-error'), error.message);
+    } finally {
+      busy = false;
+      renderSummary(snapshot);
+      renderGacha();
+      if ($('gacha-result-dialog')?.open) {
+        const againBtn = $('gacha-result-again');
+        const need = lastGachaCount === 10 ? 100 : 10;
+        if (againBtn) againBtn.disabled = Number(snapshot?.coins ?? 0) < need;
+      }
+    }
+  }
+
   function renderShop() {
     if (!snapshot) return;
     renderSummary(snapshot);
     renderEmotes();
+    renderGacha();
     renderLedger();
     renderEmotePicker();
   }
 
   function switchTab(tab) {
-    activeTab = tab === 'ledger' ? 'ledger' : 'emotes';
-    for (const key of ['emotes', 'ledger']) {
+    activeTab = tab === 'ledger' ? 'ledger' : tab === 'gacha' ? 'gacha' : 'emotes';
+    for (const key of ['emotes', 'gacha', 'ledger']) {
       const btn = $(`shop-tab-${key}`);
       const panel = $(`shop-panel-${key}`);
       if (btn) btn.setAttribute('aria-selected', String(key === activeTab));
@@ -373,7 +571,12 @@ export function createShopController({
       maxCustomSlots: econ.maxCustomSlots || 20,
       nextSlotPrice: econ.nextSlotPrice,
       customEmotes: econ.customEmotes || [],
-      emoteOverrides: econ.emoteOverrides || {}
+      emoteOverrides: econ.emoteOverrides || {},
+      ownedCards: econ.ownedCards || [],
+      props: econ.props || {},
+      gachaPityRare: econ.gachaPityRare || 0,
+      gachaPitySr: econ.gachaPitySr || 0,
+      gachaPitySsr: econ.gachaPitySsr || 0
     });
     renderSummary(econ);
   }
@@ -466,7 +669,86 @@ export function createShopController({
     return [...customList, ...builtinList];
   }
 
+  function switchPickerTab(tab) {
+    activePickerTab = tab === 'props' ? 'props' : 'emotes';
+    $('emote-tab-emotes')?.setAttribute('aria-selected', String(activePickerTab === 'emotes'));
+    $('emote-tab-props')?.setAttribute('aria-selected', String(activePickerTab === 'props'));
+    const emGrid = $('emote-picker-grid');
+    const propGrid = $('prop-picker-grid');
+    if (emGrid) emGrid.hidden = activePickerTab !== 'emotes';
+    if (propGrid) propGrid.hidden = activePickerTab !== 'props';
+  }
+
+  function renderPropPicker() {
+    const grid = $('prop-picker-grid');
+    if (!grid) return;
+    grid.textContent = '';
+    const cooling = Date.now() < emoteCooldownUntil;
+    const propCounts = snapshot?.props || getUser()?.economy?.props || {};
+    for (const prop of PROPS) {
+      const qty = Number(propCounts[prop.id] || 0);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `prop-pick-btn tier-${prop.tier}${qty > 0 ? ' has-stock' : ''}`;
+      btn.disabled = cooling || qty <= 0;
+      const top = document.createElement('div');
+      top.className = 'prop-pick-top';
+      const tierBadge = document.createElement('span');
+      tierBadge.className = `jj-tier-pill tier-${prop.tier}`;
+      tierBadge.textContent = CARD_TIERS[prop.tier]?.short || '';
+      const qtyEl = document.createElement('span');
+      qtyEl.className = 'prop-pick-qty';
+      qtyEl.textContent = `×${qty}`;
+      top.append(tierBadge, qtyEl);
+
+      const art = document.createElement('div');
+      art.className = 'prop-pick-art';
+      art.append(renderPropGraphic(prop.id, 46));
+
+      const name = document.createElement('span');
+      name.className = 'emote-pick-name';
+      name.textContent = prop.name;
+      const sub = document.createElement('span');
+      sub.className = 'emote-pick-sub';
+      sub.textContent = prop.subtitle;
+      btn.append(top, art, name, sub);
+      btn.addEventListener('click', () => { void sendProp(prop.id); });
+      grid.append(btn);
+    }
+  }
+
+  async function sendProp(propId) {
+    const room = getRoom();
+    if (!room?.code || !room.myColor) return;
+    if (Date.now() < emoteCooldownUntil) return;
+    closeEmotePicker();
+    try {
+      const data = await request(`/api/rooms/${room.code}/prop`, {
+        method: 'POST',
+        body: { propId }
+      });
+      emoteCooldownUntil = Date.now() + 3500;
+      clearTimeout(emoteCooldownTimer);
+      emoteCooldownTimer = setTimeout(() => { renderEmotePicker(); renderPropPicker(); }, 3550);
+      if (data?.economy) {
+        syncSnapshotIntoUser(data.economy);
+      }
+      renderEmotePicker();
+      renderPropPicker();
+      if (data?.prop) {
+        lastSeenRoomCode = room.code;
+        lastSeenPropSeq = Math.max(lastSeenPropSeq, data.prop.seq || 0);
+        if (!propFxMuted) {
+          playPropAnimation($('board-prop-layer'), data.prop.id, data.prop.color, room, Boolean(getFlipped?.()));
+        }
+      }
+    } catch (error) {
+      showToast(error.message);
+    }
+  }
+
   function renderEmotePicker() {
+    renderPropPicker();
     const grid = $('emote-picker-grid');
     if (!grid) return;
     grid.textContent = '';
@@ -613,17 +895,29 @@ export function createShopController({
     if (!room) {
       lastSeenRoomCode = null;
       lastSeenEmoteSeq = 0;
+      lastSeenPropSeq = 0;
+      const propLayer = $('board-prop-layer');
+      if (propLayer) propLayer.textContent = '';
       return;
     }
     if (room.code !== lastSeenRoomCode) {
       lastSeenRoomCode = room.code;
       lastSeenEmoteSeq = room.emote?.seq || 0;
+      lastSeenPropSeq = room.prop?.seq || 0;
       clearBoardEmotes();
+      const propLayer = $('board-prop-layer');
+      if (propLayer) propLayer.textContent = '';
       return;
     }
     if (room.emote && room.emote.seq > lastSeenEmoteSeq) {
       lastSeenEmoteSeq = room.emote.seq;
       showEmoteBubble(room.emote.color, room.emote.customUrl || room.emote.overrideUrl ? room.emote : room.emote.id);
+    }
+    if (room.prop && room.prop.seq > lastSeenPropSeq) {
+      lastSeenPropSeq = room.prop.seq;
+      if (!propFxMuted) {
+        playPropAnimation($('board-prop-layer'), room.prop.id, room.prop.color, room, Boolean(getFlipped?.()));
+      }
     }
   }
 
@@ -636,14 +930,31 @@ export function createShopController({
     $('account-checkin-btn')?.addEventListener('click', () => { void handleCheckin(); });
     $('shop-checkin-btn')?.addEventListener('click', () => { void handleCheckin(); });
 
-    for (const tab of ['emotes', 'ledger']) {
+    for (const tab of ['emotes', 'gacha', 'ledger']) {
       $(`shop-tab-${tab}`)?.addEventListener('click', () => switchTab(tab));
+    }
+
+    $('gacha-pull-1')?.addEventListener('click', () => { void handleGachaPull(1); });
+    $('gacha-pull-10')?.addEventListener('click', () => { void handleGachaPull(10); });
+    $('gacha-result-again')?.addEventListener('click', () => {
+      void handleGachaPull(lastGachaCount);
+    });
+
+    $('emote-tab-emotes')?.addEventListener('click', () => switchPickerTab('emotes'));
+    $('emote-tab-props')?.addEventListener('click', () => switchPickerTab('props'));
+    const muteCheckbox = $('prop-fx-mute');
+    if (muteCheckbox) {
+      muteCheckbox.checked = propFxMuted;
+      muteCheckbox.addEventListener('change', () => {
+        propFxMuted = muteCheckbox.checked;
+        try { localStorage.setItem('chess_mute_prop_fx', propFxMuted ? '1' : '0'); } catch {}
+      });
     }
 
     $('emote-toggle')?.addEventListener('click', () => { void toggleEmotePicker(); });
     $('emote-picker-shop')?.addEventListener('click', () => {
       closeEmotePicker();
-      void openShop('emotes');
+      void openShop(activePickerTab === 'props' ? 'gacha' : 'emotes');
     });
   }
 

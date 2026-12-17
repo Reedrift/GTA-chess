@@ -1,0 +1,447 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { initialBoard } from '../public/rules.js';
+import {
+  applyGetoPromotion,
+  applyJujutsuCard,
+  CARDS,
+  createInitialJujutsuState,
+  legalMovesWithJujutsu,
+  playJujutsuMove,
+  rollSingleGacha
+} from '../lib/jujutsu.mjs';
+
+const project = fileURLToPath(new URL('../', import.meta.url));
+
+function makeState(board = initialBoard(), turn = 'red') {
+  return {
+    mode: 'jujutsu',
+    board,
+    turn,
+    history: [],
+    check: false,
+    winner: null,
+    reason: null,
+    undo: null,
+    drawOffer: null,
+    jujutsu: createInitialJujutsuState()
+  };
+}
+
+function emptyBoard() {
+  return new Array(90).fill(null);
+}
+
+const ALL_CARDS = new Set(CARDS.map(c => c.id));
+
+test('jujutsu unit rules: all 12 cards, conflict safeguards, and 5/20/80 gacha pity', () => {
+  assert.equal(CARDS.length, 12);
+
+  // 1. Miwa Simple Domain counter-slash removes attacker
+  {
+    const b = emptyBoard();
+    b[85] = { color: 'red', type: 'k' };
+    b[4] = { color: 'black', type: 'k' };
+    b[50] = { color: 'red', type: 'r' };
+    b[41] = { color: 'black', type: 'r' };
+    b[49] = { color: 'red', type: 'p' };
+    const st = makeState(b, 'red');
+    const r1 = applyJujutsuCard(st, 'red', { cardId: 'miwa', target: 50, ownedCardSet: ALL_CARDS });
+    assert.equal(r1.ok, true);
+    assert.equal(st.turn, 'red');
+    const m1 = playJujutsuMove(st, 49, 40);
+    assert.equal(m1.ok, true);
+    Object.assign(st, { board: m1.next.board, turn: m1.next.turn, check: m1.next.check });
+    const m2 = playJujutsuMove(st, 41, 50);
+    assert.equal(m2.ok, true);
+    assert.equal(m2.next.board[50], null);
+    assert.equal(m2.next.board[41], null);
+  }
+
+  // 2. Inumaki Cursed Speech "Don't Move" freezes piece (blocks move, Todo, Megumi, Nobara)
+  {
+    const b = emptyBoard();
+    b[85] = { color: 'red', type: 'k' };
+    b[4] = { color: 'black', type: 'k' };
+    b[22] = { color: 'black', type: 'r' };
+    b[13] = { color: 'black', type: 'a' };
+    const st = makeState(b, 'red');
+    const r1 = applyJujutsuCard(st, 'red', { cardId: 'inumaki', target: 22, ownedCardSet: ALL_CARDS });
+    assert.equal(r1.ok, true);
+    st.turn = 'black';
+    st.jujutsu.cardUsedThisTurn = false;
+    const blackMoves = legalMovesWithJujutsu(st.board, 'black', st.jujutsu);
+    assert.equal(blackMoves.some(m => m.from === 22), false);
+    assert.equal(applyJujutsuCard(st, 'black', { cardId: 'todo', from: 22, to: 13, ownedCardSet: ALL_CARDS }).ok, false);
+    assert.equal(applyJujutsuCard(st, 'black', { cardId: 'megumi', from: 22, to: 20, ownedCardSet: ALL_CARDS }).ok, false);
+  }
+
+  // 3. Nobara Hairpin knockback pushes enemy piece 1 rank toward enemy back rank, rejecting illegal/blocked squares
+  {
+    const b = emptyBoard();
+    b[85] = { color: 'red', type: 'k' };
+    b[4] = { color: 'black', type: 'k' };
+    b[49] = { color: 'red', type: 'p' };
+    b[31] = { color: 'black', type: 'r' }; // row 3 col 4 -> knocks back to row 2 col 4 (22)
+    b[0] = { color: 'black', type: 'r' };  // row 0 col 0 -> already at back rank, cannot knock back
+    const st = makeState(b, 'red');
+    assert.equal(applyJujutsuCard(st, 'red', { cardId: 'nobara', target: 0, ownedCardSet: ALL_CARDS }).ok, false);
+    const ok = applyJujutsuCard(st, 'red', { cardId: 'nobara', target: 31, ownedCardSet: ALL_CARDS });
+    assert.equal(ok.ok, true);
+    assert.equal(st.board[31], null);
+    assert.equal(st.board[22]?.type, 'r');
+    assert.equal(st.turn, 'black');
+  }
+
+  // 4. Panda shield blocks capture next turn
+  {
+    const b = emptyBoard();
+    b[85] = { color: 'red', type: 'k' };
+    b[4] = { color: 'black', type: 'k' };
+    b[49] = { color: 'red', type: 'r' };
+    b[40] = { color: 'black', type: 'r' };
+    const st = makeState(b, 'red');
+    assert.equal(applyJujutsuCard(st, 'red', { cardId: 'panda', target: 49, ownedCardSet: ALL_CARDS }).ok, true);
+    st.turn = 'black';
+    const blackMoves = legalMovesWithJujutsu(st.board, 'black', st.jujutsu);
+    assert.equal(blackMoves.some(m => m.from === 40 && m.to === 49), false);
+  }
+
+  // 5. Mai Construction spawns a pawn on own-half pawn line when < 5 pawns, rejects >= 5 or invalid squares
+  {
+    const stFull = makeState(initialBoard(), 'red');
+    // Already has 5 red pawns on starting board -> rejected!
+    assert.equal(applyJujutsuCard(stFull, 'red', { cardId: 'mai', target: 45, ownedCardSet: ALL_CARDS }).ok, false);
+
+    const b = initialBoard();
+    b[54] = null; // remove 1 red pawn -> now 4 pawns
+    const st = makeState(b, 'red');
+    // Invalid square (col 1 odd file on own half: idx 55) -> rejected
+    assert.equal(applyJujutsuCard(st, 'red', { cardId: 'mai', target: 55, ownedCardSet: ALL_CARDS }).ok, false);
+    // Valid empty pawn-line square (idx 45, row 5 col 0) -> spawns red pawn & consumes turn
+    const ok = applyJujutsuCard(st, 'red', { cardId: 'mai', target: 45, ownedCardSet: ALL_CARDS });
+    assert.equal(ok.ok, true);
+    assert.deepEqual(st.board[45], { color: 'red', type: 'p' });
+    assert.equal(st.turn, 'black');
+  }
+
+  // 6. Maki Heavenly Restriction: horses ignore leg block & elephants ignore eye block for this turn only!
+  {
+    const b = emptyBoard();
+    b[85] = { color: 'red', type: 'k' };
+    b[4] = { color: 'black', type: 'k' };
+    b[49] = { color: 'red', type: 'p' };
+    b[82] = { color: 'red', type: 'n' }; // row 9 col 1
+    b[73] = { color: 'red', type: 'p' }; // row 8 col 1 -> blocks horse upward leg!
+    b[83] = { color: 'red', type: 'b' }; // row 9 col 2
+    b[75] = { color: 'red', type: 'p' }; // row 8 col 3 -> blocks elephant eye to 67 (row 7 col 4)!
+    const st = makeState(b, 'red');
+    // Without Maki: horse at 82 CANNOT jump to 65 (row 7 col 2), elephant at 83 CANNOT jump to 67
+    const before = legalMovesWithJujutsu(st.board, 'red', st.jujutsu);
+    assert.equal(before.some(m => m.from === 82 && m.to === 65), false);
+    assert.equal(before.some(m => m.from === 83 && m.to === 67), false);
+
+    // Activate Maki (non-turn-consuming)
+    assert.equal(applyJujutsuCard(st, 'red', { cardId: 'maki', ownedCardSet: ALL_CARDS }).ok, true);
+    assert.equal(st.turn, 'red');
+    const during = legalMovesWithJujutsu(st.board, 'red', st.jujutsu);
+    assert.equal(during.some(m => m.from === 82 && m.to === 65), true);
+    assert.equal(during.some(m => m.from === 83 && m.to === 67), true);
+
+    // Execute the leg-blocked horse jump 82 -> 65 via playJujutsuMove!
+    const mv = playJujutsuMove(st, 82, 65);
+    assert.equal(mv.ok, true);
+    assert.equal(mv.next.board[65]?.type, 'n');
+    assert.equal(mv.next.board[82], null);
+    assert.equal(mv.next.turn, 'black');
+    assert.equal(st.jujutsu.effects.maki, null); // expired at end of turn!
+  }
+
+  // 7. Todo swap checks piece legality & consumes turn
+  {
+    const st = makeState(initialBoard(), 'red');
+    assert.equal(applyJujutsuCard(st, 'red', { cardId: 'todo', from: 84, to: 81, ownedCardSet: ALL_CARDS }).ok, false);
+    const ok = applyJujutsuCard(st, 'red', { cardId: 'todo', from: 81, to: 82, ownedCardSet: ALL_CARDS });
+    assert.equal(ok.ok, true);
+    assert.equal(st.board[81].type, 'n');
+    assert.equal(st.board[82].type, 'r');
+    assert.equal(st.turn, 'black');
+  }
+
+  // 8. Megumi teleport to own half empty legal square
+  {
+    const st = makeState(initialBoard(), 'red');
+    assert.equal(applyJujutsuCard(st, 'red', { cardId: 'megumi', from: 81, to: 20, ownedCardSet: ALL_CARDS }).ok, false);
+    const ok = applyJujutsuCard(st, 'red', { cardId: 'megumi', from: 81, to: 46, ownedCardSet: ALL_CARDS });
+    assert.equal(ok.ok, true);
+    assert.equal(st.board[81], null);
+    assert.equal(st.board[46].type, 'r');
+    assert.equal(st.turn, 'black');
+  }
+
+  // 9. Higuruma seals 1 random unused owned card of opponent
+  {
+    const st = makeState(initialBoard(), 'red');
+    const r = applyJujutsuCard(st, 'red', { cardId: 'higuruma', ownedCardSet: ALL_CARDS, oppOwnedCardSet: new Set(['miwa', 'gojo']) });
+    assert.equal(r.ok, true);
+    assert.equal(st.jujutsu.sealed.black.length, 1);
+    const sealedId = st.jujutsu.sealed.black[0];
+    st.turn = 'black';
+    st.jujutsu.cardUsedThisTurn = false;
+    assert.equal(applyJujutsuCard(st, 'black', { cardId: sealedId, target: 0, ownedCardSet: new Set(['miwa', 'gojo']) }).ok, false);
+  }
+
+  // 10. Geto pawn crossing river promotes to Rook/Horse/Cannon
+  {
+    const b = emptyBoard();
+    b[85] = { color: 'red', type: 'k' };
+    b[3] = { color: 'black', type: 'k' };
+    b[45] = { color: 'red', type: 'p' };
+    const st = makeState(b, 'red');
+    assert.equal(applyJujutsuCard(st, 'red', { cardId: 'geto', ownedCardSet: ALL_CARDS }).ok, true);
+    const mv = playJujutsuMove(st, 45, 36);
+    assert.equal(mv.ok, true);
+    assert.equal(mv.next.turn, 'red');
+    Object.assign(st, { board: mv.next.board, turn: mv.next.turn, check: mv.next.check });
+    st.history.push({ from: 45, to: 36, color: 'red', notation: '兵九进一' });
+    assert.equal(applyGetoPromotion(st, 'red', 'r').ok, true);
+    assert.equal(st.board[36].type, 'r');
+    assert.equal(st.jujutsu.getoUses.red, 1);
+    assert.equal(st.turn, 'black');
+  }
+
+  // 11. Gojo Unlimited Void: double-move (1st no check) + Limitless shield blocking captures & Sukuna
+  {
+    const b = emptyBoard();
+    b[85] = { color: 'red', type: 'k' };
+    b[4] = { color: 'black', type: 'k' };
+    b[49] = { color: 'red', type: 'p' };
+    b[50] = { color: 'red', type: 'r' };
+    b[42] = { color: 'black', type: 'r' };
+    const st = makeState(b, 'red');
+    assert.equal(applyJujutsuCard(st, 'red', { cardId: 'gojo', ownedCardSet: ALL_CARDS }).ok, true);
+    const badCheck = playJujutsuMove(st, 50, 5);
+    assert.equal(badCheck.ok, false);
+    assert.equal(badCheck.code, 'gojo_first_move_check');
+    const m1 = playJujutsuMove(st, 50, 51);
+    assert.equal(m1.ok, true);
+    assert.equal(m1.next.turn, 'red');
+    Object.assign(st, { board: m1.next.board, turn: m1.next.turn, check: m1.next.check });
+    const m2 = playJujutsuMove(st, 51, 42);
+    assert.equal(m2.ok, true);
+    assert.equal(m2.next.turn, 'black');
+    Object.assign(st, { board: m2.next.board, turn: m2.next.turn, check: m2.next.check });
+    assert.equal(applyJujutsuCard(st, 'black', { cardId: 'sukuna', target: 49, ownedCardSet: ALL_CARDS }).ok, false);
+  }
+
+  // 12. Sukuna Malevolent Shrine removes enemy piece directly without triggering Miwa counter
+  {
+    const b = emptyBoard();
+    b[85] = { color: 'red', type: 'k' };
+    b[4] = { color: 'black', type: 'k' };
+    b[49] = { color: 'red', type: 'p' };
+    b[41] = { color: 'black', type: 'r' };
+    const st = makeState(b, 'red');
+    st.jujutsu.effects.miwa = { owner: 'black', index: 41 };
+    const res = applyJujutsuCard(st, 'red', { cardId: 'sukuna', target: 41, ownedCardSet: ALL_CARDS });
+    assert.equal(res.ok, true);
+    assert.equal(st.board[41], null);
+    assert.equal(st.jujutsu.effects.miwa, null);
+    assert.equal(st.turn, 'black');
+  }
+
+  // 13. Direct-prop gacha & exact 5 / 20 / 80 pity guarantees
+  {
+    const emptyOwned = new Set();
+    const hitRare = rollSingleGacha({ ownedCardSet: emptyOwned, pityRare: 4, pitySr: 0, pitySsr: 0 });
+    assert.equal(hitRare.kind, 'card');
+    assert.ok(['rare', 'sr', 'ssr'].includes(hitRare.tier));
+    assert.equal(hitRare.nextRare, 0);
+
+    const hitSr = rollSingleGacha({ ownedCardSet: emptyOwned, pityRare: 0, pitySr: 19, pitySsr: 0 });
+    assert.equal(hitSr.kind, 'card');
+    assert.ok(['sr', 'ssr'].includes(hitSr.tier));
+    assert.equal(hitSr.nextSr, 0);
+
+    const hitSsr = rollSingleGacha({ ownedCardSet: emptyOwned, pityRare: 0, pitySr: 0, pitySsr: 79 });
+    assert.equal(hitSsr.kind, 'card');
+    assert.equal(hitSsr.tier, 'ssr');
+    assert.equal(hitSsr.nextSsr, 0);
+
+    // When all SSR cards already owned, SSR pity grants 3 SSR interactive props directly
+    const fullOwned = new Set(ALL_CARDS);
+    const fullSsr = rollSingleGacha({ ownedCardSet: fullOwned, pityRare: 0, pitySr: 0, pitySsr: 79 });
+    assert.equal(fullSsr.kind, 'prop');
+    assert.equal(fullSsr.tier, 'ssr');
+    assert.equal(fullSsr.propCount, 3);
+  }
+});
+
+function client(origin) {
+  let cookie;
+  return async (route, method = 'GET', body) => {
+    const headers = { origin };
+    if (cookie) headers.cookie = cookie;
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    const response = await fetch(origin + route, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(8000)
+    });
+    const setCookie = response.headers.get('set-cookie');
+    if (setCookie) cookie = setCookie.split(';', 1)[0];
+    const ct = response.headers.get('content-type') || '';
+    const data = ct.includes('application/json') ? await response.json() : Buffer.from(await response.arrayBuffer());
+    return { status: response.status, contentType: ct, data };
+  };
+}
+
+async function registerUser(call, mailPath, email, displayName) {
+  assert.equal((await call('/api/email-code', 'POST', { email })).status, 200);
+  const mail = (await readFile(mailPath, 'utf8')).split(/\r?\n/).findLast((l) => l.includes(`${email}:`));
+  const code = mail?.match(/:\s*(\d{6})\s*$/)?.[1];
+  const reg = await call('/api/register', 'POST', { email, displayName, password: 'password123', code });
+  assert.equal(reg.status, 200);
+  return reg.data.user;
+}
+
+test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and undo block', { timeout: 25000 }, async (t) => {
+  const temporaryRoot = await realpath(tmpdir());
+  const directory = await mkdtemp(path.join(temporaryRoot, 'chess-jj-test-'));
+  const mailPath = path.join(directory, 'mail.log');
+  const dbPath = path.join(directory, 'chess.sqlite');
+  let server;
+  t.after(async () => {
+    if (server?.pid && server.exitCode === null && server.signalCode === null) {
+      const closed = once(server, 'close');
+      server.kill();
+      await closed;
+    }
+    await rm(directory, { force: true, recursive: true });
+  });
+
+  let stdout = '';
+  server = spawn(process.execPath, ['server.mjs'], {
+    cwd: project,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      HOST: '127.0.0.1',
+      PORT: '0',
+      CHESS_DB: dbPath,
+      CHESS_MAIL_LOG: mailPath,
+      CHESS_PUBLIC_ORIGIN: '',
+      CHESS_SMTP_URL: '',
+      CHESS_PIKAFISH: ''
+    }
+  });
+  server.stdout.setEncoding('utf8').on('data', (c) => { stdout += c; });
+
+  let origin;
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    const match = stdout.match(/http:\/\/127\.0\.0\.1:\d+/);
+    if (match) { origin = match[0]; break; }
+    await delay(40);
+  }
+  assert.ok(origin, 'server failed to start');
+
+  const red = client(origin);
+  const black = client(origin);
+  const redUser = await registerUser(red, mailPath, 'jjred@example.com', '五条红');
+  await registerUser(black, mailPath, 'jjblack@example.com', '宿傩黑');
+
+  // Verify all 12 JPG card assets serve cleanly
+  for (const id of ['miwa', 'inumaki', 'nobara', 'panda', 'mai', 'maki', 'todo', 'megumi', 'higuruma', 'geto', 'gojo', 'sukuna']) {
+    const imgRes = await red(`/assets/cards/${id}.jpg`);
+    assert.equal(imgRes.status, 200, `missing card image ${id}.jpg`);
+    assert.ok(imgRes.contentType.includes('image/jpeg'));
+  }
+
+  // Fresh account starts with 0 cards (no free Miwa!)
+  const initEcon = await red('/api/economy');
+  assert.equal(initEcon.status, 200);
+  assert.deepEqual(initEcon.data.economy.ownedCards, []);
+
+  // Grant Red 200 coins + unlock Gojo & Maki for testing
+  const db = new DatabaseSync(dbPath);
+  db.prepare('UPDATE users SET coins = 200 WHERE id = ?').run(redUser.id);
+  db.prepare('INSERT OR IGNORE INTO user_cards (user_id, card_id, acquired_at) VALUES (?, ?, ?)').run(redUser.id, 'gojo', Date.now());
+  db.prepare('INSERT OR IGNORE INTO user_cards (user_id, card_id, acquired_at) VALUES (?, ?, ?)').run(redUser.id, 'maki', Date.now());
+  db.close();
+
+  // Ten-pull gacha costs 100 coins and guarantees at least 2 rare+ hits (5-pull pity x2)
+  const gacha = await red('/api/economy/gacha', 'POST', { count: 10 });
+  assert.equal(gacha.status, 200);
+  assert.equal(gacha.data.pulls.length, 10);
+  assert.ok(gacha.data.pulls.some(p => p.kind === 'card'));
+  assert.ok(gacha.data.pulls.some(p => p.kind === 'prop'));
+  const coinsAfterGacha = gacha.data.economy.coins;
+
+  // Create Jujutsu entertainment room
+  const created = await red('/api/rooms', 'POST', { color: 'red', mode: 'jujutsu' });
+  assert.equal(created.status, 200);
+  const code = created.data.room.code;
+  assert.equal(created.data.room.mode, 'jujutsu');
+
+  // Black joins & both confirm
+  const joined = await black(`/api/rooms/${code}/join`, 'POST', {});
+  const c1 = await red(`/api/rooms/${code}/controller`, 'POST', { kind: 'human', confirm: true, version: joined.data.room.version });
+  const c2 = await black(`/api/rooms/${code}/controller`, 'POST', { kind: 'human', confirm: true, version: c1.data.room.version });
+  assert.equal(c2.data.room.status, 'playing');
+
+  // Red activates Gojo (10 coins, double-move + Limitless shield)
+  const cast = await red(`/api/rooms/${code}/card`, 'POST', { cardId: 'gojo', version: c2.data.room.version });
+  assert.equal(cast.status, 200);
+  assert.equal(cast.data.room.jujutsu.extraMovesRemaining, 1);
+  assert.equal(cast.data.economy.coins, coinsAfterGacha - 10);
+
+  // Second card same turn is blocked
+  const cast2 = await red(`/api/rooms/${code}/card`, 'POST', { cardId: 'maki', version: cast.data.room.version });
+  assert.equal(cast2.status, 409);
+
+  // Move 1 of Gojo: still Red's turn!
+  const mv1 = await red(`/api/rooms/${code}/move`, 'POST', { from: 64, to: 67, version: cast.data.room.version });
+  assert.equal(mv1.status, 200);
+  assert.equal(mv1.data.room.turn, 'red');
+
+  // Undo blocked in entertainment mode
+  const undo = await red(`/api/rooms/${code}/undo`, 'POST', { action: 'request', version: mv1.data.room.version });
+  assert.equal(undo.status, 409);
+
+  // Move 2 of Gojo: turn passes to Black
+  const mv2 = await red(`/api/rooms/${code}/move`, 'POST', { from: 54, to: 45, version: mv1.data.room.version });
+  assert.equal(mv2.status, 200);
+  assert.equal(mv2.data.room.turn, 'black');
+
+  // Test consuming an interactive prop directly drawn from gacha
+  const propsMap = gacha.data.economy.props || {};
+  const ownedPropEntry = Object.entries(propsMap).find(([, qty]) => qty > 0);
+  assert.ok(ownedPropEntry, 'expected at least 1 prop from 10-pull');
+  const [propId, qtyBefore] = ownedPropEntry;
+  const usedProp = await red(`/api/rooms/${code}/prop`, 'POST', { propId });
+  assert.equal(usedProp.status, 200);
+  assert.equal(usedProp.data.prop.id, propId);
+  assert.equal(usedProp.data.economy.props[propId] || 0, qtyBefore - 1);
+
+  // Black resigns -> Red wins entertainment mode after using SSR card -> unlocks jj_first_win & jj_domain_win!
+  const resigned = await black(`/api/rooms/${code}/resign`, 'POST', { version: mv2.data.room.version });
+  assert.equal(resigned.status, 200);
+  assert.equal(resigned.data.room.winner, 'red');
+
+  const ach = await red('/api/achievements');
+  assert.equal(ach.status, 200);
+  assert.ok(ach.data.unlocked.jj_first_win, 'expected jj_first_win unlocked');
+  assert.ok(ach.data.unlocked.jj_domain_win, 'expected jj_domain_win unlocked');
+  assert.equal(ach.data.unlocked.first_win, undefined, 'entertainment win must NOT unlock standard PvP first_win');
+});

@@ -1674,7 +1674,7 @@ button.lb-rank-pill:disabled { cursor: default; }
 }
 
 /* Achievements Panel in Settings */
-.achievements-panel { display: grid; gap: 12px; }
+.achievements-panel { display: grid; gap: 10px; }
 .ach-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -1682,36 +1682,81 @@ button.lb-rank-pill:disabled { cursor: default; }
   justify-content: space-between;
   gap: 8px;
 }
-.ach-filters { display: flex; gap: 6px; }
-.ach-filters .button { min-height: 28px; padding: 0 10px; font-size: 11.5px; }
-.ach-filters .button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink-soft); color: var(--ink); }
-.ach-groups { display: grid; gap: 14px; }
-.ach-group { display: grid; gap: 7px; }
-.ach-group-title { margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; }
+.ach-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.ach-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color .14s, background-color .14s, color .14s;
+}
+.ach-tab-btn:hover { border-color: var(--edge-strong); color: var(--ink); }
+.ach-tab-btn[aria-selected="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+.ach-tab-count {
+  font: 600 10.5px var(--mono);
+  opacity: .78;
+}
+.ach-pin-counter {
+  color: var(--muted);
+  font: 600 11.5px var(--mono);
+  white-space: nowrap;
+}
+.ach-groups {
+  display: grid;
+}
+.ach-empty {
+  margin: 18px 0;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12.5px;
+}
 .ach-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .ach-card {
   display: flex;
-  align-items: start;
-  gap: 8px;
-  padding: 9px 10px;
+  padding: 10px 11px;
   border: 1px solid var(--edge);
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--surface-elevated);
   transition: border-color .14s var(--ease-out), background-color .14s var(--ease-out);
 }
 .ach-card.is-unlocked { cursor: pointer; }
 .ach-card.is-unlocked:hover { border-color: #b4bcab; }
-.ach-card.is-pinned { border-color: rgba(169, 50, 40, .42); background: rgba(169, 50, 40, .04); }
-.ach-card.is-locked { opacity: .52; background: var(--surface-subtle); }
-.ach-card input[type="checkbox"] {
-  width: 15px;
-  height: 15px;
-  margin-top: 2px;
+.ach-card.is-pinned { border-color: rgba(169, 50, 40, .44); background: rgba(169, 50, 40, .04); }
+.ach-card.is-locked { opacity: .64; background: var(--surface-subtle); }
+.ach-pin-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.ach-card.is-pinned .ach-pin-toggle { color: var(--red); }
+.ach-pin-toggle input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
   accent-color: var(--red);
 }
-.ach-card-body { display: grid; gap: 3px; min-width: 0; flex: 1 1 auto; }
-.ach-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.ach-card-body { display: grid; gap: 4px; min-width: 0; flex: 1 1 auto; }
+.ach-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .ach-name { color: var(--ink); font-size: 13px; font-weight: 700; line-height: 1.3; }
 .ach-progress {
   flex: 0 0 auto;
@@ -1719,8 +1764,6 @@ button.lb-rank-pill:disabled { cursor: default; }
   font: 600 11px var(--mono);
   font-variant-numeric: tabular-nums;
 }
-.ach-card.is-unlocked .ach-progress { color: var(--ink); }
-.ach-card.is-pinned .ach-progress { color: var(--red); }
 .ach-desc { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
 .ach-bar {
   height: 4px;
@@ -1735,7 +1778,6 @@ button.lb-rank-pill:disabled { cursor: default; }
   border-radius: 999px;
   background: var(--ink);
 }
-.ach-card.is-pinned .ach-bar-fill { background: var(--red); }
 @media (max-width: 520px) {
   .ach-grid { grid-template-columns: minmax(0, 1fr); }
 }
@@ -2209,4 +2251,767 @@ button.lb-rank-pill:disabled { cursor: default; }
 }
 @media (max-width: 400px) {
   .emote-dialog-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ==========================================================================
+   Jujutsu Entertainment Mode · Foil Cards (闪卡), Gacha, Board FX & Props
+   ========================================================================== */
+.jujutsu-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(109, 40, 217, .12), rgba(29, 78, 216, .12));
+  border: 1px solid rgba(109, 40, 217, .28);
+  color: #5b21b6;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.jujutsu-tool-btn.is-jj-ready {
+  border-color: rgba(109, 40, 217, .42);
+  background: linear-gradient(135deg, rgba(109, 40, 217, .10), rgba(37, 99, 235, .08));
+  color: #4c1d95;
+}
+.jujutsu-tool-btn.is-jj-ready:hover {
+  border-color: #6d28d9;
+  background: linear-gradient(135deg, rgba(109, 40, 217, .16), rgba(37, 99, 235, .13));
+}
+
+/* Active effects strip & targeting prompt above board */
+.jj-effects-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.jj-effect-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+.jj-effect-chip.tier-rare { background: rgba(14, 116, 144, .10); border-color: rgba(14, 116, 144, .28); color: #0e7490; }
+.jj-effect-chip.tier-sr { background: rgba(109, 40, 217, .10); border-color: rgba(109, 40, 217, .28); color: #6d28d9; }
+.jj-effect-chip.tier-ssr { background: linear-gradient(135deg, rgba(217, 119, 6, .14), rgba(14, 165, 233, .14)); border-color: rgba(217, 119, 6, .40); color: #92400e; }
+
+.jj-target-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(109, 40, 217, .42);
+  background: linear-gradient(135deg, rgba(109, 40, 217, .09), rgba(37, 99, 235, .07));
+  color: #3b0764;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.jj-target-bar .button { min-height: 28px; padding: 0 10px; font-size: 12px; flex: 0 0 auto; }
+
+/* Board Piece Status Markers & Effects */
+.board-point.is-jj-frozen .chess-piece {
+  opacity: .44;
+  filter: grayscale(.78) contrast(.92) brightness(.96);
+  box-shadow: 0 0 0 2.5px rgba(109, 40, 217, .65), 0 0 12px rgba(109, 40, 217, .35);
+}
+.board-point.is-jj-miwa .chess-piece {
+  box-shadow: 0 0 0 2.5px rgba(2, 132, 199, .85), 0 0 14px rgba(56, 189, 248, .55);
+}
+.board-point.is-jj-panda .chess-piece {
+  box-shadow: 0 0 0 2.5px rgba(217, 119, 6, .85), 0 0 14px rgba(245, 158, 11, .50);
+}
+.board-point.is-jj-gojo .chess-piece {
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, .75), 0 0 12px rgba(14, 165, 233, .45);
+}
+
+.jj-piece-tag {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 6;
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fff;
+  line-height: 1;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .35);
+  pointer-events: none;
+}
+.jj-piece-tag.is-frozen { background: #6d28d9; }
+.jj-piece-tag.is-miwa { background: #0284c7; }
+.jj-piece-tag.is-panda { background: #b45309; }
+
+.board-point.is-jj-target::after {
+  content: "";
+  position: absolute;
+  inset: 7%;
+  border-radius: 50%;
+  border: 2.5px solid #7c3aed;
+  background: rgba(124, 58, 237, .16);
+  box-shadow: 0 0 12px rgba(124, 58, 237, .45);
+  animation: jj-target-pulse 1.15s ease-in-out infinite;
+  pointer-events: none;
+}
+.board-point.is-jj-picked::after {
+  content: "";
+  position: absolute;
+  inset: 5%;
+  border-radius: 50%;
+  border: 3px solid #d97706;
+  background: rgba(245, 158, 11, .20);
+  box-shadow: 0 0 14px rgba(245, 158, 11, .55);
+  pointer-events: none;
+}
+@keyframes jj-target-pulse {
+  0%, 100% { transform: scale(.94); opacity: .82; }
+  50% { transform: scale(1.04); opacity: 1; }
+}
+
+/* In-board Card Activation Cut-In Banner */
+.board-jujutsu-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  padding: 14px;
+}
+.jj-flash-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(92%, 380px);
+  padding: 10px 14px 10px 10px;
+  border-radius: 14px;
+  background: rgba(15, 20, 26, .92);
+  color: #f8fafc;
+  border: 2px solid #38bdf8;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, .42);
+  animation: jj-cutin 2.6s var(--ease-out) forwards;
+}
+.jj-flash-banner.tier-rare { border-color: #38bdf8; box-shadow: 0 14px 32px rgba(2, 132, 199, .38); }
+.jj-flash-banner.tier-sr { border-color: #a855f7; box-shadow: 0 14px 34px rgba(124, 58, 237, .44); }
+.jj-flash-banner.tier-ssr {
+  border-color: #f59e0b;
+  background: linear-gradient(135deg, rgba(20, 17, 12, .95), rgba(32, 22, 42, .94));
+  box-shadow: 0 16px 42px rgba(245, 158, 11, .48);
+}
+.jj-flash-thumb {
+  width: 52px;
+  height: 68px;
+  border-radius: 8px;
+  object-fit: cover;
+  object-position: center 18%;
+  flex: 0 0 52px;
+  border: 1px solid rgba(255, 255, 255, .28);
+}
+.jj-flash-body { display: grid; gap: 2px; min-width: 0; }
+.jj-flash-kicker { font-size: 11px; font-weight: 700; letter-spacing: .04em; color: #cbd5e1; }
+.jj-flash-banner.tier-ssr .jj-flash-kicker { color: #fcd34d; }
+.jj-flash-title { font-size: 15px; font-weight: 800; color: #fff; }
+.jj-flash-summary { margin: 2px 0 0; font-size: 12px; color: #e2e8f0; line-height: 1.4; }
+@keyframes jj-cutin {
+  0% { opacity: 0; transform: scale(.86) translateY(14px); }
+  12% { opacity: 1; transform: scale(1.02) translateY(0); }
+  20% { opacity: 1; transform: scale(1) translateY(0); }
+  84% { opacity: 1; transform: scale(1) translateY(0); }
+  100% { opacity: 0; transform: scale(.96) translateY(-8px); }
+}
+
+/* Collectible Luxury Metallic Foil Card (.jj-card) */
+.jj-card {
+  position: relative;
+  display: block;
+  padding: 3px;
+  border: 0;
+  border-radius: 13px;
+  overflow: hidden;
+  text-align: left;
+  color: #f8fafc;
+  background: linear-gradient(145deg, #64748b, #1e293b 50%, #475569);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, .20), 0 1px 2px rgba(0, 0, 0, .25);
+  transition: transform .22s var(--ease-out), box-shadow .24s var(--ease-out), filter .2s;
+}
+.jj-card-frame {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0b0f17;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18);
+}
+button.jj-card { cursor: pointer; }
+button.jj-card:hover:not(:disabled) {
+  transform: translateY(-4px) scale(1.02);
+}
+button.jj-card:disabled, .jj-card.is-disabled {
+  cursor: not-allowed;
+  opacity: .56;
+  filter: saturate(.5);
+}
+.jj-card.is-locked {
+  background: linear-gradient(145deg, #475569, #1e293b 50%, #334155);
+  box-shadow: 0 4px 10px rgba(15, 23, 42, .12);
+}
+.jj-card.is-locked .jj-card-art img {
+  filter: grayscale(.92) brightness(.52) contrast(.92);
+}
+.jj-card.is-locked .jj-card-foil,
+.jj-card.is-locked .jj-card-prism { opacity: 0; }
+
+/* Tier Metallic Foil Borders & Glows */
+.jj-card.tier-rare:not(.is-locked) {
+  background: linear-gradient(135deg, #bae6fd 0%, #0284c7 36%, #0c4a6e 68%, #7dd3fc 100%);
+  box-shadow: 0 6px 16px rgba(2, 132, 199, .24);
+}
+button.jj-card.tier-rare:hover:not(:disabled) {
+  box-shadow: 0 12px 26px rgba(2, 132, 199, .42);
+}
+.jj-card.tier-sr:not(.is-locked) {
+  background: linear-gradient(135deg, #f3e8ff 0%, #9333ea 34%, #3b0764 66%, #e879f9 100%);
+  box-shadow: 0 7px 20px rgba(147, 51, 234, .30);
+}
+button.jj-card.tier-sr:hover:not(:disabled) {
+  box-shadow: 0 14px 30px rgba(147, 51, 234, .48);
+}
+.jj-card.tier-ssr:not(.is-locked) {
+  background: linear-gradient(135deg, #fef9c3 0%, #f59e0b 28%, #92400e 56%, #fde047 82%, #fef08a 100%);
+  box-shadow: 0 8px 24px rgba(217, 119, 6, .38), 0 0 14px rgba(251, 191, 36, .28);
+}
+button.jj-card.tier-ssr:hover:not(:disabled) {
+  box-shadow: 0 14px 34px rgba(217, 119, 6, .56), 0 0 22px rgba(251, 191, 36, .42);
+}
+
+.jj-card-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4.15;
+  overflow: hidden;
+  background: #0b0f17;
+}
+.jj-card.is-compact .jj-card-art { aspect-ratio: 3 / 3.9; }
+.jj-card.is-hero .jj-card-art { aspect-ratio: 3 / 4.2; }
+.jj-card-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 15%;
+  display: block;
+  transition: transform .38s var(--ease-out);
+}
+button.jj-card:hover:not(:disabled) .jj-card-art img { transform: scale(1.06); }
+
+/* Micro-foil diagonal prismatic grain texture */
+.jj-card-prism {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: overlay;
+  opacity: .24;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, .18) 0px,
+    rgba(255, 255, 255, .18) 1px,
+    transparent 1px,
+    transparent 5px
+  );
+}
+.jj-card.tier-ssr .jj-card-prism {
+  opacity: .34;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(254, 240, 138, .28) 0px,
+    rgba(254, 240, 138, .28) 1px,
+    rgba(56, 189, 248, .12) 2px,
+    transparent 2px,
+    transparent 6px
+  );
+}
+
+/* Holographic specular sweep */
+.jj-card-foil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  opacity: .50;
+}
+.jj-card.tier-rare .jj-card-foil {
+  background: linear-gradient(122deg, transparent 24%, rgba(186, 230, 253, .30) 44%, rgba(255, 255, 255, .48) 50%, rgba(56, 189, 248, .24) 56%, transparent 76%);
+  background-size: 260% 260%;
+  background-position: 0% 0%;
+  transition: background-position .55s var(--ease-out);
+}
+.jj-card.tier-rare:hover .jj-card-foil { background-position: 100% 100%; }
+
+.jj-card.tier-sr .jj-card-foil {
+  background: linear-gradient(122deg, transparent 18%, rgba(216, 180, 254, .34) 38%, rgba(255, 255, 255, .56) 49%, rgba(244, 114, 182, .32) 60%, transparent 82%);
+  background-size: 260% 260%;
+  animation: jj-foil-sweep 4.8s ease-in-out infinite;
+}
+.jj-card.tier-ssr .jj-card-foil {
+  opacity: .74;
+  background: linear-gradient(
+    118deg,
+    transparent 12%,
+    rgba(253, 224, 71, .42) 28%,
+    rgba(255, 255, 255, .72) 44%,
+    rgba(125, 211, 252, .38) 56%,
+    rgba(245, 158, 11, .46) 70%,
+    transparent 86%
+  );
+  background-size: 280% 280%;
+  animation: jj-foil-sweep 3.2s ease-in-out infinite;
+}
+@keyframes jj-foil-sweep {
+  0%, 100% { background-position: 0% 18%; }
+  50% { background-position: 100% 82%; }
+}
+
+.jj-card-top {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  z-index: 3;
+}
+.jj-tier-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, .32);
+  backdrop-filter: blur(4px);
+}
+.jj-tier-pill.tier-rare { background: linear-gradient(135deg, #0ea5e9, #0369a1); }
+.jj-tier-pill.tier-sr { background: linear-gradient(135deg, #a855f7, #6b21a8); }
+.jj-tier-pill.tier-ssr { background: linear-gradient(135deg, #f59e0b, #b45309); box-shadow: 0 0 8px rgba(245, 158, 11, .6); }
+
+.jj-cost-pill {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(9, 13, 20, .78);
+  border: 1px solid rgba(254, 240, 138, .35);
+  color: #fde68a;
+  font: 700 10px var(--mono);
+  backdrop-filter: blur(4px);
+}
+
+/* Translucent frosted glass plate overlaid on lower card art */
+.jj-card-info {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  padding: 22px 8px 8px;
+  display: grid;
+  gap: 3px;
+  background: linear-gradient(180deg, rgba(8, 11, 18, 0) 0%, rgba(8, 11, 18, .76) 30%, rgba(8, 11, 18, .94) 100%);
+}
+.jj-card.is-compact .jj-card-info { padding: 18px 7px 6px; gap: 2px; }
+.jj-card-titles {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+}
+.jj-card.is-compact .jj-card-titles { flex-direction: column; align-items: flex-start; gap: 0; }
+.jj-card-char { font-size: 13px; font-weight: 800; color: #fff; white-space: nowrap; text-shadow: 0 1px 4px rgba(0, 0, 0, .7); }
+.jj-card-skill { font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 4px rgba(0, 0, 0, .7); }
+.jj-card.is-compact .jj-card-char { font-size: 12px; }
+.jj-card.is-compact .jj-card-skill { font-size: 10px; }
+.jj-card.tier-rare .jj-card-skill { color: #7dd3fc; }
+.jj-card.tier-sr .jj-card-skill { color: #e9d5ff; }
+.jj-card.tier-ssr .jj-card-skill { color: #fde047; }
+.jj-card-desc {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.38;
+  color: rgba(226, 232, 240, .92);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.jj-card-status {
+  margin-top: 2px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .12);
+  border: 1px solid rgba(255, 255, 255, .16);
+  color: #f1f5f9;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+}
+.jj-card.is-new-pull .jj-card-status {
+  background: linear-gradient(135deg, #d97706, #f59e0b);
+  border-color: #fef08a;
+  color: #1c1917;
+}
+
+select:disabled { opacity: .6; cursor: not-allowed; background: var(--surface-subtle); }
+
+/* In-Game Card Picker Dialog */
+.jujutsu-dialog { width: min(100% - 24px, 740px); }
+.jj-picker-meta { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+.jj-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  max-height: 68vh;
+  overflow-y: auto;
+  padding: 2px 2px 6px;
+}
+.jj-picker-empty {
+  grid-column: 1 / -1;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.jj-picker-empty p { margin: 0; }
+
+/* Celebratory Gacha Result Popup Dialog */
+.gacha-result-dialog { width: min(100% - 24px, 760px); }
+.gacha-result-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 9px;
+  padding: 4px 0 12px;
+}
+.gacha-result-grid.is-single {
+  grid-template-columns: minmax(0, 210px);
+  justify-content: center;
+}
+.gacha-result-item {
+  display: grid;
+  align-content: stretch;
+}
+.gacha-result-prop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 9px 8px 10px;
+  border-radius: 13px;
+  border: 2px solid var(--edge-strong);
+  background: linear-gradient(180deg, #1b2230 0%, #111620 100%);
+  color: #f8fafc;
+  text-align: center;
+  aspect-ratio: 3 / 4.1;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, .20);
+}
+.gacha-result-prop.tier-rare {
+  border-color: #38bdf8;
+  background: linear-gradient(180deg, #10243d 0%, #0b1424 100%);
+}
+.gacha-result-prop.tier-sr {
+  border-color: #a855f7;
+  background: linear-gradient(180deg, #251342 0%, #120b21 100%);
+  box-shadow: 0 6px 18px rgba(147, 51, 234, .28);
+}
+.gacha-result-prop.tier-ssr {
+  border-color: #f59e0b;
+  background: linear-gradient(180deg, #33220a 0%, #171006 100%);
+  box-shadow: 0 8px 22px rgba(217, 119, 6, .36);
+}
+.gacha-result-prop-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.gacha-result-prop-qty {
+  font: 700 11px var(--mono);
+  color: #fde68a;
+}
+.gacha-result-prop-art {
+  flex: 1 1 auto;
+  display: grid;
+  place-items: center;
+}
+.gacha-result-prop-name { font-size: 12.5px; font-weight: 800; color: #fff; line-height: 1.2; }
+.gacha-result-prop-sub { font-size: 10px; color: #cbd5e1; line-height: 1.25; }
+.gacha-result-prop-tag {
+  width: 100%;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .10);
+  color: #cbd5e1;
+  font-size: 10px;
+  font-weight: 700;
+}
+.gacha-result-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--edge);
+}
+.gacha-result-footer .button { min-height: 36px; padding: 0 16px; font-size: 13px; }
+
+/* Geto Promotion Dialog */
+.promote-dialog { width: min(100% - 28px, 380px); }
+.promote-desc { margin: 4px 0 14px; font-size: 13.5px; color: var(--muted); }
+.promote-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+
+/* Shop Entertainment Cards Tab */
+.gacha-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background: var(--surface-subtle);
+  margin-bottom: 14px;
+}
+.gacha-pity-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.gacha-pity-pill {
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--edge-strong);
+  font: 600 12px var(--mono);
+  color: var(--ink);
+}
+.gacha-pull-actions { display: flex; gap: 8px; flex: 0 0 auto; }
+.gacha-pull-actions .button { min-height: 36px; padding: 0 14px; font-size: 13px; white-space: nowrap; }
+
+.gacha-section { margin-top: 14px; }
+.gacha-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+.gacha-section-head h3 { margin: 0; font-size: 14px; color: var(--ink); }
+.gacha-count { font: 600 12px var(--mono); color: var(--muted); margin-left: 4px; }
+
+.gacha-card-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Bespoke Collectible Prop Cards */
+.gacha-prop-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+.gacha-prop-card {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 9px 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-xs);
+  text-align: center;
+  opacity: .62;
+  transition: transform .16s var(--ease-out), box-shadow .16s var(--ease-out);
+}
+.gacha-prop-card.has-stock { opacity: 1; }
+.gacha-prop-card.tier-rare.has-stock { border-color: rgba(2, 132, 199, .36); background: linear-gradient(180deg, rgba(224, 242, 254, .32), var(--surface-elevated)); }
+.gacha-prop-card.tier-sr.has-stock { border-color: rgba(126, 34, 206, .38); background: linear-gradient(180deg, rgba(243, 232, 255, .36), var(--surface-elevated)); }
+.gacha-prop-card.tier-ssr.has-stock { border-color: rgba(217, 119, 6, .52); background: linear-gradient(180deg, rgba(254, 243, 199, .45), var(--surface-elevated)); }
+.gacha-prop-top { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.gacha-prop-art { width: 48px; height: 48px; display: grid; place-items: center; }
+.gacha-prop-qty { font: 700 12px var(--mono); color: var(--ink); }
+.gacha-prop-name { font-size: 12.5px; color: var(--ink); }
+.gacha-prop-sub { font-size: 10.5px; color: var(--muted); }
+
+/* Emote & Interactive Props Picker Tabs */
+.emote-dialog-tabs { margin-bottom: 10px; }
+.prop-mute-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.prop-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+.prop-pick-btn {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 9px 8px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--surface-elevated);
+  cursor: pointer;
+  box-shadow: var(--shadow-xs);
+  transition: border-color .16s, transform .14s, box-shadow .16s;
+}
+.prop-pick-btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: var(--shadow-sm); }
+.prop-pick-btn:disabled { opacity: .42; cursor: not-allowed; box-shadow: none; }
+.prop-pick-btn.tier-rare.has-stock { border-color: rgba(2, 132, 199, .38); }
+.prop-pick-btn.tier-sr.has-stock { border-color: rgba(126, 34, 206, .40); }
+.prop-pick-btn.tier-ssr.has-stock { border-color: rgba(217, 119, 6, .55); background: linear-gradient(180deg, rgba(254, 243, 199, .35), var(--surface-elevated)); }
+.prop-pick-top { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.prop-pick-art { width: 46px; height: 46px; display: grid; place-items: center; }
+.prop-pick-qty { font: 700 12px var(--mono); color: var(--ink); }
+
+/* In-Board Interactive Prop FX Layer */
+.board-prop-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 28;
+  pointer-events: none;
+  overflow: visible;
+}
+.prop-fx { position: absolute; inset: 0; pointer-events: none; }
+.prop-projectile {
+  position: absolute;
+  left: var(--from-x);
+  top: var(--from-y);
+  width: 54px;
+  height: 54px;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .42));
+  animation: prop-throw 1.15s cubic-bezier(.22, .68, .36, 1.05) forwards;
+}
+.prop-impact {
+  position: absolute;
+  left: var(--to-x);
+  top: var(--to-y);
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  animation: prop-impact-pop 1.3s ease-out .85s forwards;
+}
+.prop-impact-label, .prop-banner-label {
+  display: inline-block;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, .88);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .32);
+}
+.prop-fx.tier-ssr .prop-impact-label,
+.prop-fx.tier-ssr .prop-banner-label {
+  background: linear-gradient(135deg, #92400e, #d97706);
+  color: #fffbeb;
+}
+.prop-cheer-center, .prop-aura-icon {
+  position: absolute;
+  left: 50%;
+  top: 45%;
+  transform: translate(-50%, -50%);
+  animation: prop-center-pop 1.9s ease-out forwards;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, .42));
+}
+.prop-fx .prop-banner-label {
+  position: absolute;
+  left: 50%;
+  top: 61%;
+  transform: translate(-50%, -50%);
+  animation: prop-center-pop 2.1s ease-out forwards;
+}
+.prop-particle {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: hsl(var(--hue, 45), 92%, 58%);
+  box-shadow: 0 0 8px hsl(var(--hue, 45), 92%, 58%);
+  animation: prop-burst 1.6s ease-out forwards;
+}
+.prop-aura-ring {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  border: 4px solid #38bdf8;
+  transform: translate(-50%, -50%);
+  animation: prop-ring-expand 1.7s ease-out forwards;
+}
+.prop-fx-blackflash .prop-aura-ring {
+  border-color: #dc2626;
+  box-shadow: 0 0 28px #ef4444, inset 0 0 20px #000;
+}
+.prop-fx-domain .prop-aura-ring {
+  border-color: #a855f7;
+  box-shadow: 0 0 42px #7c3aed, inset 0 0 32px rgba(15, 23, 42, .85);
+}
+
+@keyframes prop-throw {
+  0% { left: var(--from-x); top: var(--from-y); transform: translate(-50%, -50%) scale(.72) rotate(0deg); opacity: 1; }
+  50% { transform: translate(-50%, -95%) scale(1.26) rotate(210deg); opacity: 1; }
+  85% { left: var(--to-x); top: var(--to-y); transform: translate(-50%, -50%) scale(1.12) rotate(360deg); opacity: 1; }
+  100% { left: var(--to-x); top: var(--to-y); transform: translate(-50%, -50%) scale(1.45) rotate(390deg); opacity: 0; }
+}
+@keyframes prop-impact-pop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.5); }
+  22% { opacity: 1; transform: translate(-50%, -82%) scale(1.08); }
+  78% { opacity: 1; transform: translate(-50%, -92%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -110%) scale(.9); }
+}
+@keyframes prop-center-pop {
+  0% { opacity: 0; transform: translate(-50%, -40%) scale(.5); }
+  18% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
+  80% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -62%) scale(.92); }
+}
+@keyframes prop-burst {
+  0% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--ang)) translateX(0) scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--ang)) translateX(var(--dist)) scale(.35); }
+}
+@keyframes prop-ring-expand {
+  0% { opacity: .95; width: 40px; height: 40px; }
+  100% { opacity: 0; width: 420px; height: 420px; }
+}
+
+@media (max-width: 720px) {
+  .jj-picker-grid, .gacha-card-grid, .gacha-prop-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .gacha-result-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 540px) {
+  .jj-picker-grid, .gacha-card-grid, .gacha-prop-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gacha-result-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .prop-picker-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

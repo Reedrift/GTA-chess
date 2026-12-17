@@ -7,6 +7,7 @@ import { createCustomizeController } from './js/customize.js';
 import { createLeaderboardController } from './js/leaderboard.js';
 import { createProfileCardController } from './js/profile-card.js';
 import { createShopController } from './js/shop.js';
+import { createJujutsuController, decodeBoardSnap, jujutsuLegalDestinations } from './js/jujutsu.js';
 import { $, audioElement, dialog, focusHeading, notify, other, setText, side } from './js/dom.js';
 import { makePiece } from './js/pieces.js';
 import { initialBoard, legalMoves } from './rules.js';
@@ -51,12 +52,18 @@ function canMove(game = room) {
 function boardView() {
   if (reviewPly === null) return room;
   const history = room.history.slice(0, reviewPly);
+  const last = history.at(-1);
+  if (last?.snap) {
+    const snapped = decodeBoardSnap(last.snap);
+    if (snapped) {
+      return { board: snapped, history, turn: other(last.color), check: !!last.check };
+    }
+  }
   const board = initialBoard();
   for (const { from, to } of history) {
     board[to] = board[from];
     board[from] = null;
   }
-  const last = history.at(-1);
   return { board, history, turn: last ? other(last.color) : 'red', check: !!last?.check };
 }
 
@@ -70,6 +77,10 @@ const boardController = createBoardController({
   getFlipped: () => flipped,
   onClickPoint: (index) => clickPoint(index),
   onClearSelection: () => {
+    if (jujutsu.isTargeting()) {
+      jujutsu.clearTargeting();
+      return;
+    }
     if (selected !== null) {
       clearSelection();
       renderBoard();
@@ -115,6 +126,24 @@ const shop = createShopController({
   closeDialog: (el) => { if (el?.open) el.close(); }
 });
 
+const jujutsu = createJujutsuController({
+  request: (path, { method = 'GET', body } = {}) => api(path.replace(/^\/api/, ''), method, body),
+  getRoom: () => room,
+  getUser: () => user,
+  onRoomUpdate: (nextRoom) => acceptRoom(nextRoom),
+  onEconomyUpdate: (econ) => {
+    if (user && econ) {
+      user.economy = econ;
+      shop.renderSummary(econ);
+    }
+  },
+  onOpenGachaShop: () => void shop.openShop('gacha'),
+  showToast: (msg) => notify(msg),
+  openDialog: (el) => { if (el?.id) dialog(el.id); },
+  closeDialog: (el) => { if (el?.open) el.close(); },
+  renderBoard: () => renderBoard()
+});
+
 const leaderboard = createLeaderboardController({
   showView: (next) => showView(next),
   goLobby: () => goLobby(),
@@ -131,7 +160,8 @@ const leaderboard = createLeaderboardController({
 });
 
 function renderBoard(game = boardView()) {
-  boardController.renderBoard({ game, room, selected, destinations, reviewPly, modelAt });
+  const jujutsuOverlay = jujutsu.getBoardOverlay(room, reviewPly);
+  boardController.renderBoard({ game, room, selected, destinations, reviewPly, modelAt, jujutsuOverlay });
 }
 
 function playerName(color) { return players()[color]?.displayName || side(color); }
@@ -311,6 +341,8 @@ function renderController() {
   const color = room.myColor;
   const oppColor = other(color);
   const isWager = room.wager > 0;
+  const isJujutsu = room.mode === 'jujutsu';
+  const humanOnly = isWager || isJujutsu;
   const controller = room.controllers[color];
   const oppController = room.controllers[oppColor];
   const myReady = Boolean(room.ready?.[color]);
@@ -329,7 +361,13 @@ function renderController() {
   }
   const wagerNote = $('setup-wager-note');
   if (wagerNote) {
-    if (isWager) {
+    if (isJujutsu && isWager) {
+      wagerNote.textContent = `娱乐模式 · 彩头 ${room.wager} 偷偷币（局内点击「卡牌」可发动已解锁卡牌，双方确认后冻结彩头并开局）`;
+      wagerNote.hidden = false;
+    } else if (isJujutsu) {
+      wagerNote.textContent = '娱乐模式（仅限双方亲自下棋；局内点击「卡牌」发动已解锁卡牌，每局最多 3 张、特级最多 1 张）';
+      wagerNote.hidden = false;
+    } else if (isWager) {
       wagerNote.textContent = `本局彩头：${room.wager} 偷偷币（仅限双方亲自下棋，均确认后冻结彩头并开局）`;
       wagerNote.hidden = false;
     } else {
@@ -339,9 +377,9 @@ function renderController() {
 
   const select = $('controller-choice');
   const field = $('controller-choice-field');
-  if (field) field.hidden = isWager;
+  if (field) field.hidden = humanOnly;
 
-  if (!isWager) {
+  if (!humanOnly) {
     const models = customize.availableModels();
     const options = [['human', '亲自下棋'], ...models.map(({ id, name }) => [`model:${id}`, `模型：${name}`])];
     if (selectedChoice && !options.some(([value]) => value === selectedChoice)) {
@@ -361,21 +399,25 @@ function renderController() {
   }
 
   const pending = controllerPending?.route === routeVersion && controllerPending.code === room.code;
-  const currentChoice = isWager ? 'human' : (select.value || 'human');
+  const currentChoice = humanOnly ? 'human' : (select.value || 'human');
   const choiceChanged = currentChoice !== selectedChoice;
   const isSolo = Boolean(room.ai || room.soloModel);
-  const oppPicked = isWager || isSolo || Boolean(oppController && !oppController.archived);
+  const oppPicked = humanOnly || isSolo || Boolean(oppController && !oppController.archived);
 
-  select.disabled = pending || isWager;
+  select.disabled = pending || humanOnly;
   const confirmBtn = $('controller-confirm');
   if (isSolo) {
     confirmBtn.textContent = '确认开局';
     confirmBtn.disabled = pending;
     setText('controller-help', '核对双方对战方式无误后点击「确认开局」，即可开始对局。');
-  } else if (isWager) {
+  } else if (humanOnly) {
     confirmBtn.textContent = myReady ? '等待对方确认…' : '确认开局';
     confirmBtn.disabled = pending || myReady;
-    setText('controller-help', myReady ? '你已确认，等待对方点击「确认开局」。' : '彩头局仅限双方亲自下棋，双方均确认后冻结彩头并开局。');
+    setText('controller-help', myReady
+      ? '你已确认，等待对方点击「确认开局」。'
+      : isJujutsu
+        ? '咒术娱乐模式仅限双方亲自下棋，双方均确认后正式开局。'
+        : '彩头局仅限双方亲自下棋，双方均确认后冻结彩头并开局。');
   } else if (!oppPicked) {
     confirmBtn.textContent = myReady ? '等待对方确认…' : '确认开局';
     confirmBtn.disabled = pending || (myReady && !choiceChanged);
@@ -400,8 +442,8 @@ function renderController() {
 async function submitController({ confirm = true } = {}) {
   const game = room;
   if (!game || !canChooseController(game)) return;
-  const isWager = game.wager > 0;
-  const choice = isWager ? 'human' : ($('controller-choice').value || 'human');
+  const humanOnly = game.wager > 0 || game.mode === 'jujutsu';
+  const choice = humanOnly ? 'human' : ($('controller-choice').value || 'human');
   if (controllerPending?.route === routeVersion && controllerPending?.code === game.code) return;
   setText('controller-error', '');
   const request = { route: routeVersion, code: game.code };
@@ -452,7 +494,7 @@ function renderUndo() {
   const game = room, undo = $('undo');
   if (!undo) return;
   const solo = Boolean(game.ai || game.soloModel);
-  const supported = game.myColor && !(solo && modelAt(game, game.myColor));
+  const supported = game.myColor && game.mode !== 'jujutsu' && !(solo && modelAt(game, game.myColor));
   const allowed = supported && game.status === 'playing' && !game.undo && !game.drawOffer && game.history.some((move) => move.color === game.myColor);
   undo.hidden = !supported;
   undo.disabled = reviewPly !== null || !allowed || !!game.winner || busyMove;
@@ -503,6 +545,8 @@ function renderMute() {
 function renderControls() {
   setText('room-code', room.code);
   setText('room-state', room.myColor ? ({ waiting: '待入座', setup: '待开局', playing: '对局中', finished: '已结束' })[room.status] : '观战中');
+  const jjBadge = $('room-jujutsu');
+  if (jjBadge) jjBadge.hidden = room.mode !== 'jujutsu';
   const wagerBadge = $('room-wager');
   if (wagerBadge) {
     if (room.wager > 0) {
@@ -575,6 +619,8 @@ function showView(next) {
     audioEffects.setBackground(null, false);
     audioEffects.stop();
     shop.onRoomUpdate(null);
+    jujutsu.clearTargeting();
+    jujutsu.onRoomSync(null);
   }
 }
 
@@ -656,6 +702,7 @@ function acceptRoom(next, { enter = false } = {}) {
   }
   render();
   shop.onRoomUpdate(next);
+  jujutsu.onRoomSync(next);
   if (canChooseController(next)) {
     const key = `${next.code}/${next.myColor}`;
     if (key !== controllerLoadKey) {
@@ -724,6 +771,15 @@ async function refreshRoom() {
 async function clickPoint(index) {
   const game = room;
   if (!canMove(game)) return;
+  if (jujutsu.isTargeting()) {
+    clearSelection();
+    jujutsu.handleBoardClick(index);
+    return;
+  }
+  if (game.mode === 'jujutsu' && game.jujutsu?.pendingPromotion) {
+    notify('请先完成兵/卒升变选择');
+    return;
+  }
   if (selected === index) { clearSelection(); renderBoard(); return; }
   if (selected !== null && destinations.includes(index)) {
     const from = selected, version = routeVersion;
@@ -747,7 +803,9 @@ async function clickPoint(index) {
   }
   if (game.board[index]?.color === game.turn) {
     selected = index;
-    destinations = legalMoves(game.board, game.turn, index, game.history);
+    destinations = game.mode === 'jujutsu'
+      ? jujutsuLegalDestinations(game, index)
+      : legalMoves(game.board, game.turn, index, game.history);
   } else clearSelection();
   renderBoard();
 }
@@ -963,6 +1021,9 @@ function renderRoomDirectory() {
     }
     const statusWrap = audioElement('span', 'public-room-status', entry.status === 'playing' ? '对弈中' : '等待中');
     description.append(statusWrap);
+    if (entry.mode === 'jujutsu') {
+      description.append(audioElement('span', 'jujutsu-badge public-room-wager', '娱乐模式'));
+    }
     if (entry.wager > 0) {
       description.append(audioElement('span', 'wager-badge public-room-wager', `彩头 ${entry.wager} 币`));
     }
@@ -1052,6 +1113,7 @@ async function connectRoom(code, options = {}) {
     const destination = code ? `/rooms/${code}/join` : '/rooms';
     const payload = code ? {} : {
       color: options.color || 'red',
+      ...(options.mode === 'jujutsu' ? { mode: 'jujutsu' } : {}),
       ...(options.aiLevel ? { aiLevel: options.aiLevel } : {}),
       ...(options.opponentModelId ? { opponentModelId: options.opponentModelId } : {}),
       ...(options.modelId ? { modelId: options.modelId } : {}),
@@ -1070,7 +1132,9 @@ async function connectRoom(code, options = {}) {
     acceptRoom(data.room, { enter: true });
     if (!code) {
       const oppName = data.room.ai?.name || data.room.soloModel?.name;
-      notify(oppName ? `请核对双方对战方式后确认开局 · ${oppName}` : data.room.wager > 0 ? `彩头局已创建（${data.room.wager} 偷偷币）` : '房间已创建');
+      notify(oppName ? `请核对双方对战方式后确认开局 · ${oppName}`
+        : data.room.mode === 'jujutsu' ? (data.room.wager > 0 ? `娱乐彩头局已创建（${data.room.wager} 偷偷币）` : '娱乐房间已创建')
+        : data.room.wager > 0 ? `彩头局已创建（${data.room.wager} 偷偷币）` : '房间已创建');
     }
     schedulePoll();
   } catch (error) {
@@ -1091,8 +1155,8 @@ function rematchCurrent() {
     ? { color: room.myColor || other(room.ai.color), aiLevel: room.ai.level, modelId }
     : room?.soloModel
       ? { color: room.myColor || other(room.soloModel.color), opponentModelId: room.soloModel.modelId, modelId }
-      : room?.wager > 0
-        ? { color: room.myColor || 'red', hostKind: 'human', wager: room.wager }
+      : (room?.mode === 'jujutsu' || room?.wager > 0)
+        ? { color: room.myColor || 'red', hostKind: 'human', ...(room.mode === 'jujutsu' ? { mode: 'jujutsu' } : {}), ...(room.wager > 0 ? { wager: room.wager } : {}) }
         : {};
   closeResultDialog();
   audioEffects.stop();

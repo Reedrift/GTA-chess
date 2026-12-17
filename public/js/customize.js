@@ -30,7 +30,7 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
   let achievementsData = null;
   let achievementsLoading = false;
   let achievementsSaving = false;
-  let achFilter = 'all';
+  let achFilter = 'daily';
 
   function setModelArchMode(mode) {
     modelArchMode = mode === 'custom' ? 'custom' : 'default';
@@ -611,6 +611,7 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
   function renderAchievements() {
     const data = achievementsData;
     const container = $('achievements-list');
+    const filtersEl = $('ach-filters');
     if (!container) return;
     if (!data) {
       setText('achievements-count', '');
@@ -621,68 +622,96 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     const pinnedList = data.pinned || [];
     const pinnedSet = new Set(pinnedList);
     const maxPinned = data.maxPinned || 3;
+    const grandId = data.grandAchievementId || 'all_achievements';
+    const regularGroups = (data.groups || []).filter((g) => g.id !== 'grand');
+    const validTabs = new Set([...regularGroups.map((g) => g.id), 'unlocked']);
+    if (!validTabs.has(achFilter)) achFilter = regularGroups[0]?.id || 'unlocked';
+
     setText('achievements-count', `${unlockedSet.size} / ${data.catalog.length}`);
-    setText('ach-pinned-hint', `名片展示 ${pinnedList.length} / ${maxPinned}（勾选已解锁成就）`);
-    for (const btn of document.querySelectorAll('#ach-filters button[data-ach-filter]')) {
-      btn.setAttribute('aria-pressed', String(btn.dataset.achFilter === achFilter));
+    setText('ach-pinned-hint', `名片展示 ${pinnedList.length} / ${maxPinned}`);
+
+    if (filtersEl) {
+      const tabs = [
+        ...regularGroups.map((g) => {
+          const allIn = data.catalog.filter((a) => a.group === g.id);
+          const doneIn = allIn.filter((a) => unlockedSet.has(a.id)).length;
+          return { id: g.id, label: g.label, count: `${doneIn}/${allIn.length}` };
+        }),
+        { id: 'unlocked', label: '已解锁', count: String(unlockedSet.size) }
+      ];
+      filtersEl.replaceChildren(...tabs.map((tab) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ach-tab-btn';
+        btn.dataset.achFilter = tab.id;
+        btn.setAttribute('role', 'tab');
+        btn.setAttribute('aria-selected', String(tab.id === achFilter));
+        btn.append(
+          audioElement('span', '', tab.label),
+          audioElement('span', 'ach-tab-count', tab.count)
+        );
+        return btn;
+      }));
     }
 
     renderGrandSealBox(data, unlockedSet);
 
-    const frag = document.createDocumentFragment();
-    let shown = 0;
-    for (const group of data.groups || []) {
-      const items = data.catalog.filter((a) => a.group === group.id && (achFilter === 'all' || unlockedSet.has(a.id)));
-      if (!items.length) continue;
-      shown += items.length;
-      const section = audioElement('section', 'ach-group');
-      const unlockedInGroup = data.catalog.filter((a) => a.group === group.id && unlockedSet.has(a.id)).length;
-      const totalInGroup = data.catalog.filter((a) => a.group === group.id).length;
-      const heading = audioElement('h4', 'ach-group-title', `${group.label} · ${unlockedInGroup}/${totalInGroup}`);
-      const grid = audioElement('div', 'ach-grid');
-      for (const item of items) {
-        const isUnlocked = unlockedSet.has(item.id);
-        const isPinned = pinnedSet.has(item.id);
-        const card = document.createElement('label');
-        card.className = `ach-card${isUnlocked ? ' is-unlocked' : ' is-locked'}${isPinned ? ' is-pinned' : ''}`;
+    const items = achFilter === 'unlocked'
+      ? data.catalog.filter((a) => unlockedSet.has(a.id))
+      : data.catalog.filter((a) => a.group === achFilter && a.id !== grandId);
+
+    if (!items.length) {
+      container.replaceChildren(audioElement('p', 'ach-empty', '还没有已解锁的成就'));
+      return;
+    }
+
+    // Sort unlocked items first within each tab for effortless scanning
+    const sorted = [...items].sort((a, b) => Number(unlockedSet.has(b.id)) - Number(unlockedSet.has(a.id)));
+    const grid = audioElement('div', 'ach-grid');
+    for (const item of sorted) {
+      const isUnlocked = unlockedSet.has(item.id);
+      const isPinned = pinnedSet.has(item.id);
+      const card = document.createElement(isUnlocked ? 'label' : 'div');
+      card.className = `ach-card${isUnlocked ? ' is-unlocked' : ' is-locked'}${isPinned ? ' is-pinned' : ''}`;
+
+      const prog = data.progress?.[item.id] || { current: isUnlocked ? 1 : 0, target: 1 };
+      const body = audioElement('div', 'ach-card-body');
+      const head = audioElement('div', 'ach-card-head');
+      head.append(audioElement('strong', 'ach-name', item.name));
+
+      if (isUnlocked) {
+        const pinWrap = audioElement('span', 'ach-pin-toggle');
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
         checkbox.checked = isPinned;
-        checkbox.disabled = !isUnlocked || achievementsSaving || (!isPinned && pinnedList.length >= maxPinned);
+        checkbox.disabled = achievementsSaving || (!isPinned && pinnedList.length >= maxPinned);
         checkbox.addEventListener('change', () => void toggleAchievementPin(item.id, checkbox.checked));
-        const prog = data.progress?.[item.id] || { current: isUnlocked ? 1 : 0, target: 1 };
-        const body = audioElement('div', 'ach-card-body');
-        const head = audioElement('div', 'ach-card-head');
-        head.append(
-          audioElement('strong', 'ach-name', item.name),
-          audioElement('span', 'ach-progress', `${prog.current}/${prog.target}`)
-        );
-        body.append(head, audioElement('span', 'ach-desc', item.description));
-        if (prog.target > 1) {
-          const pct = Math.min(100, Math.round((prog.current / prog.target) * 100));
-          const bar = audioElement('div', 'ach-bar');
-          const fill = audioElement('span', 'ach-bar-fill');
-          fill.style.width = `${pct}%`;
-          bar.append(fill);
-          body.append(bar);
-        }
-        card.append(checkbox, body);
-        grid.append(card);
+        pinWrap.append(checkbox, audioElement('span', '', isPinned ? '已展示' : '展示'));
+        head.append(pinWrap);
+      } else if (prog.target > 1) {
+        head.append(audioElement('span', 'ach-progress', `${prog.current}/${prog.target}`));
       }
-      section.append(heading, grid);
-      frag.append(section);
+
+      body.append(head, audioElement('span', 'ach-desc', item.description));
+      if (!isUnlocked && prog.target > 1) {
+        const pct = Math.min(100, Math.round((prog.current / prog.target) * 100));
+        const bar = audioElement('div', 'ach-bar');
+        const fill = audioElement('span', 'ach-bar-fill');
+        fill.style.width = `${pct}%`;
+        bar.append(fill);
+        body.append(bar);
+      }
+      card.append(body);
+      grid.append(card);
     }
-    if (!shown) {
-      frag.append(audioElement('p', 'settings-note', '还没有已解锁的成就，先去下一盘棋吧。'));
-    }
-    container.replaceChildren(frag);
+    container.replaceChildren(grid);
   }
 
   function renderGrandSealBox(data, unlockedSet) {
     const box = $('ach-seal-box');
     if (!box) return;
     const grandId = data.grandAchievementId || 'all_achievements';
-    const prog = data.progress?.[grandId] || { current: 0, target: 34 };
+    const prog = data.progress?.[grandId] || { current: 0, target: 39 };
     const seal = data.customSeal || '';
     const unlockedGrand = unlockedSet.has(grandId);
     box.hidden = false;
@@ -690,32 +719,21 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
 
     const head = audioElement('div', 'ach-seal-head');
     head.append(
-      audioElement('strong', 'ach-seal-title', '全满贯专属名片印章'),
-      audioElement('span', 'ach-seal-badge', seal ? '已永久篆刻' : unlockedGrand ? '可篆刻' : `${prog.current} / ${prog.target}`)
+      audioElement('strong', 'ach-seal-title', '全满贯宗师印章'),
+      seal
+        ? audioElement('span', 'pcard-seal', seal)
+        : audioElement('span', 'ach-seal-badge', unlockedGrand ? '可篆刻' : `${prog.current} / ${prog.target}`)
     );
     box.append(head);
 
-    if (seal) {
-      const row = audioElement('div', 'ach-seal-locked');
-      row.append(
-        audioElement('span', 'pcard-seal', seal),
-        audioElement('span', 'settings-note', '已永久刻下，展示在个人名片姓名旁（不可更改）。')
-      );
-      box.append(row);
-      return;
-    }
-
-    if (!unlockedGrand) {
-      box.append(audioElement('p', 'settings-note', `达成其余全部 ${prog.target} 项成就后，可自定义一枚 2～6 字的名片朱文印章（刻下后永久不可更改）。`));
-      return;
-    }
+    if (seal || !unlockedGrand) return;
 
     const row = audioElement('div', 'ach-seal-editor');
     const input = document.createElement('input');
     input.type = 'text';
     input.id = 'ach-seal-input';
     input.maxLength = 6;
-    input.placeholder = '2～6 字，如：绝世臭棋';
+    input.placeholder = '2～6 字专属印章（刻下不可改）';
     input.disabled = achievementsSaving;
     const preview = audioElement('span', 'pcard-seal ach-seal-preview', '印章预览');
     const submitBtn = audioElement('button', 'button button-primary', '永久刻章');
@@ -727,10 +745,7 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     });
     submitBtn.addEventListener('click', () => { void submitCustomSeal(input.value.trim()); });
     row.append(input, preview, submitBtn);
-    box.append(
-      audioElement('p', 'settings-note', '恭喜集齐全部成就！请谨慎输入 2～6 字专属印章，一经刻下永久不可更改。'),
-      row
-    );
+    box.append(row);
   }
 
   async function submitCustomSeal(seal) {
@@ -815,8 +830,8 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     });
     $('ach-filters')?.addEventListener('click', (event) => {
       const btn = event.target.closest('button[data-ach-filter]');
-      if (!btn) return;
-      achFilter = btn.dataset.achFilter === 'unlocked' ? 'unlocked' : 'all';
+      if (!btn?.dataset.achFilter) return;
+      achFilter = btn.dataset.achFilter;
       renderAchievements();
     });
     for (const [id, direction] of [['match-history-prev', -1], ['match-history-next', 1]]) {
@@ -882,7 +897,7 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
       modelLibraryRequest = null;
       matchHistory = null;
       achievementsData = null;
-      achFilter = 'all';
+      achFilter = 'daily';
     }
   };
 }

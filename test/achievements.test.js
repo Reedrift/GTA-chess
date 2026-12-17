@@ -91,7 +91,7 @@ test('achievements auto-unlock, enforce pin rules, and appear on public profile 
   // Initially 0 unlocked
   const initial = await req('/api/achievements');
   assert.equal(initial.status, 200);
-  assert.equal(initial.data.catalog.length, 35);
+  assert.equal(initial.data.catalog.length, 40);
   assert.equal(Object.keys(initial.data.unlocked).length, 0);
 
   // Cannot pin a locked achievement
@@ -150,7 +150,7 @@ test('achievements auto-unlock, enforce pin rules, and appear on public profile 
   // Profile card exposes the pinned achievements and total completion ratio
   const cardRes = await req(`/api/users/${userId}/card`);
   assert.equal(cardRes.status, 200);
-  assert.equal(cardRes.data.card.achievementTotal, 35);
+  assert.equal(cardRes.data.card.achievementTotal, 40);
   assert.ok(cardRes.data.card.achievementUnlocked >= 6);
   assert.deepEqual(
     cardRes.data.card.pinnedAchievements.map((a) => a.id),
@@ -196,5 +196,5 @@ test('achievements auto-unlock, enforce pin rules, and appear on public profile 
   const sealedCard = await friend(`/api/users/${userId}/card`);
   assert.equal(sealedCard.status, 200);
   assert.equal(sealedCard.data.card.customSeal, '绝世臭棋');
-  assert.equal(sealedCard.data.card.achievementUnlocked, 35);
+  assert.equal(sealedCard.data.card.achievementUnlocked, 40);
 });
