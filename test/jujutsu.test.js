@@ -8,7 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { initialBoard } from '../public/rules.js';
+import { initialBoard, inCheck } from '../public/rules.js';
+import { jujutsuLegalDestinations } from '../public/js/jujutsu.js';
 import {
   applyGetoPromotion,
   applyJujutsuCard,
@@ -41,6 +42,29 @@ function emptyBoard() {
 }
 
 const ALL_CARDS = new Set(CARDS.map(c => c.id));
+
+test('Nobara can uncover check but cannot take the enemy general before it can respond', () => {
+  const board = emptyBoard();
+  board[86] = { color: 'red', type: 'k' };
+  board[13] = { color: 'black', type: 'k' };
+  board[9] = { color: 'red', type: 'r' };
+  board[11] = { color: 'black', type: 'r' };
+  const state = makeState(board);
+  assert.equal(inCheck(state.board, 'black'), false);
+
+  const cast = applyJujutsuCard(state, 'red', { cardId: 'nobara', target: 11, ownedCardSet: ALL_CARDS });
+  assert.equal(cast.ok, true);
+  assert.equal(inCheck(state.board, 'black'), true);
+  assert.equal(playJujutsuMove(state, 9, 13).ok, false);
+  assert.equal(jujutsuLegalDestinations(state, 9).includes(13), false);
+
+  const move = playJujutsuMove(state, 9, 10);
+  assert.equal(move.ok, true);
+  assert.equal(move.next.turn, 'black');
+  assert.equal(move.next.check, true);
+  assert.equal(move.next.winner, null);
+  assert.equal(playJujutsuMove({ ...state, ...move.next }, 2, 11).ok, true);
+});
 
 test('jujutsu unit rules: all 12 cards, conflict safeguards, and 5/20/80 gacha pity', () => {
   assert.equal(CARDS.length, 12);
@@ -98,7 +122,7 @@ test('jujutsu unit rules: all 12 cards, conflict safeguards, and 5/20/80 gacha p
     assert.equal(ok.ok, true);
     assert.equal(st.board[31], null);
     assert.equal(st.board[22]?.type, 'r');
-    assert.equal(st.turn, 'black');
+    assert.equal(st.turn, 'red');
   }
 
   // 4. Panda shield blocks capture next turn
@@ -442,7 +466,7 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   for (const cardId of ['gojo', 'maki', 'higuruma', 'inumaki', 'panda']) {
     db.prepare('INSERT OR IGNORE INTO user_cards (user_id, card_id, acquired_at) VALUES (?, ?, ?)').run(redUser.id, cardId, Date.now());
   }
-  for (const cardId of ['sukuna', 'miwa']) {
+  for (const cardId of ['sukuna', 'miwa', 'nobara']) {
     db.prepare('INSERT OR IGNORE INTO user_cards (user_id, card_id, acquired_at) VALUES (?, ?, ?)').run(blackUserRow.id, cardId, Date.now());
   }
   db.close();
@@ -478,12 +502,12 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   assert.deepEqual(blackPeek.data.room.jujutsu.decks.red, []);
 
   const c2 = await black(`/api/rooms/${code}/controller`, 'POST', {
-    kind: 'human', confirm: true, deck: ['sukuna', 'miwa'], version: c1.data.room.version
+    kind: 'human', confirm: true, deck: ['sukuna', 'miwa', 'nobara'], version: c1.data.room.version
   });
   assert.equal(c2.data.room.status, 'playing');
   // Once playing, both players' chosen decks are visible!
   assert.deepEqual(c2.data.room.jujutsu.decks.red, ['gojo', 'maki', 'higuruma', 'inumaki']);
-  assert.deepEqual(c2.data.room.jujutsu.decks.black, ['sukuna', 'miwa']);
+  assert.deepEqual(c2.data.room.jujutsu.decks.black, ['sukuna', 'miwa', 'nobara']);
 
   // Owned card NOT in Red's chosen 4-card deck ('panda') must be rejected (403)!
   const notInDeck = await red(`/api/rooms/${code}/card`, 'POST', { cardId: 'panda', target: 54, version: c2.data.room.version });
@@ -520,9 +544,25 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   assert.equal(mv2.status, 200);
   assert.equal(mv2.data.room.turn, 'black');
 
-  // Black makes a move -> turn passes back to Red, who plays Higuruma to confiscate 1 card from Black's 2-card deck!
-  const bMv1 = await black(`/api/rooms/${code}/move`, 'POST', { from: 27, to: 36, version: mv2.data.room.version });
+  // Black knocks a red pawn back and still gets a normal move before Red can respond.
+  const knockback = await black(`/api/rooms/${code}/card`, 'POST', {
+    cardId: 'nobara', target: 45, version: mv2.data.room.version
+  });
+  assert.equal(knockback.status, 200);
+  assert.equal(knockback.data.room.turn, 'black');
+  assert.equal(knockback.data.room.board[45], null);
+  assert.deepEqual(knockback.data.room.board[54], { type: 'p', color: 'red' });
+  assert.equal(knockback.data.room.jujutsu.cardUsedThisTurn, true);
+  const tooSoon = await red(`/api/rooms/${code}/move`, 'POST', {
+    from: 54, to: 45, version: knockback.data.room.version
+  });
+  assert.equal(tooSoon.status, 409);
+  const bMv1 = await black(`/api/rooms/${code}/move`, 'POST', {
+    from: 27, to: 36, version: knockback.data.room.version
+  });
   assert.equal(bMv1.status, 200);
+  assert.equal(bMv1.data.room.turn, 'red');
+  // Higuruma can confiscate either of Black's two unplayed cards, never the spent Nobara.
   const hig = await red(`/api/rooms/${code}/card`, 'POST', { cardId: 'higuruma', version: bMv1.data.room.version });
   assert.equal(hig.status, 200);
   assert.equal(hig.data.room.jujutsu.sealed.black.length, 1);

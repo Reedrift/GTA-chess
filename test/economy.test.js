@@ -114,10 +114,7 @@ test('economy check-in, achievement rewards, shop purchase/equip, and room emote
   const ci2 = await alice('/api/economy/checkin', 'POST', {});
   assert.equal(ci2.status, 409);
 
-  // 3. Buying an item without enough coins fails with 409; removed board themes fail with 400
-  const tooPoor = await alice('/api/economy/buy', 'POST', { itemType: 'emote', itemId: 'golden_cup' });
-  assert.equal(tooPoor.status, 409);
-
+  // 3. Removed board themes fail with 400
   const removedThemeBuy = await alice('/api/economy/buy', 'POST', { itemType: 'theme', itemId: 'celadon' });
   assert.equal(removedThemeBuy.status, 400);
 
@@ -171,19 +168,24 @@ test('economy check-in, achievement rewards, shop purchase/equip, and room emote
   assert.equal(bobEmote.data.emote.color, 'black');
   assert.ok(userB.id);
 
-  // 6. Seed coins in temp test DB to test purchasing emotes, progressive custom emote slots + GIF upload
+  // 6. Check the catalogue, then buy an emote and two fixed-price custom slots
   assert.equal(econAfterAch.data.economy.themes, undefined);
-  assert.equal(econAfterAch.data.economy.emotes.length, 11);
+  const catalogue = econAfterAch.data.economy.emotes;
+  assert.equal(catalogue.length, 11);
+  assert.equal(catalogue.filter(e => e.price === 0).length, 3);
+  const paidPrices = catalogue.filter(e => e.price > 0).map(e => e.price);
+  assert.equal(Math.min(...paidPrices), 50);
+  assert.equal(Math.max(...paidPrices), 100);
   assert.equal(econAfterAch.data.economy.customSlotCount, 0);
-  assert.equal(econAfterAch.data.economy.nextSlotPrice, 80);
+  assert.equal(econAfterAch.data.economy.nextSlotPrice, 50);
   const dbPath = path.join(directory, 'chess.sqlite');
   const testDb = new DatabaseSync(dbPath);
-  testDb.prepare('UPDATE users SET coins = 260 WHERE id = ?').run(userA.id);
+  testDb.prepare('UPDATE users SET coins = 150 WHERE id = ?').run(userA.id);
   testDb.close();
 
   const buyEmote = await alice('/api/economy/buy', 'POST', { itemType: 'emote', itemId: 'sweat' });
   assert.equal(buyEmote.status, 200);
-  assert.equal(buyEmote.data.economy.coins, 200);
+  assert.equal(buyEmote.data.economy.coins, 100);
 
   const buyEmoteAgain = await alice('/api/economy/buy', 'POST', { itemType: 'emote', itemId: 'sweat' });
   assert.equal(buyEmoteAgain.status, 409);
@@ -193,18 +195,24 @@ test('economy check-in, achievement rewards, shop purchase/equip, and room emote
   const lockedUpload = await alice('/api/custom-emotes/1?label=冲呀', 'POST', tinyGif, 'image/gif');
   assert.equal(lockedUpload.status, 403);
 
-  // Buy slot #1 (80 coins -> 120) and slot #2 (120 coins -> 0), proving progressive slot expansion
+  // Both custom slots cost 50 coins; the next quoted price stays the same.
   const buySlot1 = await alice('/api/economy/buy', 'POST', { itemType: 'slot', itemId: 'next' });
   assert.equal(buySlot1.status, 200);
   assert.equal(buySlot1.data.economy.customSlotCount, 1);
-  assert.equal(buySlot1.data.economy.nextSlotPrice, 120);
-  assert.equal(buySlot1.data.economy.coins, 120);
+  assert.equal(buySlot1.data.economy.nextSlotPrice, 50);
+  assert.equal(buySlot1.data.economy.coins, 50);
 
   const buySlot2 = await alice('/api/economy/buy', 'POST', { itemType: 'slot', itemId: 'next' });
   assert.equal(buySlot2.status, 200);
   assert.equal(buySlot2.data.economy.customSlotCount, 2);
-  assert.equal(buySlot2.data.economy.nextSlotPrice, 160);
+  assert.equal(buySlot2.data.economy.nextSlotPrice, 50);
   assert.equal(buySlot2.data.economy.coins, 0);
+
+  const tooPoor = await alice('/api/economy/buy', 'POST', { itemType: 'emote', itemId: 'golden_cup' });
+  assert.equal(tooPoor.status, 409);
+  const buyGoldenCup = await bob('/api/economy/buy', 'POST', { itemType: 'emote', itemId: 'golden_cup' });
+  assert.equal(buyGoldenCup.status, 200);
+  assert.equal(buyGoldenCup.data.economy.coins, 0);
 
   const uploaded = await alice('/api/custom-emotes/2?label=%E5%86%B2%E5%91%80', 'POST', tinyGif, 'image/gif');
   assert.equal(uploaded.status, 200);

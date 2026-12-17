@@ -37,10 +37,10 @@ export const CARDS = Object.freeze([
     skill: '刍灵咒法',
     tier: 'rare',
     cost: 2,
-    consumesTurn: true,
+    consumesTurn: false,
     targetType: 'enemy_knockback',
     freeDefault: false,
-    description: '占回合：爆破击退 1 枚敌方非将帅子向敌方底线退 1 格。'
+    description: '不占回合：将 1 枚敌方非将帅棋子朝敌方底线击退 1 格，随后己方仍可走子。'
   },
   {
     id: 'panda',
@@ -432,10 +432,7 @@ function makiUnblockedMoves(board, turn) {
   return out;
 }
 
-export function jujutsuLegalDestinations(room, fromIndex) {
-  const board = room.board;
-  const turn = room.turn;
-  const jj = room.jujutsu;
+function jujutsuLegalMoves(board, turn, jj) {
   let base = allLegalMoves(board, turn);
   if (jj?.effects?.maki?.owner === turn) {
     const seen = new Set(base.map(m => m.from * 90 + m.to));
@@ -447,7 +444,10 @@ export function jujutsuLegalDestinations(room, fromIndex) {
       }
     }
   }
-  if (!jj || !base.length) return base.filter(m => m.from === fromIndex).map(m => m.to);
+  if (jj?.cardUsedThisTurn && jj.lastEvent?.cardId === 'nobara' && jj.lastEvent.color === turn) {
+    base = base.filter(m => board[m.to]?.type !== 'k');
+  }
+  if (!jj || !base.length) return base;
   const eff = jj.effects || {};
   const opp = other(turn);
 
@@ -479,7 +479,12 @@ export function jujutsuLegalDestinations(room, fromIndex) {
     });
     if (nonChecking.length) finalMoves = nonChecking;
   }
-  return finalMoves.filter(m => m.from === fromIndex).map(m => m.to);
+  return finalMoves;
+}
+
+export function jujutsuLegalDestinations(room, fromIndex) {
+  return jujutsuLegalMoves(room.board, room.turn, room.jujutsu)
+    .filter(m => m.from === fromIndex).map(m => m.to);
 }
 
 /**
@@ -764,7 +769,14 @@ export function createJujutsuController({
         const copy = board.slice();
         copy[dest] = p;
         copy[i] = null;
-        if (!inCheck(copy, myColor)) out.add(i);
+        if (inCheck(copy, myColor)) continue;
+        const effects = { ...jj?.effects };
+        for (const key of ['miwa', 'panda']) {
+          const effect = effects[key];
+          if (effect?.owner === opp && effect.index === i) effects[key] = { ...effect, index: dest };
+        }
+        const afterKnockback = { ...jj, effects, cardUsedThisTurn: true, lastEvent: { cardId: card.id, color: myColor } };
+        if (jujutsuLegalMoves(copy, myColor, afterKnockback).length) out.add(i);
       }
     } else if (card.targetType === 'mai_pawn_spawn') {
       const pawnCount = board.filter(p => p && p.color === myColor && p.type === 'p').length;
@@ -818,7 +830,7 @@ export function createJujutsuController({
     let prompt = '';
     if (card.id === 'miwa') prompt = '点击 1 枚己方非将帅棋子，挂载「简易领域」反斩';
     else if (card.id === 'inumaki') prompt = '点击 1 枚敌方非将帅棋子，施加咒言「别动」定身';
-    else if (card.id === 'nobara') prompt = '点击 1 枚敌方非将帅棋子，发动「刍灵咒法」向后击退 1 格';
+    else if (card.id === 'nobara') prompt = '点击 1 枚敌方非将帅棋子向后击退 1 格，发动后仍轮到你走棋';
     else if (card.id === 'panda') prompt = '点击 1 枚己方非将帅棋子，施加「铁躯护体」';
     else if (card.id === 'mai') prompt = '点击己方半场高亮兵线空位，构筑 1 枚己方兵/卒';
     else if (card.id === 'sukuna') prompt = '点击 1 枚敌方非将帅棋子，发动「伏魔御厨子」直接斩除';
