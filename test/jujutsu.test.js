@@ -9,7 +9,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { initialBoard, inCheck } from '../public/rules.js';
-import { jujutsuLegalDestinations } from '../public/js/jujutsu.js';
+import { jujutsuHandForSide, jujutsuLegalDestinations } from '../public/js/jujutsu.js';
 import {
   applyGetoPromotion,
   applyJujutsuCard,
@@ -42,6 +42,53 @@ function emptyBoard() {
 }
 
 const ALL_CARDS = new Set(CARDS.map(c => c.id));
+
+test('same-name starter copies are played and confiscated one slot at a time', () => {
+  const state = makeState();
+  state.jujutsu.decks.red = ['maki', 'maki', 'maki'];
+  state.jujutsu.decks.black = ['higuruma'];
+  const cast = (color, cardId, starterSlot) => applyJujutsuCard(state, color, {
+    cardId, starterSlot, ownedCardSet: ALL_CARDS, oppOwnedCardSet: ALL_CARDS
+  });
+  const move = (from, to) => {
+    const result = playJujutsuMove(state, from, to);
+    assert.equal(result.ok, true);
+    Object.assign(state, result.next);
+  };
+  const display = ply => jujutsuHandForSide({ ...state, myColor: 'red' }, 'red', ply);
+
+  assert.equal(cast('red', 'maki', 2).ok, true);
+  assert.deepEqual(display().map(entry => entry.state), ['ready', 'ready', 'played']);
+  move(54, 45);
+  assert.equal(cast('black', 'higuruma', 0).ok, true);
+  const afterConfiscation = display();
+  assert.equal(afterConfiscation.filter(entry => entry.state === 'sealed').length, 1);
+  const sealed = afterConfiscation.find(entry => entry.state === 'sealed');
+  const open = afterConfiscation.find(entry => entry.state === 'ready');
+  assert.equal(afterConfiscation[2].state, 'played');
+  move(27, 36);
+  assert.equal(cast('red', 'maki', sealed.starterSlot).ok, false);
+  assert.equal(cast('red', 'maki', 2).ok, false);
+  // Older clients may omit the slot: the only remaining copy is selected.
+  assert.equal(cast('red', 'maki').ok, true);
+  assert.equal(display()[open.starterSlot].state, 'played');
+  assert.deepEqual(display(1).map(entry => entry.state), ['ready', 'ready', 'played']);
+  assert.equal(display(2)[open.starterSlot].state, 'ready');
+});
+
+test('starter and reinforcement copies share one SSR allowance in either activation order', () => {
+  for (const [first, second] of [['starter', 'reinforcement'], ['reinforcement', 'starter']]) {
+    const state = makeState();
+    state.jujutsu.decks.red = ['gojo'];
+    state.jujutsu.reinforcements = { red: { cardId: 'gojo', grantedAtPly: 0, usedAtPly: null } };
+    const play = source => applyJujutsuCard(state, 'red', { cardId: 'gojo', source, ownedCardSet: ALL_CARDS });
+    assert.equal(play(first).ok, true);
+    assert.deepEqual(jujutsuHandForSide({ ...state, myColor: 'red' }, 'red').map(entry => entry.state),
+      first === 'starter' ? ['played', 'limit'] : ['limit', 'played']);
+    state.jujutsu.cardUsedThisTurn = false;
+    assert.match(play(second).error, /特级/);
+  }
+});
 
 test('Nobara can uncover check but cannot take the enemy general before it can respond', () => {
   const board = emptyBoard();
@@ -439,6 +486,9 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
 
   const red = client(origin);
   const black = client(origin);
+  const slotsModule = await red('/js/jujutsu-slots.js');
+  assert.equal(slotsModule.status, 200);
+  assert.match(slotsModule.contentType, /javascript/);
   const redUser = await registerUser(red, mailPath, 'jjred@example.com', '五条红');
   await registerUser(black, mailPath, 'jjblack@example.com', '宿傩黑');
 
@@ -492,9 +542,18 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
     kind: 'human', confirm: true, deck: ['gojo', 'maki', 'higuruma', 'inumaki', 'panda'], version: joined.data.room.version
   });
   assert.equal(tooMany.status, 400);
+  const repeatedOverflow = await red(`/api/rooms/${code}/controller`, 'POST', {
+    kind: 'human', confirm: true, deck: Array(5).fill('maki'), version: joined.data.room.version
+  });
+  assert.equal(repeatedOverflow.status, 400);
+  const repeatedSsr = await red(`/api/rooms/${code}/controller`, 'POST', {
+    kind: 'human', confirm: true, deck: ['gojo', 'gojo'], version: joined.data.room.version
+  });
+  assert.equal(repeatedSsr.status, 400);
+  assert.match(repeatedSsr.data.error, /特级/);
 
   const c1 = await red(`/api/rooms/${code}/controller`, 'POST', {
-    kind: 'human', confirm: true, deck: ['gojo', 'maki', 'higuruma', 'inumaki'], version: joined.data.room.version
+    kind: 'human', confirm: true, deck: ['gojo', 'maki', 'higuruma', 'maki'], version: joined.data.room.version
   });
   assert.equal(c1.status, 200);
   // Before game starts, opponent's deck must stay hidden during setup!
@@ -506,7 +565,7 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   });
   assert.equal(c2.data.room.status, 'playing');
   // Once playing, both players' chosen decks are visible!
-  assert.deepEqual(c2.data.room.jujutsu.decks.red, ['gojo', 'maki', 'higuruma', 'inumaki']);
+  assert.deepEqual(c2.data.room.jujutsu.decks.red, ['gojo', 'maki', 'higuruma', 'maki']);
   assert.deepEqual(c2.data.room.jujutsu.decks.black, ['sukuna', 'miwa', 'nobara']);
 
   // Owned card NOT in Red's chosen 4-card deck ('panda') must be rejected (403)!
@@ -604,4 +663,80 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   assert.equal(blackAch.data.progress.games_50.current, 0);
   assert.equal(blackAch.data.progress.losses_30.current, 0);
   assert.equal(blackAch.data.progress.loss_streak_8.current, 0);
+
+  // Start late in a separate match and cross the threshold with Black's double move.
+  const spectator = client(origin);
+  await registerUser(spectator, mailPath, 'jjwatch@example.com', '观棋');
+  const late = (await red('/api/rooms', 'POST', { color: 'red', mode: 'jujutsu' })).data.room;
+  const route = `/api/rooms/${late.code}`;
+  assert.equal((await red(`${route}/settings`, 'POST', { allowSpectators: true, publicRecruiting: false })).status, 200);
+  const lateJoin = (await black(`${route}/join`, 'POST', {})).data.room;
+  const lateRed = (await red(`${route}/controller`, 'POST', {
+    kind: 'human', deck: ['maki'], version: lateJoin.version
+  })).data.room;
+  const lateDb = new DatabaseSync(dbPath);
+  lateDb.prepare('INSERT OR IGNORE INTO user_cards (user_id, card_id, acquired_at) VALUES (?, ?, ?)').run(blackUserRow.id, 'gojo', Date.now());
+  const lateBlack = (await black(`${route}/controller`, 'POST', {
+    kind: 'human', deck: ['gojo'], version: lateRed.version
+  })).data.room;
+  assert.equal(lateBlack.status, 'playing');
+  const readState = lateDb.prepare('SELECT state FROM rooms WHERE code=?');
+  const writeState = lateDb.prepare('UPDATE rooms SET state=? WHERE code=?');
+  const nearRound30 = JSON.parse(readState.get(late.code).state);
+  nearRound30.history = Array.from({ length: 57 }, (_, i) => ({
+    color: i % 2 ? 'black' : 'red', position: `fixture:${i}`, check: false, captured: null
+  }));
+  nearRound30.turn = 'black';
+  nearRound30.jujutsu.used.red = ['maki'];
+  writeState.run(JSON.stringify(nearRound30), late.code);
+
+  const before = await black(`${route}/card`, 'POST', { cardId: 'gojo', version: lateBlack.version });
+  assert.equal(before.status, 200);
+  assert.deepEqual(before.data.room.jujutsu.reinforcements, { red: null, black: null });
+  const first = await black(`${route}/move`, 'POST', { from: 27, to: 36, version: before.data.room.version });
+  assert.equal(first.status, 200);
+  assert.equal(first.data.room.turn, 'black');
+  assert.deepEqual(first.data.room.jujutsu.reinforcements, { red: null, black: null });
+  const second = await black(`${route}/move`, 'POST', { from: 29, to: 38, version: first.data.room.version });
+  assert.equal(second.status, 200);
+  assert.equal(second.data.room.turn, 'red');
+  const grantPly = second.data.room.history.length;
+  const blackGrant = second.data.room.jujutsu.reinforcements.black;
+  assert.equal(blackGrant.grantedAtPly, grantPly);
+  assert.notEqual(CARDS.find(c => c.id === blackGrant.cardId)?.tier, 'ssr');
+  assert.equal(second.data.room.jujutsu.reinforcements.red, null);
+
+  const firstRedView = await red(route);
+  assert.ok(firstRedView.data.room.jujutsu.reinforcements.red.cardId);
+  assert.equal(firstRedView.data.room.jujutsu.reinforcements.black, null);
+  const firstSpectatorView = await spectator(route);
+  assert.equal(firstSpectatorView.status, 200);
+  assert.deepEqual(firstSpectatorView.data.room.jujutsu.reinforcements, { red: null, black: null });
+  assert.ok(firstSpectatorView.data.room.history.every(step => !step.jjSnap?.reinforcements));
+
+  // Pin this one random test draw to the same name as Red's already-used starter.
+  const sameCard = JSON.parse(readState.get(late.code).state);
+  sameCard.jujutsu.reinforcements.red.cardId = 'maki';
+  writeState.run(JSON.stringify(sameCard), late.code);
+  lateDb.close();
+  const redView = await red(route);
+  assert.equal(jujutsuHandForSide(redView.data.room, 'red', grantPly - 1).length, 1);
+  assert.deepEqual(jujutsuHandForSide(redView.data.room, 'red').map(entry => entry.state), ['played', 'ready']);
+  const notStarterAgain = await red(`${route}/card`, 'POST', { cardId: 'maki', version: redView.data.room.version });
+  assert.equal(notStarterAgain.status, 409);
+  const played = await red(`${route}/card`, 'POST', {
+    cardId: 'maki', source: 'reinforcement', version: redView.data.room.version
+  });
+  assert.equal(played.status, 200);
+  const revealed = (await spectator(route)).data.room;
+  assert.equal(revealed.jujutsu.reinforcements.red.cardId, 'maki');
+  assert.equal(revealed.jujutsu.reinforcements.black, null);
+  assert.equal(revealed.history.at(-1).cardSource, 'reinforcement');
+  assert.deepEqual(jujutsuHandForSide(revealed, 'red', grantPly).map(entry => entry.state), ['played']);
+  assert.deepEqual(jujutsuHandForSide(revealed, 'red').map(entry => entry.state), ['played', 'played']);
+  const finalRed = await red(`${route}/move`, 'POST', { from: 54, to: 45, version: played.data.room.version });
+  assert.equal(finalRed.status, 200);
+  const finalBlack = await black(`${route}/move`, 'POST', { from: 31, to: 40, version: finalRed.data.room.version });
+  assert.equal(finalBlack.status, 200);
+  assert.deepEqual(finalBlack.data.room.jujutsu.reinforcements.black, blackGrant);
 });

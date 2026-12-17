@@ -382,10 +382,10 @@ function renderController() {
   const wagerNote = $('setup-wager-note');
   if (wagerNote) {
     if (isJujutsu && isWager) {
-      wagerNote.textContent = `娱乐模式 · 彩头 ${room.wager} 偷偷币（开局前自选最多 4 张卡牌、特级最多 1 张；双方确认后冻结彩头并开局）`;
+      wagerNote.textContent = `娱乐模式 · 彩头 ${room.wager} 偷偷币（最多 4 张起手牌，第 30 回合补充 1 张暗牌；双方确认后冻结彩头并开局）`;
       wagerNote.hidden = false;
     } else if (isJujutsu) {
-      wagerNote.textContent = '娱乐模式（仅限双方亲自下棋；开局前自选最多 4 张卡牌，特级最多 1 张，开局后双方剩余手牌互相可见）';
+      wagerNote.textContent = '娱乐模式（仅限双方亲自下棋；最多 4 张起手牌，开局后公开；第 30 回合各补充 1 张暗牌）';
       wagerNote.hidden = false;
     } else if (isWager) {
       wagerNote.textContent = `本局彩头：${room.wager} 偷偷币（仅限双方亲自下棋，均确认后冻结彩头并开局）`;
@@ -436,7 +436,7 @@ function renderController() {
     setText('controller-help', myReady
       ? '你已确认，等待对方点击「确认开局」。'
       : isJujutsu
-        ? '选好本局携带的卡牌（最多 4 张，可不选）后点击「确认开局」，双方均确认后正式开局。'
+        ? '用「＋」「−」选择起手牌数量，最多 4 张，特级最多 1 张。双方确认后开局。'
         : '彩头局仅限双方亲自下棋，双方均确认后冻结彩头并开局。');
   } else if (!oppPicked) {
     confirmBtn.textContent = myReady ? '等待对方确认…' : '确认开局';

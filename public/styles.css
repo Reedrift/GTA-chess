@@ -685,6 +685,29 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   background: rgba(16, 185, 129, .92);
   color: #fff;
 }
+.setup-deck-tile {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.setup-deck-quantity {
+  display: grid;
+  grid-template-columns: minmax(34px, 1fr) auto minmax(34px, 1fr);
+  gap: 6px;
+  align-items: center;
+  text-align: center;
+}
+.setup-deck-quantity .button {
+  min-height: 34px;
+  padding: 2px 6px;
+  font-size: 18px;
+  line-height: 1;
+}
+.setup-deck-quantity-value {
+  min-width: 1ch;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 @media (max-width: 680px) {
   .setup-deck-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
@@ -2930,6 +2953,20 @@ select:disabled { opacity: .6; cursor: not-allowed; background: var(--surface-su
 .jj-hand-row-grid .jj-card {
   width: 100%;
   height: auto;
+}
+.jj-hand-row-grid .jj-card.is-spent .jj-card-art img {
+  filter: grayscale(.85) brightness(.52);
+}
+.jj-hand-row-grid .jj-card.is-spent .jj-card-foil,
+.jj-hand-row-grid .jj-card.is-spent .jj-card-prism {
+  display: none;
+}
+.jj-hand-row-grid .jj-card.is-spent {
+  background: linear-gradient(145deg, #475569, #1e293b 50%, #334155);
+  box-shadow: none;
+}
+@media (min-width: 641px) {
+  .jj-hand-row-grid.has-five-cards { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 .jj-hand-row-empty {
   grid-column: 1 / -1;
