@@ -1,21 +1,21 @@
 import { allLegalMoves, inCheck, playMove } from '../rules.js';
 import { $, other, side, svgNS } from './dom.js';
+import { CARD_PLAY_COSTS } from './jujutsu-prices.js';
 import { starterSlotStates } from './jujutsu-slots.js';
 
 export const CARD_TIERS = Object.freeze({
-  rare: { id: 'rare', label: '二级', short: '二级', cost: 2, dupPropCount: 1 },
-  sr: { id: 'sr', label: '一级', short: '一级', cost: 5, dupPropCount: 1 },
-  ssr: { id: 'ssr', label: '特级', short: '特级', cost: 10, dupPropCount: 3 }
+  rare: { id: 'rare', label: '二级', short: '二级', cost: CARD_PLAY_COSTS.rare, dupPropCount: 1 },
+  sr: { id: 'sr', label: '一级', short: '一级', cost: CARD_PLAY_COSTS.sr, dupPropCount: 1 },
+  ssr: { id: 'ssr', label: '特级', short: '特级', cost: CARD_PLAY_COSTS.ssr, dupPropCount: 3 }
 });
 
 export const CARDS = Object.freeze([
-  // 二级（5 张 · 2 币）
+  // 二级
   {
     id: 'miwa',
     character: '三轮霞',
     skill: '简易领域',
     tier: 'rare',
-    cost: 2,
     consumesTurn: false,
     targetType: 'own_non_king',
     freeDefault: false,
@@ -26,7 +26,6 @@ export const CARDS = Object.freeze([
     character: '狗卷棘',
     skill: '咒言·别动',
     tier: 'rare',
-    cost: 2,
     consumesTurn: false,
     targetType: 'enemy_non_king',
     freeDefault: false,
@@ -37,7 +36,6 @@ export const CARDS = Object.freeze([
     character: '钉崎野蔷薇',
     skill: '刍灵咒法',
     tier: 'rare',
-    cost: 2,
     consumesTurn: false,
     targetType: 'enemy_knockback',
     freeDefault: false,
@@ -48,7 +46,6 @@ export const CARDS = Object.freeze([
     character: '熊猫',
     skill: '铁躯护体',
     tier: 'rare',
-    cost: 2,
     consumesTurn: false,
     targetType: 'own_non_king',
     freeDefault: false,
@@ -59,19 +56,17 @@ export const CARDS = Object.freeze([
     character: '禅院真依',
     skill: '构筑术式',
     tier: 'rare',
-    cost: 2,
     consumesTurn: true,
     targetType: 'mai_pawn_spawn',
     freeDefault: false,
     description: '占回合：在己方半场兵线空位构筑 1 枚兵/卒（盘面不足 5 枚可用）。'
   },
-  // 一级（4 张 · 5 币）
+  // 一级
   {
     id: 'maki',
     character: '禅院真希',
     skill: '天与咒缚',
     tier: 'sr',
-    cost: 5,
     consumesTurn: false,
     targetType: 'none',
     freeDefault: false,
@@ -82,7 +77,6 @@ export const CARDS = Object.freeze([
     character: '东堂葵',
     skill: '不义游戏',
     tier: 'sr',
-    cost: 5,
     consumesTurn: true,
     targetType: 'swap_own_two',
     freeDefault: false,
@@ -93,7 +87,6 @@ export const CARDS = Object.freeze([
     character: '伏黑惠',
     skill: '影遁',
     tier: 'sr',
-    cost: 5,
     consumesTurn: true,
     targetType: 'own_to_own_half_empty',
     freeDefault: false,
@@ -104,19 +97,17 @@ export const CARDS = Object.freeze([
     character: '日车宽见',
     skill: '没收',
     tier: 'sr',
-    cost: 5,
     consumesTurn: false,
     targetType: 'none',
     freeDefault: false,
     description: '随机封印对手 1 张未发动的起手牌，本局不可再用。'
   },
-  // 特级（3 张 · 10 币）
+  // 特级
   {
     id: 'geto',
     character: '夏油杰',
     skill: '咒灵操术',
     tier: 'ssr',
-    cost: 10,
     consumesTurn: false,
     targetType: 'none',
     freeDefault: false,
@@ -127,7 +118,6 @@ export const CARDS = Object.freeze([
     character: '五条悟',
     skill: '无量空处',
     tier: 'ssr',
-    cost: 10,
     consumesTurn: false,
     targetType: 'none',
     freeDefault: false,
@@ -138,13 +128,12 @@ export const CARDS = Object.freeze([
     character: '两面宿傩',
     skill: '伏魔御厨子',
     tier: 'ssr',
-    cost: 10,
     consumesTurn: true,
     targetType: 'enemy_non_king',
     freeDefault: false,
     description: '占回合：直接斩除任意 1 枚敌方非将帅棋子（不触发反斩）。'
   }
-]);
+].map(card => ({ ...card, cost: CARD_PLAY_COSTS[card.tier] })));
 
 export const PROPS = Object.freeze([
   { id: 'egg', tier: 'rare', category: 'throw', name: '扔臭鸡蛋', subtitle: '砸向对手将帅' },

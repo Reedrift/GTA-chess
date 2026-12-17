@@ -489,6 +489,9 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   const slotsModule = await red('/js/jujutsu-slots.js');
   assert.equal(slotsModule.status, 200);
   assert.match(slotsModule.contentType, /javascript/);
+  const pricesModule = await red('/js/jujutsu-prices.js');
+  assert.equal(pricesModule.status, 200);
+  assert.match(pricesModule.contentType, /javascript/);
   const redUser = await registerUser(red, mailPath, 'jjred@example.com', '五条红');
   await registerUser(black, mailPath, 'jjblack@example.com', '宿傩黑');
 
@@ -576,11 +579,11 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   const notInDeck = await red(`/api/rooms/${code}/card`, 'POST', { cardId: 'panda', target: 54, version: c2.data.room.version });
   assert.equal(notInDeck.status, 403);
 
-  // Red activates Gojo (10 coins, double-move + Limitless shield)
+  // Red activates Gojo (5 coins, double-move + Limitless shield)
   const cast = await red(`/api/rooms/${code}/card`, 'POST', { cardId: 'gojo', version: c2.data.room.version });
   assert.equal(cast.status, 200);
   assert.equal(cast.data.room.jujutsu.extraMovesRemaining, 1);
-  assert.equal(cast.data.economy.coins, coinsAfterGacha - 10);
+  assert.equal(cast.data.economy.coins, coinsAfterGacha - 5);
   // Instant card activations are recorded in history with board + jujutsu effect snapshots for 棋谱 replay
   assert.equal(cast.data.room.history.length, 1);
   assert.equal(cast.data.room.history[0].cardId, 'gojo');
@@ -608,10 +611,12 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   assert.equal(mv2.data.room.turn, 'black');
 
   // Black knocks a red pawn back and still gets a normal move before Red can respond.
+  const blackCoins = (await black('/api/economy')).data.economy.coins;
   const knockback = await black(`/api/rooms/${code}/card`, 'POST', {
     cardId: 'nobara', target: 45, version: mv2.data.room.version
   });
   assert.equal(knockback.status, 200);
+  assert.equal(knockback.data.economy.coins, blackCoins - 2);
   assert.equal(knockback.data.room.turn, 'black');
   assert.equal(knockback.data.room.board[45], null);
   assert.deepEqual(knockback.data.room.board[54], { type: 'p', color: 'red' });
@@ -628,6 +633,7 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   // Higuruma can confiscate either of Black's two unplayed cards, never the spent Nobara.
   const hig = await red(`/api/rooms/${code}/card`, 'POST', { cardId: 'higuruma', version: bMv1.data.room.version });
   assert.equal(hig.status, 200);
+  assert.equal(hig.data.economy.coins, cast.data.economy.coins - 3);
   assert.equal(hig.data.room.jujutsu.sealed.black.length, 1);
   assert.ok(['sukuna', 'miwa'].includes(hig.data.room.jujutsu.sealed.black[0]));
 
