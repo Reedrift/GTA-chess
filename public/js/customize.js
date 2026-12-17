@@ -7,6 +7,7 @@ import { BLANK_FACE, FONT_BY_ID, FONT_PRESETS, makePiece, normalizeFace, ROLE_NA
 const EFFECTS = { capture: '吃子声', captured: '被吃声' };
 const RESULTS = { win: '胜利声', loss: '落败声' };
 const MUSIC = { background: '背景音乐' };
+const MODEL_NAME_LIMIT = 20;
 const MAX_MODEL_BYTES = 10 * 1024 * 1024;
 const MAX_SPEC_BYTES = 256 * 1024;
 const rateFormat = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 });
@@ -14,7 +15,7 @@ const matchDate = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-
 const matchOutcomes = { win: '胜', draw: '和', loss: '负' };
 const soundRoleName = (type) => type === 'result' ? '胜负' : type === 'music' ? MUSIC.background : ROLE_NAMES[type];
 
-export function createCustomizeController({ getState, setUser, onRenderAccount, onModelsUpdated, onOpenChallenge, onSessionError }) {
+export function createCustomizeController({ getState, setUser, onRenderAccount, onModelsUpdated, onModelsChanged, onOpenChallenge, onSessionError }) {
   const soundSlots = new Map();
   const stagedSounds = new Map();
   let profileSaving = false;
@@ -386,11 +387,51 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     if ($('history-settings').open) openMatchHistory();
   }
 
+  function editModelName(model, item, title, actions) {
+    setText('models-error', '');
+    setText('models-message', '');
+    const editor = audioElement('form', 'model-edit-row field');
+    const input = audioElement('input', 'model-edit-input');
+    input.value = model.name;
+    input.setAttribute('aria-label', `模型「${model.name}」的新名称`);
+    const save = audioElement('button', 'button button-primary', '保存');
+    save.type = 'submit';
+    const cancel = audioElement('button', 'button button-secondary', '取消');
+    const error = audioElement('p', 'form-error model-edit-error');
+    error.setAttribute('role', 'alert');
+    error.hidden = true;
+    const restore = () => {
+      editor.remove();
+      title.hidden = actions.hidden = false;
+      actions.querySelector('.model-rename').focus({ preventScroll: true });
+    };
+    cancel.addEventListener('click', restore);
+    editor.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !event.isComposing) {
+        event.preventDefault();
+        restore();
+      }
+    });
+    editor.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const name = input.value.trim();
+      if (!name || glyphCount(name) > MODEL_NAME_LIMIT) {
+        error.textContent = `请输入模型名称，最多 ${MODEL_NAME_LIMIT} 个字。`;
+        error.hidden = false;
+        input.focus();
+        return;
+      }
+      if (name === model.name) return restore();
+      void saveModelChange(() => api(`/models/${model.id}`, 'PATCH', { name }), '模型名称已更新。', { modelId: model.id });
+    });
+    title.hidden = actions.hidden = true;
+    editor.append(input, save, cancel, error);
+    item.prepend(editor);
+    input.select();
+  }
+
   function renderModelLibrary() {
     const panel = $('models-list');
-    const active = document.activeElement;
-    const focusModel = panel.contains(active) ? active.dataset.modelId : null;
-    const hasFocus = panel.contains(active);
     const items = modelLibrary?.models ?? [];
     setText('models-count', modelLibrary ? `${items.length} / ${modelLibrary.limit}` : '');
     $('model-upload').disabled = modelSaving || !!modelLibraryRequest || (modelLibrary && items.length >= modelLibrary.limit);
@@ -407,6 +448,12 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
           const archLabel = model.architecture === 'custom-graph-v1' ? '自定义' : model.architecture;
           title.append(audioElement('span', 'model-arch-tag', archLabel));
         }
+        const actions = audioElement('div', 'model-actions');
+        const rename = audioElement('button', 'button button-secondary model-rename', '重命名');
+        rename.disabled = modelSaving || !!modelLibraryRequest;
+        rename.dataset.modelId = model.id;
+        rename.setAttribute('aria-label', `重命名模型 ${model.name}`);
+        rename.addEventListener('click', () => editModelName(model, item, title, actions));
         const remove = audioElement('button', 'button button-secondary model-remove', '删除');
         remove.type = 'button';
         remove.disabled = modelSaving || !!modelLibraryRequest;
@@ -420,13 +467,10 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
           const rate = total ? rateFormat.format(wins / total) : '—';
           stats.append(audioElement('dt', color, side(color)), audioElement('dd', '', `${wins} 胜 · ${draws} 和 · ${losses} 负 · 胜率 ${rate}`));
         }
-        item.append(title, remove, stats);
+        actions.append(rename, remove);
+        item.append(title, actions, stats);
         return item;
       }));
-    }
-    if (hasFocus && !modelSaving && !modelLibraryRequest) {
-      const target = [...panel.querySelectorAll('[data-model-id]')].find((button) => button.dataset.modelId === focusModel);
-      (target ?? $('model-name')).focus({ preventScroll: true });
     }
     onModelsUpdated();
   }
@@ -452,7 +496,7 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     return request;
   }
 
-  async function saveModelChange(operation, message, { removeId } = {}) {
+  async function saveModelChange(operation, message, { modelId, removing = false } = {}) {
     const { user } = getState();
     if (!user || modelSaving || modelLibraryRequest) return;
     const id = user.id;
@@ -464,16 +508,17 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
       const data = await operation();
       if (getState().user?.id !== id) return;
       modelLibrary = data;
-      if (removeId) invalidateMatchHistory();
-      else $('model-form').reset();
+      if (removing) invalidateMatchHistory();
+      if (!modelId) $('model-form').reset();
+      onModelsChanged();
       setText('models-message', message);
     } catch (error) {
       if (getState().user?.id === id && !onSessionError(error)) setText('models-error', friendly(error));
     } finally {
       modelSaving = false;
       renderModelLibrary();
-      if (removeId && $('customize-dialog').open) {
-        const button = [...$('models-list').querySelectorAll('[data-model-id]')].find((node) => node.dataset.modelId === removeId);
+      if (modelId && $('models-dialog').open) {
+        const button = $('models-list').querySelector(`[data-model-id="${modelId}"]`);
         (button ?? $('model-name')).focus({ preventScroll: true });
       }
     }
@@ -484,8 +529,8 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     const name = $('model-name').value.trim();
     const file = $('model-file').files[0];
     const isCustom = modelArchMode === 'custom';
-    if (!name || glyphCount(name) > 12) {
-      setText('models-error', '请输入模型名称，最多 12 个字。');
+    if (!name || glyphCount(name) > MODEL_NAME_LIMIT) {
+      setText('models-error', `请输入模型名称，最多 ${MODEL_NAME_LIMIT} 个字。`);
       $('model-name').focus();
       return;
     }
@@ -519,7 +564,18 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
 
   async function deleteModel(model) {
     if (!window.confirm(`删除模型「${model.name}」？\n\n使用该模型的对局记录和回放会从双方的战绩中一并删除，无法恢复。`)) return;
-    await saveModelChange(() => api(`/models/${model.id}`, 'DELETE'), '模型及相关对局记录已删除。', { removeId: model.id });
+    await saveModelChange(() => api(`/models/${model.id}`, 'DELETE'), '模型及相关对局记录已删除。', { modelId: model.id, removing: true });
+  }
+
+  function openModels() {
+    const { user, view } = getState();
+    if (!user || view !== 'leaderboard') return;
+    setText('models-error', '');
+    setText('models-message', '');
+    dialog('models-dialog');
+    void loadModelLibrary().catch((error) => {
+      if ($('models-dialog').open && !onSessionError(error)) setText('models-error', friendly(error));
+    });
   }
 
   async function saveSkin(event) {
@@ -566,7 +622,7 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     }
   }
 
-  function open({ models = false, records = false } = {}) {
+  function open({ records = false } = {}) {
     const { user, view } = getState();
     if (!user || view !== 'lobby') return;
     $('piece-settings').open = false;
@@ -589,22 +645,14 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     renderSoundSlots();
     onRenderAccount();
     setText('customize-error', '');
-    setText('models-error', '');
-    setText('models-message', '');
     dialog('customize-dialog');
-    if (models || records) {
+    if (records) {
       $('audio-settings').open = false;
-      if (records) $('models-settings').open = false;
-      const section = $(records ? 'history-settings' : 'models-settings');
-      section.open = true;
-      const summary = section.querySelector('summary');
+      const summary = $('history-settings').querySelector('summary');
       summary.focus({ preventScroll: true });
       summary.scrollIntoView({ block: 'center' });
+      openMatchHistory({ restorePosition: true });
     }
-    if (records) openMatchHistory({ restorePosition: true });
-    void loadModelLibrary().catch((error) => {
-      if ($('customize-dialog').open && !onSessionError(error)) setText('models-error', friendly(error));
-    });
     void loadAchievements({ silent: true });
   }
 
@@ -846,7 +894,7 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
       const link = event.target.closest('a');
       if (!link || event.defaultPrevented || event.button !== 0
         || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      if (profileSaving || modelSaving) { event.preventDefault(); return; }
+      if (profileSaving) { event.preventDefault(); return; }
       const challengeId = link.dataset.challengeId;
       if (challengeId && onOpenChallenge) {
         event.preventDefault();
@@ -863,12 +911,13 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     $('preset-ppt').addEventListener('click', () => setSkin(TOU));
     $('preset-tian').addEventListener('click', () => setSkin(TIAN));
     $('customize-dialog').addEventListener('cancel', (event) => {
-      if (profileSaving || modelSaving) event.preventDefault();
+      if (profileSaving) event.preventDefault();
     });
+    $('models-dialog').addEventListener('cancel', (event) => { if (modelSaving) event.preventDefault(); });
     $('customize-dialog').addEventListener('close', () => {
       matchHistory = null;
       const url = new URL(location.href);
-      if (['models', 'history'].includes(url.searchParams.get('settings'))) {
+      if (url.searchParams.get('settings') === 'history') {
         url.searchParams.delete('settings');
         history.replaceState(null, '', url);
       }
@@ -879,12 +928,20 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
       for (const slot of soundSlots.values()) slot.validating = null;
       renderSoundSlots();
     });
+    $('models-dialog').addEventListener('close', () => {
+      const url = new URL(location.href);
+      if (url.searchParams.get('settings') === 'models') {
+        url.searchParams.delete('settings');
+        history.replaceState(null, '', url);
+      }
+    });
   }
 
   return {
     setup,
     bind,
     open,
+    openModels,
     setDefaultSounds: (value) => { defaultSounds = value || {}; renderSoundSlots(); },
     renderSoundSlots,
     availableModels,
@@ -895,6 +952,8 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     resetSession: () => {
       modelLibrary = null;
       modelLibraryRequest = null;
+      $('model-form').reset();
+      setModelArchMode('default');
       matchHistory = null;
       achievementsData = null;
       achFilter = 'daily';

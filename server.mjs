@@ -33,6 +33,8 @@ import {
   MODEL_SPEC_MAX_BYTES
 } from './xiaozu-model.mjs';
 
+const MODEL_NAME_LIMIT = 20;
+
 const base = dirname(fileURLToPath(import.meta.url));
 const config = loadConfig(base);
 const smtp = config.smtpUrl && (await import('nodemailer')).default.createTransport(config.smtpUrl);
@@ -54,7 +56,7 @@ async function handleModelRoute(req, url, user) {
     auth.requireUser(user);
     if (method === 'GET') return store.modelList(user.id);
     auth.limit('model-upload:' + user.id, 30, 15 * 60_000);
-    const name = shortText(url.searchParams.get('name'), 12, '模型名');
+    const name = shortText(url.searchParams.get('name'), MODEL_NAME_LIMIT, '模型名');
     if (store.stmts.modelCount.get(user.id).n >= config.maxModels) fail(409, '最多同时保存 10 个模型。');
 
     const archParam = (url.searchParams.get('architecture') || '').trim();
@@ -134,6 +136,13 @@ async function handleModelRoute(req, url, user) {
   }
 
   const modelId = path.match(/^\/api\/models\/([a-f0-9]{32})$/)?.[1];
+  if (method === 'PATCH' && modelId) {
+    auth.requireUser(user);
+    const input = await readJsonBody(req);
+    const name = shortText(input.name, MODEL_NAME_LIMIT, '模型名');
+    if (!store.stmts.updateModelName.run(name, modelId, user.id).changes) fail(404, '模型不存在。');
+    return store.modelList(user.id);
+  }
   if (method === 'DELETE' && modelId) {
     auth.requireUser(user);
     store.db.exec('BEGIN IMMEDIATE');

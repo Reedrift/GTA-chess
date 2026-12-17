@@ -215,6 +215,16 @@ test('model leaderboard enrolls, runs red/black challenges, promotes on higher s
   assert.equal(m3Stats.red.wins + m3Stats.red.draws + m3Stats.red.losses, 2);
   assert.equal(m3Stats.black.wins + m3Stats.black.draws + m3Stats.black.losses, 2);
 
+  const renamedModel = await bob(`/api/models/${m3}`, 'PATCH', { name: 'ModelC renamed' });
+  assert.equal(renamedModel.status, 200);
+  assert.equal(renamedModel.data.models.find((model) => model.id === m3).name, 'ModelC renamed');
+  const renamedBoard = (await alice('/api/leaderboard')).data.entries;
+  const renamedEntry = renamedBoard.find((entry) => entry.modelId === m3);
+  assert.equal(renamedEntry.rank, afterBoard.find((entry) => entry.modelId === m3).rank);
+  assert.equal(renamedEntry.modelName, 'ModelC renamed');
+  const renamedStats = (await bob('/api/models')).data.models.find((model) => model.id === m3).stats;
+  assert.deepEqual(renamedStats, m3Stats);
+
   // User model can challenge built-in default AI (ai:rookie).
   const aiStarted = await alice('/api/leaderboard/challenges', 'POST', { challengerModelId: m1, defenderModelId: 'ai:rookie' });
   assert.equal(aiStarted.status, 200);

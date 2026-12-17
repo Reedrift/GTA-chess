@@ -13,10 +13,10 @@ function formatParamCount(count) {
   return String(count);
 }
 
-export function createLeaderboardController({ showView, goLobby, openModelsSettings, onOpenProfile, onEconomyUpdate, onEconomyRefresh, onSessionError }) {
+export function createLeaderboardController({ showView, goLobby, openModels, onOpenProfile, onEconomyUpdate, onEconomyRefresh, onSessionError }) {
   let boardData = null;
   let selectedModelId = '';
-  let loadingBoard = false;
+  let boardRequest = 0;
   let submitting = false;
   let pendingChallenge = null;
   let recentPage = 0;
@@ -96,7 +96,6 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
     const mySelect = $('lb-my-model');
     const statusPill = $('lb-my-status');
     const enrollBtn = $('lb-enroll');
-    const uploadBtn = $('lb-upload-link');
     const list = $('lb-list');
     const empty = $('lb-empty');
     const activeBanner = $('lb-active-banner');
@@ -121,13 +120,14 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
     }
 
     const currentModel = myModels.find((m) => m.id === selectedModelId) || null;
+    mySelect.title = currentModel?.name ?? '';
+    $('lb-my-models').disabled = submitting;
     if (!currentModel) {
       statusPill.textContent = '暂无模型';
       statusPill.dataset.ranked = 'false';
       statusPill.disabled = true;
       statusPill.title = '';
       enrollBtn.hidden = true;
-      uploadBtn.hidden = false;
     } else if (currentModel.rank == null) {
       statusPill.textContent = '未上榜';
       statusPill.dataset.ranked = 'false';
@@ -135,14 +135,12 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
       statusPill.title = '';
       enrollBtn.hidden = false;
       enrollBtn.disabled = submitting;
-      uploadBtn.hidden = true;
     } else {
       statusPill.textContent = `当前第 ${currentModel.rank} 名`;
       statusPill.dataset.ranked = 'true';
       statusPill.disabled = false;
       statusPill.title = '点击定位到榜单中的位置';
       enrollBtn.hidden = true;
-      uploadBtn.hidden = true;
     }
 
     activeBanner.hidden = !data.activeChallengeId;
@@ -245,18 +243,18 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
   }
 
   async function loadLeaderboard({ silent = false } = {}) {
-    if (loadingBoard) return;
-    loadingBoard = true;
+    const request = ++boardRequest;
     if (!silent) setText('lb-error', '');
     $('lb-refresh').disabled = true;
     try {
-      boardData = await api('/leaderboard');
+      const data = await api('/leaderboard');
+      if (request !== boardRequest) return;
+      boardData = data;
       renderLeaderboard();
     } catch (error) {
-      if (!onSessionError(error)) setText('lb-error', friendly(error));
+      if (request === boardRequest && !onSessionError(error)) setText('lb-error', friendly(error));
     } finally {
-      loadingBoard = false;
-      $('lb-refresh').disabled = false;
+      if (request === boardRequest) $('lb-refresh').disabled = false;
     }
   }
 
@@ -644,10 +642,7 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
       recentPage += 1;
       renderLeaderboard();
     });
-    $('lb-upload-link')?.addEventListener('click', () => {
-      goLobby();
-      openModelsSettings();
-    });
+    $('lb-my-models').addEventListener('click', openModels);
     $('lb-resume-challenge')?.addEventListener('click', () => {
       if (boardData?.activeChallengeId) void openArena(boardData.activeChallengeId);
     });
@@ -698,10 +693,12 @@ export function createLeaderboardController({ showView, goLobby, openModelsSetti
   return {
     bind,
     openLeaderboard,
+    loadLeaderboard,
     openArena,
     stop: stopArenaTimers,
     resetSession: () => {
       stopArenaTimers();
+      boardRequest++;
       boardData = null;
       challenge = null;
       selectedModelId = '';

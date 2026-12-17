@@ -102,6 +102,9 @@ const customize = createCustomizeController({
     if (view === 'game') renderController();
     if ($('create-dialog')?.open) renderCreateModels();
   },
+  onModelsChanged: () => {
+    if (view === 'leaderboard') void leaderboard.loadLeaderboard();
+  },
   onOpenChallenge: (challengeId) => {
     void leaderboard.openArena(challengeId);
   },
@@ -156,7 +159,7 @@ const jujutsu = createJujutsuController({
 const leaderboard = createLeaderboardController({
   showView: (next) => showView(next),
   goLobby: () => goLobby(),
-  openModelsSettings: () => customize.open({ models: true }),
+  openModels: customize.openModels,
   onOpenProfile: (userId) => void profileCard.open(userId),
   onEconomyUpdate: (econ) => {
     if (user && econ) {
@@ -1263,7 +1266,8 @@ async function enterAuthenticated() {
   } else if (query.get('settings') === 'history') {
     customize.open({ records: true });
   } else if (query.get('settings') === 'models') {
-    customize.open({ models: true });
+    void leaderboard.openLeaderboard();
+    customize.openModels();
   }
 }
 
@@ -1381,7 +1385,7 @@ function bind() {
   for (const button of document.querySelectorAll('[data-close-dialog]')) {
     button.addEventListener('click', () => {
       const el = button.closest('dialog');
-      if (el?.id === 'customize-dialog' && customize.isBusy()) return;
+      if (['customize-dialog', 'models-dialog'].includes(el?.id) && customize.isBusy()) return;
       el?.close();
     });
   }
