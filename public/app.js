@@ -115,7 +115,13 @@ const profileCard = createProfileCardController({
 const shop = createShopController({
   request: (path, { method = 'GET', body, binaryType } = {}) => api(path.replace(/^\/api/, ''), method, body, binaryType),
   getUser: () => user,
-  setUserEconomy: (econ) => { if (user) user.economy = econ; },
+  setUserEconomy: (econ) => {
+    if (user) user.economy = econ;
+    if (room?.mode === 'jujutsu') {
+      jujutsu.renderSetupDeck(room);
+      jujutsu.renderHands(room, reviewPly);
+    }
+  },
   getRoom: () => room,
   getFlipped: () => flipped,
   showToast: (msg) => notify(msg),
@@ -376,10 +382,10 @@ function renderController() {
   const wagerNote = $('setup-wager-note');
   if (wagerNote) {
     if (isJujutsu && isWager) {
-      wagerNote.textContent = `娱乐模式 · 彩头 ${room.wager} 偷偷币（局内点击「卡牌」可发动已解锁卡牌，双方确认后冻结彩头并开局）`;
+      wagerNote.textContent = `娱乐模式 · 彩头 ${room.wager} 偷偷币（开局前自选最多 4 张卡牌、特级最多 1 张；双方确认后冻结彩头并开局）`;
       wagerNote.hidden = false;
     } else if (isJujutsu) {
-      wagerNote.textContent = '娱乐模式（仅限双方亲自下棋；局内点击「卡牌」发动已解锁卡牌，每局最多 3 张、特级最多 1 张）';
+      wagerNote.textContent = '娱乐模式（仅限双方亲自下棋；开局前自选最多 4 张卡牌，特级最多 1 张，开局后双方剩余手牌互相可见）';
       wagerNote.hidden = false;
     } else if (isWager) {
       wagerNote.textContent = `本局彩头：${room.wager} 偷偷币（仅限双方亲自下棋，均确认后冻结彩头并开局）`;
@@ -430,7 +436,7 @@ function renderController() {
     setText('controller-help', myReady
       ? '你已确认，等待对方点击「确认开局」。'
       : isJujutsu
-        ? '咒术娱乐模式仅限双方亲自下棋，双方均确认后正式开局。'
+        ? '选好本局携带的卡牌（最多 4 张，可不选）后点击「确认开局」，双方均确认后正式开局。'
         : '彩头局仅限双方亲自下棋，双方均确认后冻结彩头并开局。');
   } else if (!oppPicked) {
     confirmBtn.textContent = myReady ? '等待对方确认…' : '确认开局';
@@ -447,6 +453,8 @@ function renderController() {
     );
   }
 
+  jujutsu.renderSetupDeck(room);
+
   if (dlg && !dlg.open && startConfirmDismissedCode !== room.code) {
     dialog('start-confirm-dialog');
   }
@@ -462,7 +470,9 @@ async function submitController({ confirm = true } = {}) {
   setText('controller-error', '');
   const request = { route: routeVersion, code: game.code };
   const current = () => request.route === routeVersion && request.code === room?.code && view === 'game';
-  const choiceData = choice === 'human' ? { kind: 'human', confirm } : { kind: 'model', modelId: choice.slice(6), confirm };
+  const choiceData = choice === 'human'
+    ? { kind: 'human', confirm, ...(game.mode === 'jujutsu' ? { deck: jujutsu.getSelectedDeck() } : {}) }
+    : { kind: 'model', modelId: choice.slice(6), confirm };
   const send = (snapshot) => api(`/rooms/${request.code}/controller`, 'POST', { ...choiceData, version: snapshot.version });
   controllerPending = request;
   renderController();
@@ -594,6 +604,7 @@ function render() {
   $('game-view').dataset.reviewing = String(reviewPly !== null);
   renderBoard(position);
   jujutsu.renderEffectsBar(room, reviewPly);
+  jujutsu.renderHands(room, reviewPly);
   boardController.renderPlayers({ position, room, reviewPly, modelAt });
   renderStatus(position);
   boardController.renderHistory({ position, room, reviewPly });
@@ -787,9 +798,10 @@ async function clickPoint(index) {
   const game = room;
   if (!canMove(game)) return;
   if (jujutsu.isTargeting()) {
-    clearSelection();
-    jujutsu.handleBoardClick(index);
-    return;
+    if (jujutsu.handleBoardClick(index)) {
+      clearSelection();
+      return;
+    }
   }
   if (game.mode === 'jujutsu' && game.jujutsu?.pendingPromotion) {
     if (!jujutsu.openPromotionIfPending()) {

@@ -435,11 +435,16 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   assert.equal(initEcon.status, 200);
   assert.deepEqual(initEcon.data.economy.ownedCards, []);
 
-  // Grant Red 200 coins + unlock Gojo & Maki for testing
+  // Grant Red & Black 200 coins + unlock cards for 4-card deck & Higuruma testing
   const db = new DatabaseSync(dbPath);
-  db.prepare('UPDATE users SET coins = 200 WHERE id = ?').run(redUser.id);
-  db.prepare('INSERT OR IGNORE INTO user_cards (user_id, card_id, acquired_at) VALUES (?, ?, ?)').run(redUser.id, 'gojo', Date.now());
-  db.prepare('INSERT OR IGNORE INTO user_cards (user_id, card_id, acquired_at) VALUES (?, ?, ?)').run(redUser.id, 'maki', Date.now());
+  db.prepare('UPDATE users SET coins = 200').run();
+  const blackUserRow = db.prepare('SELECT id FROM users WHERE email = ?').get('jjblack@example.com');
+  for (const cardId of ['gojo', 'maki', 'higuruma', 'inumaki', 'panda']) {
+    db.prepare('INSERT OR IGNORE INTO user_cards (user_id, card_id, acquired_at) VALUES (?, ?, ?)').run(redUser.id, cardId, Date.now());
+  }
+  for (const cardId of ['sukuna', 'miwa']) {
+    db.prepare('INSERT OR IGNORE INTO user_cards (user_id, card_id, acquired_at) VALUES (?, ?, ?)').run(blackUserRow.id, cardId, Date.now());
+  }
   db.close();
 
   // Ten-pull gacha costs 100 coins and guarantees at least 2 rare+ hits (5-pull pity x2)
@@ -456,11 +461,33 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   const code = created.data.room.code;
   assert.equal(created.data.room.mode, 'jujutsu');
 
-  // Black joins & both confirm
+  // Black joins & both confirm with chosen decks (max 4 cards, max 1 SSR)
   const joined = await black(`/api/rooms/${code}/join`, 'POST', {});
-  const c1 = await red(`/api/rooms/${code}/controller`, 'POST', { kind: 'human', confirm: true, version: joined.data.room.version });
-  const c2 = await black(`/api/rooms/${code}/controller`, 'POST', { kind: 'human', confirm: true, version: c1.data.room.version });
+  // 5-card deck must be rejected (400)
+  const tooMany = await red(`/api/rooms/${code}/controller`, 'POST', {
+    kind: 'human', confirm: true, deck: ['gojo', 'maki', 'higuruma', 'inumaki', 'panda'], version: joined.data.room.version
+  });
+  assert.equal(tooMany.status, 400);
+
+  const c1 = await red(`/api/rooms/${code}/controller`, 'POST', {
+    kind: 'human', confirm: true, deck: ['gojo', 'maki', 'higuruma', 'inumaki'], version: joined.data.room.version
+  });
+  assert.equal(c1.status, 200);
+  // Before game starts, opponent's deck must stay hidden during setup!
+  const blackPeek = await black(`/api/rooms/${code}`);
+  assert.deepEqual(blackPeek.data.room.jujutsu.decks.red, []);
+
+  const c2 = await black(`/api/rooms/${code}/controller`, 'POST', {
+    kind: 'human', confirm: true, deck: ['sukuna', 'miwa'], version: c1.data.room.version
+  });
   assert.equal(c2.data.room.status, 'playing');
+  // Once playing, both players' chosen decks are visible!
+  assert.deepEqual(c2.data.room.jujutsu.decks.red, ['gojo', 'maki', 'higuruma', 'inumaki']);
+  assert.deepEqual(c2.data.room.jujutsu.decks.black, ['sukuna', 'miwa']);
+
+  // Owned card NOT in Red's chosen 4-card deck ('panda') must be rejected (403)!
+  const notInDeck = await red(`/api/rooms/${code}/card`, 'POST', { cardId: 'panda', target: 54, version: c2.data.room.version });
+  assert.equal(notInDeck.status, 403);
 
   // Red activates Gojo (10 coins, double-move + Limitless shield)
   const cast = await red(`/api/rooms/${code}/card`, 'POST', { cardId: 'gojo', version: c2.data.room.version });
@@ -473,6 +500,7 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   assert.ok(cast.data.room.history[0].notation.includes('无量空处'));
   assert.equal(cast.data.room.history[0].jjSnap?.effects?.gojo?.owner, 'red');
   assert.equal(cast.data.room.history[0].jjSnap?.extraMovesRemaining, 1);
+  assert.deepEqual(cast.data.room.history[0].jjSnap?.used?.red, ['gojo']);
 
   // Second card same turn is blocked
   const cast2 = await red(`/api/rooms/${code}/card`, 'POST', { cardId: 'maki', version: cast.data.room.version });
@@ -492,6 +520,14 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   assert.equal(mv2.status, 200);
   assert.equal(mv2.data.room.turn, 'black');
 
+  // Black makes a move -> turn passes back to Red, who plays Higuruma to confiscate 1 card from Black's 2-card deck!
+  const bMv1 = await black(`/api/rooms/${code}/move`, 'POST', { from: 27, to: 36, version: mv2.data.room.version });
+  assert.equal(bMv1.status, 200);
+  const hig = await red(`/api/rooms/${code}/card`, 'POST', { cardId: 'higuruma', version: bMv1.data.room.version });
+  assert.equal(hig.status, 200);
+  assert.equal(hig.data.room.jujutsu.sealed.black.length, 1);
+  assert.ok(['sukuna', 'miwa'].includes(hig.data.room.jujutsu.sealed.black[0]));
+
   // Test consuming an interactive prop directly drawn from gacha
   const propsMap = gacha.data.economy.props || {};
   const ownedPropEntry = Object.entries(propsMap).find(([, qty]) => qty > 0);
@@ -503,7 +539,7 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   assert.equal(usedProp.data.economy.props[propId] || 0, qtyBefore - 1);
 
   // Black resigns -> Red wins entertainment mode after using SSR card -> unlocks jj_first_win & jj_domain_win!
-  const resigned = await black(`/api/rooms/${code}/resign`, 'POST', { version: mv2.data.room.version });
+  const resigned = await black(`/api/rooms/${code}/resign`, 'POST', { version: hig.data.room.version });
   assert.equal(resigned.status, 200);
   assert.equal(resigned.data.room.winner, 'red');
 

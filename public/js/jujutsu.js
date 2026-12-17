@@ -685,6 +685,8 @@ export function createJujutsuController({
   let lastRoomCode = null;
   let lastEventSeq = 0;
   let flashTimer = null;
+  let setupRoomCode = null;
+  let setupDeck = [];
 
   function ownedCardSet() {
     const list = getUser()?.economy?.ownedCards || [];
@@ -801,19 +803,25 @@ export function createJujutsuController({
     if (!targeting) return;
     targeting = null;
     renderTargetBar();
+    renderHands(getRoom(), null);
     renderBoard();
   }
 
   function renderTargetBar() {
     const bar = $('jujutsu-target-bar');
+    const castBtn = $('jujutsu-target-cast');
     if (!bar) return;
     if (!targeting) {
       bar.hidden = true;
+      if (castBtn) castBtn.hidden = true;
       return;
     }
     const { card, step } = targeting;
+    const isInstantNoTarget = card.targetType === 'none';
     let prompt = '';
-    if (card.id === 'miwa') prompt = '点击 1 枚己方非将帅棋子，挂载「简易领域」反斩';
+    if (isInstantNoTarget) {
+      prompt = card.description;
+    } else if (card.id === 'miwa') prompt = '点击 1 枚己方非将帅棋子，挂载「简易领域」反斩';
     else if (card.id === 'inumaki') prompt = '点击 1 枚敌方非将帅棋子，施加咒言「别动」定身';
     else if (card.id === 'nobara') prompt = '点击 1 枚敌方非将帅棋子，发动「刍灵咒法」向后击退 1 格';
     else if (card.id === 'panda') prompt = '点击 1 枚己方非将帅棋子，施加「铁躯护体」';
@@ -823,6 +831,11 @@ export function createJujutsuController({
     else if (card.id === 'megumi') prompt = step === 1 ? '点击 1 枚要瞬移的己方非将帅棋子' : '点击己方半场一处高亮空位完成影遁';
     const textEl = $('jujutsu-target-text');
     if (textEl) textEl.textContent = `${card.character} · ${card.skill}（${card.cost} 币）：${prompt}`;
+    if (castBtn) {
+      castBtn.hidden = !isInstantNoTarget;
+      castBtn.disabled = busyCard;
+      castBtn.textContent = `发动 · ${card.cost} 币`;
+    }
     bar.hidden = false;
   }
 
@@ -836,7 +849,7 @@ export function createJujutsuController({
     const mySealed = jj.sealed?.[myColor] || [];
     if (myUsed.includes(card.id)) return '本局已发动';
     if (mySealed.includes(card.id)) return '已被没收封印';
-    const maxCards = jj.maxCardsPerMatch || 3;
+    const maxCards = jj.maxCardsPerMatch || 4;
     if (myUsed.length >= maxCards) return `已达本局上限 (${maxCards}/${maxCards})`;
     if (card.tier === 'ssr') {
       const usedSsr = myUsed.filter(id => CARD_MAP.get(id)?.tier === 'ssr').length;
@@ -844,36 +857,88 @@ export function createJujutsuController({
     }
     if (room.turn !== myColor) return '等待己方回合';
     if (jj.pendingPromotion) return '请先完成升变';
-    if (jj.cardUsedThisTurn) return '本回合已发动';
+    if (jj.cardUsedThisTurn) return '本回合已发动过卡牌';
     const opp = other(myColor);
     if (card.id === 'sukuna' && jj.effects?.gojo?.owner === opp) return '对方无下限保护中';
     if (card.id === 'mai') {
       const pawnCount = (room.board || []).filter(p => p && p.color === myColor && p.type === 'p').length;
       if (pawnCount >= 5) return '盘面兵/卒已满 5 枚';
     }
-    if (card.id === 'higuruma' && (jj.used?.[opp] || []).length >= maxCards) {
-      return '对方本局次数已满';
+    if (card.id === 'higuruma') {
+      const oppDeck = jj.decks?.[opp] || [];
+      const oppUsed = new Set(jj.used?.[opp] || []);
+      const oppSealed = new Set(jj.sealed?.[opp] || []);
+      const oppRem = oppDeck.filter(id => !oppUsed.has(id) && !oppSealed.has(id));
+      if (!oppRem.length) return '对方已无剩余手牌可没收';
     }
     const coins = Number(getUser()?.economy?.coins ?? 0);
     if (coins < card.cost) return `偷偷币不足 (${coins}/${card.cost})`;
     return '';
   }
 
-  function renderCardDialog() {
-    const grid = $('jujutsu-picker-grid');
-    const room = getRoom();
-    if (!grid || !room || room.mode !== 'jujutsu') return;
-    const myColor = room.myColor;
-    const jj = room.jujutsu;
-    const myUsed = jj?.used?.[myColor] || [];
-    const maxCards = jj?.maxCardsPerMatch || 3;
-    const usedSsr = myUsed.filter(id => CARD_MAP.get(id)?.tier === 'ssr').length;
-    const maxSsr = jj?.maxSsrPerMatch || 1;
-    const coins = Number(getUser()?.economy?.coins ?? 0);
+  function syncSetupDeck(room) {
+    if (!room || room.mode !== 'jujutsu' || !room.myColor) return;
+    const owned = ownedCardSet();
+    if (room.code !== setupRoomCode) {
+      setupRoomCode = room.code;
+      const serverDeck = room.jujutsu?.decks?.[room.myColor] || [];
+      setupDeck = serverDeck.filter(id => owned.has(id) && CARD_MAP.has(id));
+    } else {
+      setupDeck = setupDeck.filter(id => owned.has(id) && CARD_MAP.has(id));
+    }
+  }
 
-    const meta = $('jujutsu-picker-meta');
+  function getSelectedDeck() {
+    const owned = ownedCardSet();
+    return setupDeck.filter(id => owned.has(id) && CARD_MAP.has(id));
+  }
+
+  function toggleSetupCard(card, room) {
+    if (!room || room.ready?.[room.myColor]) return;
+    const idx = setupDeck.indexOf(card.id);
+    if (idx >= 0) {
+      setupDeck.splice(idx, 1);
+      renderSetupDeck(room);
+      return;
+    }
+    const maxDeck = room.jujutsu?.maxDeckSize || 4;
+    const maxSsr = room.jujutsu?.maxSsrPerMatch || 1;
+    if (setupDeck.length >= maxDeck) {
+      showToast(`每局最多携带 ${maxDeck} 张卡牌，请先取消一张再选`);
+      return;
+    }
+    if (card.tier === 'ssr') {
+      const ssrCount = setupDeck.filter(id => CARD_MAP.get(id)?.tier === 'ssr').length;
+      if (ssrCount >= maxSsr) {
+        showToast(`每局最多携带 ${maxSsr} 张特级卡牌`);
+        return;
+      }
+    }
+    setupDeck.push(card.id);
+    renderSetupDeck(room);
+  }
+
+  function renderSetupDeck(room) {
+    const section = $('setup-deck-section');
+    const grid = $('setup-deck-grid');
+    const meta = $('setup-deck-meta');
+    const dlg = $('start-confirm-dialog');
+    const isJJSetup = Boolean(room && room.mode === 'jujutsu' && room.status === 'setup' && room.myColor);
+    if (dlg) dlg.classList.toggle('is-jujutsu-setup', isJJSetup);
+    if (!section || !grid) return;
+    section.hidden = !isJJSetup;
+    if (!isJJSetup) return;
+
+    syncSetupDeck(room);
+    const maxDeck = room.jujutsu?.maxDeckSize || 4;
+    const maxSsr = room.jujutsu?.maxSsrPerMatch || 1;
+    const myReady = Boolean(room.ready?.[room.myColor]);
+    const activeDeck = myReady ? (room.jujutsu?.decks?.[room.myColor] || setupDeck) : setupDeck;
+    const pickedSet = new Set(activeDeck);
+    const ssrCount = activeDeck.filter(id => CARD_MAP.get(id)?.tier === 'ssr').length;
+
     if (meta) {
-      meta.textContent = `剩余 ${maxCards - myUsed.length}/${maxCards} · 特级 ${maxSsr - usedSsr}/${maxSsr} · 偷偷币 ${coins}`;
+      meta.textContent = `已选 ${activeDeck.length} / ${maxDeck} · 特级 ${ssrCount} / ${maxSsr}`;
     }
 
     const owned = ownedCardSet();
@@ -882,58 +947,180 @@ export function createJujutsuController({
 
     if (!ownedCards.length) {
       const empty = document.createElement('div');
-      empty.className = 'jj-picker-empty';
-      const msg = document.createElement('p');
-      msg.textContent = '你还没有解锁任何娱乐卡牌，可前往小卖部「娱乐卡牌」抽取。';
-      const goBtn = document.createElement('button');
-      goBtn.type = 'button';
-      goBtn.className = 'button button-primary';
-      goBtn.textContent = '前往小卖部抽取';
-      goBtn.addEventListener('click', () => {
-        closeDialog($('jujutsu-dialog'));
-        onOpenGachaShop();
-      });
-      empty.append(msg, goBtn);
+      empty.className = 'setup-deck-empty';
+      empty.textContent = '尚未解锁娱乐卡牌，可直接确认空手开局，或前往小卖部「娱乐卡牌」抽取。';
       grid.append(empty);
       return;
     }
 
     for (const card of ownedCards) {
-      const reason = cardDisabledReason(card, room);
+      const isPicked = pickedSet.has(card.id);
+      const reachedLimit = !isPicked && (
+        activeDeck.length >= maxDeck
+        || (card.tier === 'ssr' && ssrCount >= maxSsr)
+      );
       const el = createFoilCardElement(card, {
         owned: true,
-        statusText: reason || (card.consumesTurn ? '占回合 · 点击发动' : '瞬发 · 点击发动'),
+        compact: true,
+        statusText: isPicked ? '✓ 已携带' : (myReady ? '未携带' : '点击携带'),
         interactive: true,
-        disabled: busyCard || Boolean(reason),
-        onClick: (picked) => handlePickCardFromModal(picked)
+        disabled: myReady || reachedLimit,
+        onClick: (picked) => toggleSetupCard(picked, room)
       });
+      el.classList.toggle('is-deck-picked', isPicked);
       grid.append(el);
     }
   }
 
-  function handlePickCardFromModal(card) {
+  function createHandCardButton(card, { interactive, selected, disabledReason, onClick }) {
+    const tier = CARD_TIERS[card.tier] || CARD_TIERS.rare;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `jj-hand-card tier-${card.tier}${interactive ? ' is-mine-card' : ' is-opp-card'}${selected ? ' is-selected' : ''}${disabledReason ? ' is-dimmed' : ''}`;
+    btn.dataset.cardId = card.id;
+    btn.title = `${card.character} · ${card.skill}（${tier.label} · ${card.cost} 币）— ${card.description}${disabledReason ? ` [${disabledReason}]` : ''}`;
+
+    const frame = document.createElement('span');
+    frame.className = 'jj-hand-card-frame';
+
+    const img = document.createElement('img');
+    img.src = cardImageUrl(card.id);
+    img.alt = `${card.character} · ${card.skill}`;
+    img.decoding = 'async';
+    frame.append(img);
+
+    const sheen = document.createElement('span');
+    sheen.className = 'jj-hand-card-sheen';
+    sheen.setAttribute('aria-hidden', 'true');
+    frame.append(sheen);
+
+    const top = document.createElement('span');
+    top.className = 'jj-hand-card-top';
+    const badge = document.createElement('span');
+    badge.className = `jj-tier-pill tier-${card.tier}`;
+    badge.textContent = tier.short;
+    const cost = document.createElement('span');
+    cost.className = 'jj-cost-pill';
+    cost.textContent = `${card.cost}币`;
+    top.append(badge, cost);
+    frame.append(top);
+
+    const info = document.createElement('span');
+    info.className = 'jj-hand-card-info';
+    const charEl = document.createElement('strong');
+    charEl.textContent = card.character;
+    const skillEl = document.createElement('span');
+    skillEl.textContent = card.skill;
+    info.append(charEl, skillEl);
+    frame.append(info);
+
+    btn.append(frame);
+    btn.addEventListener('click', () => onClick(card));
+    return btn;
+  }
+
+  function handleHandCardClick(card) {
     const room = getRoom();
     if (!room || busyCard) return;
+    if (targeting?.card?.id === card.id) {
+      if (card.targetType === 'none') {
+        void activateCard({ cardId: card.id });
+      } else {
+        clearTargeting();
+      }
+      return;
+    }
     const reason = cardDisabledReason(card, room);
     if (reason) {
       showToast(reason);
       return;
     }
-    closeDialog($('jujutsu-dialog'));
     onClearSelection?.();
-    if (card.targetType === 'none') {
-      void activateCard({ cardId: card.id });
-      return;
-    }
     targeting = { card, step: 1, firstIndex: null };
-    const valid = computeValidTargetSet();
-    if (!valid.size) {
-      targeting = null;
-      showToast(`当前棋盘没有符合「${card.character} · ${card.skill}」条件的目标`);
-      return;
+    if (card.targetType !== 'none') {
+      const valid = computeValidTargetSet();
+      if (!valid.size) {
+        targeting = null;
+        showToast(`当前棋盘没有符合「${card.character} · ${card.skill}」条件的目标`);
+        renderHands(room, null);
+        renderBoard();
+        return;
+      }
     }
     renderTargetBar();
+    renderHands(room, null);
     renderBoard();
+  }
+
+  function renderHands(room, reviewPly = null) {
+    for (const color of ['red', 'black']) {
+      const tray = $(`jj-hand-${color}`);
+      if (!tray) continue;
+      const visible = Boolean(room && room.mode === 'jujutsu' && (room.status === 'playing' || room.status === 'finished'));
+      tray.hidden = !visible;
+      if (!visible) {
+        tray.textContent = '';
+        continue;
+      }
+      const isReview = reviewPly !== null;
+      const snap = isReview ? room.history?.[reviewPly - 1]?.jjSnap : null;
+      const deck = room.jujutsu?.decks?.[color] || [];
+      const usedSet = new Set((snap ? snap.used?.[color] : room.jujutsu?.used?.[color]) || []);
+      const sealedSet = new Set((snap ? snap.sealed?.[color] : room.jujutsu?.sealed?.[color]) || []);
+      const remaining = deck
+        .filter(id => !usedSet.has(id) && !sealedSet.has(id))
+        .map(id => CARD_MAP.get(id))
+        .filter(Boolean);
+
+      const isMine = room.myColor === color;
+      const interactive = Boolean(isMine && !isReview && room.status === 'playing' && !room.winner);
+      const isMyTurnReady = interactive && room.turn === color && !room.jujutsu?.cardUsedThisTurn && remaining.length > 0;
+
+      tray.classList.toggle('is-mine', isMine);
+      tray.classList.toggle('is-opponent', !isMine);
+      tray.classList.toggle('is-ready', isMyTurnReady);
+      tray.textContent = '';
+
+      const head = document.createElement('div');
+      head.className = 'jj-hand-head';
+      const title = document.createElement('span');
+      title.className = `jj-hand-label ${color}`;
+      title.textContent = isMine ? `己方手牌` : `${side(color)}手牌`;
+      const count = document.createElement('span');
+      count.className = 'jj-hand-count';
+      count.textContent = `${remaining.length}/${deck.length}`;
+      head.append(title, count);
+      tray.append(head);
+
+      const list = document.createElement('div');
+      list.className = 'jj-hand-cards';
+      if (!remaining.length) {
+        const empty = document.createElement('span');
+        empty.className = 'jj-hand-empty';
+        empty.textContent = deck.length ? '本局卡牌已用完' : '未携带卡牌';
+        list.append(empty);
+      } else {
+        for (const card of remaining) {
+          const reason = interactive ? cardDisabledReason(card, room) : '';
+          const isSelected = interactive && targeting?.card?.id === card.id;
+          const btn = createHandCardButton(card, {
+            interactive,
+            selected: isSelected,
+            disabledReason: reason,
+            onClick: (picked) => {
+              if (interactive) {
+                handleHandCardClick(picked);
+              } else {
+                const t = CARD_TIERS[picked.tier]?.label || '';
+                showToast(`${picked.character} · ${picked.skill}（${t} · ${picked.cost} 币）：${picked.description}`);
+              }
+            }
+          });
+          list.append(btn);
+        }
+      }
+      tray.append(list);
+    }
   }
 
   async function activateCard(payload) {
@@ -942,6 +1129,7 @@ export function createJujutsuController({
     busyCard = true;
     targeting = null;
     renderTargetBar();
+    renderHands(room, null);
     renderBoard();
     try {
       const data = await request(`/api/rooms/${room.code}/card`, {
@@ -954,7 +1142,7 @@ export function createJujutsuController({
       showToast(error.message || '卡牌发动失败');
     } finally {
       busyCard = false;
-      if ($('jujutsu-dialog')?.open) renderCardDialog();
+      renderHands(getRoom(), null);
       renderBoard();
     }
   }
@@ -979,6 +1167,10 @@ export function createJujutsuController({
 
   function handleBoardClick(index) {
     if (!targeting) return false;
+    if (targeting.card.targetType === 'none') {
+      clearTargeting();
+      return false;
+    }
     const valid = computeValidTargetSet();
     const { card, step, firstIndex } = targeting;
     if (step === 2 && index === firstIndex) {
@@ -1017,32 +1209,71 @@ export function createJujutsuController({
     clearTimeout(flashTimer);
     layer.textContent = '';
 
-    const banner = document.createElement('div');
-    banner.className = `jj-flash-banner tier-${card.tier}`;
+    // Minecraft Totem of Undying-inspired card launch + radial burst + particle explosion
+    const stage = document.createElement('div');
+    stage.className = `jj-totem-stage tier-${card.tier}`;
 
-    const thumb = document.createElement('img');
-    thumb.className = 'jj-flash-thumb';
-    thumb.src = cardImageUrl(card.id);
-    thumb.alt = card.character;
+    const burst = document.createElement('div');
+    burst.className = 'jj-totem-burst';
+    burst.setAttribute('aria-hidden', 'true');
 
-    const body = document.createElement('div');
-    body.className = 'jj-flash-body';
-    const kicker = document.createElement('span');
-    kicker.className = 'jj-flash-kicker';
-    kicker.textContent = `${side(event.color)}发动 · ${CARD_TIERS[card.tier]?.label || ''}`;
-    const title = document.createElement('strong');
-    title.className = 'jj-flash-title';
-    title.textContent = `${card.character} · ${card.skill}`;
-    const desc = document.createElement('p');
-    desc.className = 'jj-flash-summary';
-    desc.textContent = event.summary || card.description;
-    body.append(kicker, title, desc);
+    const rays = document.createElement('div');
+    rays.className = 'jj-totem-rays';
+    rays.setAttribute('aria-hidden', 'true');
 
-    banner.append(thumb, body);
-    layer.append(banner);
+    const ring = document.createElement('div');
+    ring.className = 'jj-totem-ring';
+    ring.setAttribute('aria-hidden', 'true');
+
+    const particles = document.createElement('div');
+    particles.className = 'jj-totem-particles';
+    particles.setAttribute('aria-hidden', 'true');
+    const palettes = {
+      rare: ['#fef08a', '#38bdf8', '#7dd3fc', '#4ade80', '#ffffff'],
+      sr: ['#fef08a', '#c084fc', '#e879f9', '#4ade80', '#ffffff'],
+      ssr: ['#fde047', '#f59e0b', '#34d399', '#38bdf8', '#ffffff']
+    };
+    const colors = palettes[card.tier] || palettes.rare;
+    const count = 24;
+    for (let i = 0; i < count; i++) {
+      const p = document.createElement('span');
+      p.className = 'jj-totem-particle';
+      const deg = (360 / count) * i + ((i * 19) % 15) - 7;
+      const rad = (deg * Math.PI) / 180;
+      const dist = 92 + ((i * 37) % 86);
+      const dx = Math.cos(rad) * dist;
+      const dy = Math.sin(rad) * dist;
+      const sz = 6 + (i % 4) * 3;
+      p.style.setProperty('--dx', `${dx.toFixed(1)}px`);
+      p.style.setProperty('--dy', `${dy.toFixed(1)}px`);
+      p.style.setProperty('--sz', `${sz}px`);
+      p.style.setProperty('--delay', `${(i % 5) * 28}ms`);
+      p.style.setProperty('--pcol', colors[i % colors.length]);
+      particles.append(p);
+    }
+
+    const cardWrap = document.createElement('div');
+    cardWrap.className = 'jj-totem-card-wrap';
+    const cardEl = createFoilCardElement(card, {
+      owned: true,
+      hero: true,
+      statusText: `${side(event.color)}发动`
+    });
+    const flashSheen = document.createElement('div');
+    flashSheen.className = 'jj-totem-sheen';
+    flashSheen.setAttribute('aria-hidden', 'true');
+    cardEl.append(flashSheen);
+    cardWrap.append(cardEl);
+
+    const caption = document.createElement('div');
+    caption.className = 'jj-totem-caption';
+    caption.textContent = event.summary || `${side(event.color)}发动「${card.character} · ${card.skill}」`;
+
+    stage.append(burst, rays, ring, particles, cardWrap, caption);
+    layer.append(stage);
     flashTimer = setTimeout(() => {
-      banner.remove();
-    }, 2600);
+      stage.remove();
+    }, 2250);
   }
 
   function renderEffectsBar(room, reviewPly = null) {
@@ -1114,8 +1345,8 @@ export function createJujutsuController({
       pandaIndex: eff.panda ? eff.panda.index : -1,
       pandaOwner: eff.panda ? eff.panda.owner : null,
       gojoOwner: eff.gojo ? eff.gojo.owner : null,
-      targeting: !isReview && Boolean(targeting),
-      validTargets: !isReview && targeting ? computeValidTargetSet() : null,
+      targeting: !isReview && Boolean(targeting && targeting.card.targetType !== 'none'),
+      validTargets: !isReview && targeting && targeting.card.targetType !== 'none' ? computeValidTargetSet() : null,
       pickedTarget: !isReview ? (targeting?.firstIndex ?? -1) : -1
     };
   }
@@ -1132,30 +1363,15 @@ export function createJujutsuController({
   }
 
   function onRoomSync(room, reviewPly = null) {
-    const toggle = $('jujutsu-toggle');
     const isJJ = Boolean(room && room.mode === 'jujutsu');
-    const canSeeBtn = Boolean(isJJ && room.myColor && !room.winner);
-    if (toggle) {
-      toggle.hidden = !canSeeBtn;
-      if (canSeeBtn) {
-        const myUsed = (room.jujutsu?.used?.[room.myColor] || []).length;
-        const maxCards = room.jujutsu?.maxCardsPerMatch || 3;
-        const left = Math.max(0, maxCards - myUsed);
-        const label = toggle.querySelector('[data-jj-label]');
-        if (label) label.textContent = room.status === 'playing' ? `卡牌 (${left})` : '卡牌';
-        const isMyTurn = room.status === 'playing' && room.turn === room.myColor && !room.jujutsu?.cardUsedThisTurn && left > 0;
-        toggle.classList.toggle('is-jj-ready', isMyTurn);
-      }
-    }
 
     if (!isJJ || room.status !== 'playing' || room.winner || room.turn !== room.myColor) {
       if (targeting) clearTargeting();
     }
-    if (!canSeeBtn && $('jujutsu-dialog')?.open) {
-      closeDialog($('jujutsu-dialog'));
-    }
 
     renderEffectsBar(room, reviewPly);
+    renderHands(room, reviewPly);
+    renderSetupDeck(room);
 
     const promoDlg = $('promote-dialog');
     const pendingPromo = isJJ && room.jujutsu?.pendingPromotion;
@@ -1168,6 +1384,8 @@ export function createJujutsuController({
     if (!room) {
       lastRoomCode = null;
       lastEventSeq = 0;
+      setupRoomCode = null;
+      setupDeck = [];
       const flash = $('board-jujutsu-flash');
       if (flash) flash.textContent = '';
       return;
@@ -1182,25 +1400,17 @@ export function createJujutsuController({
       lastEventSeq = ev.seq;
       showActivationFlash(ev);
     }
-    if ($('jujutsu-dialog')?.open) renderCardDialog();
   }
 
   function bindEvents() {
-    $('jujutsu-toggle')?.addEventListener('click', () => {
-      const dlg = $('jujutsu-dialog');
-      if (!dlg) return;
-      if (dlg.open) {
-        closeDialog(dlg);
-        return;
-      }
-      onClearSelection?.();
-      renderBoard();
-      renderCardDialog();
-      openDialog(dlg);
-    });
-    $('jujutsu-picker-shop')?.addEventListener('click', () => {
-      closeDialog($('jujutsu-dialog'));
+    $('setup-deck-shop')?.addEventListener('click', () => {
+      closeDialog($('start-confirm-dialog'));
       onOpenGachaShop();
+    });
+    $('jujutsu-target-cast')?.addEventListener('click', () => {
+      if (targeting && targeting.card.targetType === 'none') {
+        void activateCard({ cardId: targeting.card.id });
+      }
     });
     $('jujutsu-target-cancel')?.addEventListener('click', () => clearTargeting());
     for (const btn of document.querySelectorAll('[data-promote-type]')) {
@@ -1218,8 +1428,10 @@ export function createJujutsuController({
     handleBoardClick,
     getBoardOverlay,
     renderEffectsBar,
+    renderHands,
+    renderSetupDeck,
+    getSelectedDeck,
     openPromotionIfPending,
-    onRoomSync,
-    renderCardDialog
+    onRoomSync
   };
 }
