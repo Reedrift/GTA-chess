@@ -99,15 +99,15 @@ test('economy check-in, achievement rewards, shop purchase/equip, and room emote
   const userA = await registerUser(alice, mailPath, 'alice@example.com', '爱丽丝');
   const userB = await registerUser(bob, mailPath, 'bob@example.com', '鲍勃');
 
-  // 1. Starter coins = 20, not checked in yet
-  assert.equal(userA.economy.coins, 20);
+  // 1. Starter coins = 100, not checked in yet
+  assert.equal(userA.economy.coins, 100);
   assert.equal(userA.economy.checkedInToday, false);
 
   // 2. Daily check-in grants +10 and rejects duplicate check-in with 409
   const ci1 = await alice('/api/economy/checkin', 'POST', {});
   assert.equal(ci1.status, 200);
   assert.equal(ci1.data.reward, 10);
-  assert.equal(ci1.data.economy.coins, 30);
+  assert.equal(ci1.data.economy.coins, 110);
   assert.equal(ci1.data.economy.checkedInToday, true);
   assert.equal(ci1.data.economy.checkinStreak, 1);
 
@@ -115,13 +115,13 @@ test('economy check-in, achievement rewards, shop purchase/equip, and room emote
   assert.equal(ci2.status, 409);
 
   // 3. Buying an item without enough coins fails with 409; removed board themes fail with 400
-  const tooPoor = await alice('/api/economy/buy', 'POST', { itemType: 'emote', itemId: 'sweat' });
+  const tooPoor = await alice('/api/economy/buy', 'POST', { itemType: 'emote', itemId: 'golden_cup' });
   assert.equal(tooPoor.status, 409);
 
   const removedThemeBuy = await alice('/api/economy/buy', 'POST', { itemType: 'theme', itemId: 'celadon' });
   assert.equal(removedThemeBuy.status, 400);
 
-  // 4. Customizing piece style unlocks custom_style achievement (+5 coins -> 35)
+  // 4. Customizing piece style unlocks custom_style achievement (+15 coins -> 125)
   const patch = await alice('/api/profile', 'PATCH', {
     displayName: '爱丽丝',
     riverName: '楚河汉界',
@@ -132,8 +132,8 @@ test('economy check-in, achievement rewards, shop purchase/equip, and room emote
 
   const econAfterAch = await alice('/api/economy');
   assert.equal(econAfterAch.status, 200);
-  assert.equal(econAfterAch.data.economy.coins, 35);
-  assert.ok(econAfterAch.data.economy.ledger.some((e) => e.kind === 'achievement' && e.delta === 5));
+  assert.equal(econAfterAch.data.economy.coins, 125);
+  assert.ok(econAfterAch.data.economy.ledger.some((e) => e.kind === 'achievement' && e.delta === 15));
 
   // 5. Room emotes: free emote works without bumping room.version; unowned emote returns 403; cooldown returns 429
   const created = await alice('/api/rooms', 'POST', { color: 'red' });
