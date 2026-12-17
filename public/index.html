@@ -104,15 +104,10 @@
         <div class="captured" id="captured-black" aria-label="黑方吃掉的棋子"></div>
       </div>
 
-      <div class="jj-hand-tray" id="jj-hand-black" aria-label="黑方剩余卡牌" hidden></div>
-
       <div class="jj-effects-bar" id="jujutsu-effects-bar" hidden></div>
       <div class="jj-target-bar" id="jujutsu-target-bar" role="status" hidden>
         <span id="jujutsu-target-text"></span>
-        <div class="jj-target-actions">
-          <button class="button button-primary" id="jujutsu-target-cast" type="button" hidden>发动</button>
-          <button class="button button-secondary" id="jujutsu-target-cancel" type="button">取消</button>
-        </div>
+        <button class="button button-secondary" id="jujutsu-target-cancel" type="button">取消</button>
       </div>
 
       <div class="board-frame">
@@ -129,8 +124,6 @@
           <div class="board-jujutsu-flash" id="board-jujutsu-flash" aria-live="polite"></div>
         </div>
       </div>
-
-      <div class="jj-hand-tray" id="jj-hand-red" aria-label="红方剩余卡牌" hidden></div>
 
       <div class="player player-red is-active" id="red-player">
         <div class="player-avatar" id="red-avatar" aria-hidden="true">红</div>
@@ -154,6 +147,7 @@
         <button id="take-seat" class="tool-button" type="button" title="加入对弈" hidden><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>加入对弈</span></button>
         <button id="mute-game" class="tool-button" type="button" title="静音" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-volume"/></svg><span data-mute-label>静音</span></button>
         <button id="emote-toggle" class="tool-button" type="button" title="发送表情或互动道具" hidden><svg class="icon" aria-hidden="true"><use href="#i-smile"/></svg><span>表情</span></button>
+        <button id="jujutsu-toggle" class="tool-button jujutsu-tool-btn" type="button" title="查看双方剩余手牌并发动卡牌" hidden><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg><span data-jj-label>卡牌</span></button>
         <button id="undo" class="tool-button" type="button" title="悔棋" hidden><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg><span>悔棋</span></button>
         <button id="flip-board" class="tool-button" type="button" title="翻转棋盘"><svg class="icon" aria-hidden="true"><use href="#i-flip"/></svg><span>翻转</span></button>
         <button id="rematch" class="tool-button" type="button" title="重开一局" hidden><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>重开一局</span></button>
@@ -749,6 +743,37 @@
         <button class="button button-secondary" id="gacha-result-again" type="button">再来一次</button>
         <button class="button button-primary" type="button" data-close-dialog>收下</button>
       </footer>
+    </div>
+  </dialog>
+
+  <dialog class="dialog jujutsu-dialog" id="jujutsu-dialog" aria-labelledby="jujutsu-dialog-heading">
+    <div class="dialog-content">
+      <header class="emote-dialog-header">
+        <div>
+          <h2 id="jujutsu-dialog-heading">对局手牌</h2>
+          <p class="jj-picker-meta" id="jujutsu-picker-meta"></p>
+        </div>
+        <div class="emote-dialog-header-right">
+          <button type="button" class="emote-picker-shop-link" id="jujutsu-picker-shop">娱乐卡牌 →</button>
+          <button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+        </div>
+      </header>
+      <div class="jj-hands-modal">
+        <section class="jj-hand-row-section" id="jujutsu-opp-section">
+          <div class="jj-hand-row-head">
+            <strong id="jujutsu-opp-title">对方手牌</strong>
+            <span class="jj-hand-row-count" id="jujutsu-opp-count"></span>
+          </div>
+          <div class="jj-hand-row-grid" id="jujutsu-opp-grid"></div>
+        </section>
+        <section class="jj-hand-row-section" id="jujutsu-self-section">
+          <div class="jj-hand-row-head">
+            <strong id="jujutsu-self-title">己方手牌</strong>
+            <span class="jj-hand-row-count" id="jujutsu-self-count"></span>
+          </div>
+          <div class="jj-hand-row-grid" id="jujutsu-self-grid"></div>
+        </section>
+      </div>
     </div>
   </dialog>
 

@@ -119,7 +119,7 @@ const shop = createShopController({
     if (user) user.economy = econ;
     if (room?.mode === 'jujutsu') {
       jujutsu.renderSetupDeck(room);
-      jujutsu.renderHands(room, reviewPly);
+      if ($('jujutsu-dialog')?.open) jujutsu.renderCardDialog(reviewPly);
     }
   },
   getRoom: () => room,
@@ -604,7 +604,7 @@ function render() {
   $('game-view').dataset.reviewing = String(reviewPly !== null);
   renderBoard(position);
   jujutsu.renderEffectsBar(room, reviewPly);
-  jujutsu.renderHands(room, reviewPly);
+  if (room.mode === 'jujutsu') jujutsu.onRoomSync(room, reviewPly);
   boardController.renderPlayers({ position, room, reviewPly, modelAt });
   renderStatus(position);
   boardController.renderHistory({ position, room, reviewPly });
