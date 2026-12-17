@@ -470,10 +470,14 @@ export function jujutsuLegalDestinations(room, fromIndex) {
 
   let finalMoves = restricted.length ? restricted : candidates;
   if ((jj.extraMovesRemaining || 0) > 0) {
-    finalMoves = finalMoves.filter(m => {
-      const next = playMove(board, turn, m.from, m.to, room.history);
-      return next && !next.check;
+    const nonChecking = finalMoves.filter(m => {
+      const sim = board.slice();
+      const simHitMiwa = Boolean(hasMiwa && m.to === eff.miwa.index && board[m.to]?.color === opp);
+      sim[m.to] = simHitMiwa ? null : sim[m.from];
+      sim[m.from] = null;
+      return !inCheck(sim, opp);
     });
+    if (nonChecking.length) finalMoves = nonChecking;
   }
   return finalMoves.filter(m => m.from === fromIndex).map(m => m.to);
 }
@@ -670,6 +674,7 @@ export function createJujutsuController({
   onRoomUpdate,
   onEconomyUpdate,
   onOpenGachaShop,
+  onClearSelection,
   showToast,
   openDialog,
   closeDialog,
@@ -842,6 +847,13 @@ export function createJujutsuController({
     if (jj.cardUsedThisTurn) return '本回合已发动';
     const opp = other(myColor);
     if (card.id === 'sukuna' && jj.effects?.gojo?.owner === opp) return '对方无下限保护中';
+    if (card.id === 'mai') {
+      const pawnCount = (room.board || []).filter(p => p && p.color === myColor && p.type === 'p').length;
+      if (pawnCount >= 5) return '盘面兵/卒已满 5 枚';
+    }
+    if (card.id === 'higuruma' && (jj.used?.[opp] || []).length >= maxCards) {
+      return '对方本局次数已满';
+    }
     const coins = Number(getUser()?.economy?.coins ?? 0);
     if (coins < card.cost) return `偷偷币不足 (${coins}/${card.cost})`;
     return '';
@@ -908,6 +920,7 @@ export function createJujutsuController({
       return;
     }
     closeDialog($('jujutsu-dialog'));
+    onClearSelection?.();
     if (card.targetType === 'none') {
       void activateCard({ cardId: card.id });
       return;
@@ -1032,18 +1045,27 @@ export function createJujutsuController({
     }, 2600);
   }
 
-  function renderEffectsBar(room) {
+  function renderEffectsBar(room, reviewPly = null) {
     const bar = $('jujutsu-effects-bar');
     if (!bar) return;
-    if (!room || room.mode !== 'jujutsu' || !room.jujutsu) {
+    if (!room || room.mode !== 'jujutsu') {
       bar.hidden = true;
       bar.textContent = '';
       return;
     }
-    const jj = room.jujutsu;
+    const isReview = reviewPly !== null;
+    const step = isReview ? room.history?.[reviewPly - 1] : null;
+    const jj = isReview ? step?.jjSnap : room.jujutsu;
+    if (!jj) {
+      bar.hidden = true;
+      bar.textContent = '';
+      return;
+    }
+    const nextMove = isReview ? room.history?.[reviewPly] : null;
+    const activeTurn = isReview ? (nextMove?.color || (step ? other(step.color) : 'red')) : room.turn;
     const chips = [];
     if ((jj.extraMovesRemaining || 0) > 0) {
-      chips.push({ cls: 'tier-ssr', text: `${side(room.turn)} 无量空处 · 连走第一步（禁将军）` });
+      chips.push({ cls: 'tier-ssr', text: `${side(activeTurn)} 无量空处 · 连走第一步（禁将军）` });
     }
     if (jj.effects?.gojo) {
       chips.push({ cls: 'tier-ssr', text: `${side(jj.effects.gojo.owner)} 无下限护体` });
@@ -1078,22 +1100,38 @@ export function createJujutsuController({
   }
 
   function getBoardOverlay(room, reviewPly) {
-    if (!room || room.mode !== 'jujutsu' || reviewPly !== null || !room.jujutsu) return null;
-    const jj = room.jujutsu;
+    if (!room || room.mode !== 'jujutsu') return null;
+    const isReview = reviewPly !== null;
+    const jj = isReview ? room.history?.[reviewPly - 1]?.jjSnap : room.jujutsu;
+    if (!jj) return null;
     const eff = jj.effects || {};
     const freezeEff = eff.freeze || eff.nobara;
     return {
       frozenIndex: freezeEff ? freezeEff.index : -1,
+      frozenColor: freezeEff ? freezeEff.targetColor : null,
       miwaIndex: eff.miwa ? eff.miwa.index : -1,
+      miwaOwner: eff.miwa ? eff.miwa.owner : null,
       pandaIndex: eff.panda ? eff.panda.index : -1,
+      pandaOwner: eff.panda ? eff.panda.owner : null,
       gojoOwner: eff.gojo ? eff.gojo.owner : null,
-      targeting: Boolean(targeting),
-      validTargets: targeting ? computeValidTargetSet() : null,
-      pickedTarget: targeting?.firstIndex ?? -1
+      targeting: !isReview && Boolean(targeting),
+      validTargets: !isReview && targeting ? computeValidTargetSet() : null,
+      pickedTarget: !isReview ? (targeting?.firstIndex ?? -1) : -1
     };
   }
 
-  function onRoomSync(room) {
+  function openPromotionIfPending() {
+    const room = getRoom();
+    const promoDlg = $('promote-dialog');
+    const pendingPromo = room?.mode === 'jujutsu' && room.jujutsu?.pendingPromotion;
+    if (pendingPromo && pendingPromo.color === room.myColor && !room.winner && promoDlg) {
+      if (!promoDlg.open) openDialog(promoDlg);
+      return true;
+    }
+    return false;
+  }
+
+  function onRoomSync(room, reviewPly = null) {
     const toggle = $('jujutsu-toggle');
     const isJJ = Boolean(room && room.mode === 'jujutsu');
     const canSeeBtn = Boolean(isJJ && room.myColor && !room.winner);
@@ -1117,7 +1155,7 @@ export function createJujutsuController({
       closeDialog($('jujutsu-dialog'));
     }
 
-    renderEffectsBar(room);
+    renderEffectsBar(room, reviewPly);
 
     const promoDlg = $('promote-dialog');
     const pendingPromo = isJJ && room.jujutsu?.pendingPromotion;
@@ -1155,6 +1193,8 @@ export function createJujutsuController({
         closeDialog(dlg);
         return;
       }
+      onClearSelection?.();
+      renderBoard();
       renderCardDialog();
       openDialog(dlg);
     });
@@ -1177,6 +1217,8 @@ export function createJujutsuController({
     clearTargeting,
     handleBoardClick,
     getBoardOverlay,
+    renderEffectsBar,
+    openPromotionIfPending,
     onRoomSync,
     renderCardDialog
   };

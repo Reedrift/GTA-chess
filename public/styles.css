@@ -474,16 +474,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   content: "";
   position: absolute;
   z-index: 0;
-  top: 50%;
-  left: 50%;
+  inset: -20px;
+  margin: auto;
   width: calc(var(--board-disc-size) + clamp(7px, 1.7cqw, 9px));
-  aspect-ratio: 1;
-  transform: translate(-50%, -50%);
+  height: calc(var(--board-disc-size) + clamp(7px, 1.7cqw, 9px));
   border: 2px solid rgba(31, 51, 41, .45);
   border-radius: 50%;
   background: rgba(31, 51, 41, .06);
   pointer-events: none;
   animation: last-ring .28s var(--ease-out);
+}
+.board-point.selected.last::before {
+  opacity: 0;
 }
 .board-point.last:has(> .chess-piece.red)::before {
   border-color: rgba(169, 50, 40, .5);
@@ -496,29 +498,31 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .board-point.legal::after, .board-point.capture::after {
   content: "";
   position: absolute;
+  inset: -20px;
+  margin: auto;
   border-radius: 50%;
   pointer-events: none;
   animation: legal-pop .16s var(--ease-out);
 }
 .board-point.legal::after {
   z-index: 2;
-  width: 24%;
-  aspect-ratio: 1;
+  width: min(2.6cqw, 14px);
+  height: min(2.6cqw, 14px);
   background: rgba(45, 92, 66, .78);
   box-shadow: 0 0 0 2.5px rgba(255, 250, 238, .85);
 }
 .board-point.capture::after {
   z-index: 3;
   width: calc(var(--board-disc-size) + 4px);
-  aspect-ratio: 1;
+  height: calc(var(--board-disc-size) + 4px);
   background: rgba(169, 50, 40, .08);
   border: 2.5px solid rgba(169, 50, 40, .86);
   box-shadow: 0 0 0 2px rgba(255, 250, 238, .75);
 }
 @media (hover: hover) {
   .board-point:not(:disabled):not(.selected):hover .chess-piece {
-    transform: translateY(-1.5px) scale(1.025);
-    box-shadow: 0 5px 10px rgba(34, 42, 34, .22), inset 0 1px 1px rgba(255, 255, 255, .95);
+    transform: scale(1.035);
+    box-shadow: 0 4px 10px rgba(34, 42, 34, .22), inset 0 1px 1px rgba(255, 255, 255, .95);
   }
   .board-point.legal:not(.capture):hover::after {
     transform: scale(1.25);
@@ -527,13 +531,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 
 @keyframes piece-drop {
-  0% { transform: translateY(-6px) scale(1.11); box-shadow: 0 12px 20px rgba(31, 46, 36, .26); }
-  72% { transform: translateY(.5px) scale(.985); }
-  100% { transform: translateY(0) scale(1); }
+  0% { transform: scale(1.09); box-shadow: 0 10px 18px rgba(31, 46, 36, .24); }
+  72% { transform: scale(.985); }
+  100% { transform: scale(1); }
 }
 @keyframes last-ring {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(.82); }
-  100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  0% { opacity: 0; transform: scale(.82); }
+  100% { opacity: 1; transform: scale(1); }
 }
 @keyframes legal-pop {
   0% { opacity: 0; transform: scale(.55); }
@@ -2268,9 +2272,15 @@ button.lb-rank-pill:disabled { cursor: default; }
   font-weight: 700;
   white-space: nowrap;
 }
+.move-notation {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .move-row.is-card-move .move-notation {
   font-weight: 700;
-  color: #5b21b6;
+  color: inherit;
 }
 
 .jujutsu-tool-btn.is-jj-ready {
@@ -2359,7 +2369,11 @@ button.lb-rank-pill:disabled { cursor: default; }
 .board-point.is-jj-target::after {
   content: "";
   position: absolute;
-  inset: 7%;
+  z-index: 3;
+  inset: -20px;
+  margin: auto;
+  width: calc(var(--board-disc-size) + 7px);
+  height: calc(var(--board-disc-size) + 7px);
   border-radius: 50%;
   border: 2.5px solid #7c3aed;
   background: rgba(124, 58, 237, .16);
@@ -2370,7 +2384,11 @@ button.lb-rank-pill:disabled { cursor: default; }
 .board-point.is-jj-picked::after {
   content: "";
   position: absolute;
-  inset: 5%;
+  z-index: 3;
+  inset: -20px;
+  margin: auto;
+  width: calc(var(--board-disc-size) + 8px);
+  height: calc(var(--board-disc-size) + 8px);
   border-radius: 50%;
   border: 3px solid #d97706;
   background: rgba(245, 158, 11, .20);

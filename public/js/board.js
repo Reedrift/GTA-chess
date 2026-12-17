@@ -58,9 +58,9 @@ export function createBoardController({ getFlipped, onClickPoint, onClearSelecti
       const index = indexAt(visual), piece = game.board[index], btn = points[visual];
       const name = piece ? `${side(piece.color)}${TRAD[piece.color][piece.type]}` : '空位';
       const player = piece && skins[piece.color];
-      const isFrozen = Boolean(piece && jujutsuOverlay && jujutsuOverlay.frozenIndex === index);
-      const isMiwa = Boolean(piece && jujutsuOverlay && jujutsuOverlay.miwaIndex === index);
-      const isPanda = Boolean(piece && jujutsuOverlay && jujutsuOverlay.pandaIndex === index);
+      const isFrozen = Boolean(piece && jujutsuOverlay && jujutsuOverlay.frozenIndex === index && (!jujutsuOverlay.frozenColor || piece.color === jujutsuOverlay.frozenColor));
+      const isMiwa = Boolean(piece && jujutsuOverlay && jujutsuOverlay.miwaIndex === index && (!jujutsuOverlay.miwaOwner || piece.color === jujutsuOverlay.miwaOwner));
+      const isPanda = Boolean(piece && jujutsuOverlay && jujutsuOverlay.pandaIndex === index && (!jujutsuOverlay.pandaOwner || piece.color === jujutsuOverlay.pandaOwner));
       const isGojo = Boolean(piece && jujutsuOverlay && jujutsuOverlay.gojoOwner === piece.color);
       const badgeKey = isFrozen ? 'F' : isMiwa ? 'M' : isPanda ? 'P' : '';
       const styleKey = piece ? `${piece.color}/${piece.type}/${player?.pieces?.[piece.type] || ''}/${player?.pieceFont || ''}/${badgeKey}` : '';
@@ -152,6 +152,7 @@ export function createBoardController({ getFlipped, onClickPoint, onClearSelecti
         const label = document.createElement('span');
         label.className = 'move-notation';
         label.textContent = move.notation || `${move.from + 1} → ${move.to + 1}`;
+        row.title = label.textContent;
         row.append(number, label);
         items.append(row);
       }
@@ -167,17 +168,26 @@ export function createBoardController({ getFlipped, onClickPoint, onClearSelecti
       if (Number(row.dataset.ply) === current) row.setAttribute('aria-current', 'step');
       else row.removeAttribute('aria-current');
     }
-    const capturedMoves = position.history.filter(move => move.captured);
+    const capturedMoves = position.history.filter(move => move.captured || move.counterCaptured);
     const captureSignature = JSON.stringify([capturedMoves, skins.red?.pieces, skins.black?.pieces, skins.red?.pieceFont, skins.black?.pieceFont]);
     if (renderedCaptures === captureSignature) return;
     renderedCaptures = captureSignature;
     for (const color of ['red', 'black']) {
       const well = $(`captured-${color}`);
       if (!well) continue;
-      const pieces = capturedMoves.filter((move) => move.color === color).map((move) => {
-        const captured = typeof move.captured === 'string' ? { color: other(color), type: move.captured } : move.captured;
-        return makePiece(captured, skins[captured.color]);
-      });
+      const pieces = [];
+      for (const move of capturedMoves) {
+        if (move.captured && move.color === color) {
+          const captured = typeof move.captured === 'string' ? { color: other(color), type: move.captured } : move.captured;
+          pieces.push(makePiece(captured, skins[captured.color]));
+        }
+        if (move.counterCaptured && other(move.color) === color) {
+          const counter = typeof move.counterCaptured === 'string'
+            ? { color: move.color, type: move.counterCaptured }
+            : move.counterCaptured;
+          pieces.push(makePiece(counter, skins[counter.color]));
+        }
+      }
       well.replaceChildren(...pieces);
     }
   }

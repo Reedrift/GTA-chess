@@ -283,6 +283,61 @@ test('jujutsu unit rules: all 12 cards, conflict safeguards, and 5/20/80 gacha p
     assert.equal(fullSsr.tier, 'ssr');
     assert.equal(fullSsr.propCount, 3);
   }
+
+  // 14. Own Miwa / Panda follows the piece if moved on the same turn; Inumaki freeze clears if captured
+  {
+    const b = emptyBoard();
+    b[85] = { color: 'red', type: 'k' };
+    b[3] = { color: 'black', type: 'k' };
+    b[81] = { color: 'red', type: 'r' };
+    b[54] = { color: 'black', type: 'r' };
+    const st = makeState(b, 'red');
+    assert.equal(applyJujutsuCard(st, 'red', { cardId: 'panda', target: 81, ownedCardSet: ALL_CARDS }).ok, true);
+    const mv = playJujutsuMove(st, 81, 72);
+    assert.equal(mv.ok, true);
+    assert.deepEqual(st.jujutsu.effects.panda, { owner: 'red', index: 72 });
+    // Black's rook at 54 cannot capture Red's shielded rook at 72!
+    const blackMoves = legalMovesWithJujutsu(mv.next.board, 'black', st.jujutsu);
+    assert.equal(blackMoves.some(m => m.from === 54 && m.to === 72), false);
+
+    // Inumaki freeze cleared if the frozen enemy piece is captured on the same turn
+    const b2 = emptyBoard();
+    b2[85] = { color: 'red', type: 'k' };
+    b2[3] = { color: 'black', type: 'k' };
+    b2[54] = { color: 'red', type: 'r' };
+    b2[27] = { color: 'black', type: 'r' };
+    const st2 = makeState(b2, 'red');
+    assert.equal(applyJujutsuCard(st2, 'red', { cardId: 'inumaki', target: 27, ownedCardSet: ALL_CARDS }).ok, true);
+    assert.deepEqual(st2.jujutsu.effects.freeze, { targetColor: 'black', index: 27 });
+    const cap = playJujutsuMove(st2, 54, 27);
+    assert.equal(cap.ok, true);
+    assert.equal(st2.jujutsu.effects.freeze, null);
+  }
+
+  // 15. Miwa counter-slash records counterCaptured AND blocks Gojo 1st-move discovered check
+  {
+    const b = emptyBoard();
+    b[85] = { color: 'red', type: 'k' };
+    b[4] = { color: 'black', type: 'k' };
+    b[40] = { color: 'black', type: 'p' }; // Black Miwa pawn shielding Black King from Red Rook at 67!
+    b[41] = { color: 'red', type: 'r' };   // Capturing 40 triggers Miwa counter-slash, leaving 40 EMPTY -> discovered check from 67!
+    b[67] = { color: 'red', type: 'r' };
+    b[81] = { color: 'red', type: 'p' };   // Non-checking alternative move exists
+    const st = makeState(b, 'red');
+    st.jujutsu.effects.miwa = { owner: 'black', index: 40 };
+    assert.equal(applyJujutsuCard(st, 'red', { cardId: 'gojo', ownedCardSet: ALL_CARDS }).ok, true);
+    const badDiscovered = playJujutsuMove(st, 41, 40);
+    assert.equal(badDiscovered.ok, false);
+    assert.equal(badDiscovered.code, 'gojo_first_move_check');
+
+    // Without Gojo, capturing Miwa removes both pieces and populates counterCaptured
+    const stNormal = makeState(b, 'red');
+    stNormal.jujutsu.effects.miwa = { owner: 'black', index: 40 };
+    const resNormal = playJujutsuMove(stNormal, 41, 40);
+    assert.equal(resNormal.ok, true);
+    assert.equal(resNormal.next.board[40], null);
+    assert.deepEqual(resNormal.next.counterCaptured, { color: 'red', type: 'r' });
+  }
 });
 
 function client(origin) {
@@ -412,6 +467,12 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   assert.equal(cast.status, 200);
   assert.equal(cast.data.room.jujutsu.extraMovesRemaining, 1);
   assert.equal(cast.data.economy.coins, coinsAfterGacha - 10);
+  // Instant card activations are recorded in history with board + jujutsu effect snapshots for 棋谱 replay
+  assert.equal(cast.data.room.history.length, 1);
+  assert.equal(cast.data.room.history[0].cardId, 'gojo');
+  assert.ok(cast.data.room.history[0].notation.includes('无量空处'));
+  assert.equal(cast.data.room.history[0].jjSnap?.effects?.gojo?.owner, 'red');
+  assert.equal(cast.data.room.history[0].jjSnap?.extraMovesRemaining, 1);
 
   // Second card same turn is blocked
   const cast2 = await red(`/api/rooms/${code}/card`, 'POST', { cardId: 'maki', version: cast.data.room.version });
@@ -450,5 +511,21 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   assert.equal(ach.status, 200);
   assert.ok(ach.data.unlocked.jj_first_win, 'expected jj_first_win unlocked');
   assert.ok(ach.data.unlocked.jj_domain_win, 'expected jj_domain_win unlocked');
-  assert.equal(ach.data.unlocked.first_win, undefined, 'entertainment win must NOT unlock standard PvP first_win');
+  // Entertainment mode MUST NOT unlock or progress ANY regular/tactical achievement for winner
+  for (const forbidden of ['first_game', 'first_win', 'no_major_loss', 'fast_mate']) {
+    assert.equal(ach.data.unlocked[forbidden], undefined, `entertainment win must not unlock ${forbidden}`);
+  }
+  assert.equal(ach.data.progress.games_50.current, 0);
+  assert.equal(ach.data.progress.win_streak_5.current, 0);
+  assert.equal(ach.data.progress.friends_5.current, 0);
+
+  // Entertainment mode MUST NOT unlock or progress ANY regular/tactical achievement for loser (even early resign!)
+  const blackAch = await black('/api/achievements');
+  assert.equal(blackAch.status, 200);
+  for (const forbidden of ['first_game', 'first_loss', 'early_resign', 'jj_first_win']) {
+    assert.equal(blackAch.data.unlocked[forbidden], undefined, `entertainment loss must not unlock ${forbidden}`);
+  }
+  assert.equal(blackAch.data.progress.games_50.current, 0);
+  assert.equal(blackAch.data.progress.losses_30.current, 0);
+  assert.equal(blackAch.data.progress.loss_streak_8.current, 0);
 });

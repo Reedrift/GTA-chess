@@ -53,10 +53,12 @@ function boardView() {
   if (reviewPly === null) return room;
   const history = room.history.slice(0, reviewPly);
   const last = history.at(-1);
+  const nextMove = room.history[reviewPly];
+  const turn = nextMove?.color || (last ? other(last.color) : 'red');
   if (last?.snap) {
     const snapped = decodeBoardSnap(last.snap);
     if (snapped) {
-      return { board: snapped, history, turn: other(last.color), check: !!last.check };
+      return { board: snapped, history, turn, check: !!last.check };
     }
   }
   const board = initialBoard();
@@ -64,7 +66,7 @@ function boardView() {
     board[to] = board[from];
     board[from] = null;
   }
-  return { board, history, turn: last ? other(last.color) : 'red', check: !!last?.check };
+  return { board, history, turn, check: !!last?.check };
 }
 
 function clearSelection() {
@@ -138,6 +140,7 @@ const jujutsu = createJujutsuController({
     }
   },
   onOpenGachaShop: () => void shop.openShop('gacha'),
+  onClearSelection: () => clearSelection(),
   showToast: (msg) => notify(msg),
   openDialog: (el) => { if (el?.id) dialog(el.id); },
   closeDialog: (el) => { if (el?.open) el.close(); },
@@ -222,8 +225,11 @@ function openResultDialog(game, musicActive) {
 function renderStatus(game = boardView()) {
   let line, detail;
   if (reviewPly !== null) {
+    const revStep = room?.history?.[reviewPly - 1];
     line = `回放 · 第 ${reviewPly} 步`;
-    detail = `${side(game.turn)}${game.check ? '被将军' : '走棋'} · 只读`;
+    detail = revStep?.cardId
+      ? `${side(revStep.color)}发动 ${revStep.notation} · 只读`
+      : `${side(game.turn)}${game.check ? '被将军' : '走棋'} · 只读`;
   } else if (game.winner) {
     line = game.reason === 'model_error' ? '本局中止' : game.winner === 'draw' ? '本局和棋' : `${side(game.winner)}获胜`;
     detail = resultReason(game);
@@ -243,10 +249,18 @@ function renderStatus(game = boardView()) {
     const model = modelAt(game, game.turn);
     if (model) {
       detail = game.drawOffer ? '模型已暂停，等待和棋回应' : `${model.name} 落子中…${game.check ? ' · 被将军' : ''}`;
+    } else if (game.mode === 'jujutsu' && game.jujutsu?.pendingPromotion) {
+      detail = game.jujutsu.pendingPromotion.color === game.myColor
+        ? '夏油杰 · 请选择过河兵/卒升变'
+        : `等待 ${playerName(game.jujutsu.pendingPromotion.color)} 选择兵/卒升变`;
     } else if (game.ai && game.ai.color === game.turn) {
       detail = `${game.myColor ? '' : '观战 · '}${playerName(game.turn)} 思考中…${game.check ? ' · 被将军' : ''}`;
     } else if (game.check) {
       detail = `${side(game.turn)}被将军`;
+    } else if (game.mode === 'jujutsu' && (game.jujutsu?.extraMovesRemaining || 0) > 0) {
+      detail = game.myColor === game.turn
+        ? '无量空处 · 连续走棋第 1 步（禁将军）'
+        : `${playerName(game.turn)} 无量空处连走第 1 步…`;
     } else if (game.myColor === game.turn) {
       detail = '轮到你了';
     } else {
@@ -579,6 +593,7 @@ function render() {
   const position = boardView();
   $('game-view').dataset.reviewing = String(reviewPly !== null);
   renderBoard(position);
+  jujutsu.renderEffectsBar(room, reviewPly);
   boardController.renderPlayers({ position, room, reviewPly, modelAt });
   renderStatus(position);
   boardController.renderHistory({ position, room, reviewPly });
@@ -702,7 +717,7 @@ function acceptRoom(next, { enter = false } = {}) {
   }
   render();
   shop.onRoomUpdate(next);
-  jujutsu.onRoomSync(next);
+  jujutsu.onRoomSync(next, reviewPly);
   if (canChooseController(next)) {
     const key = `${next.code}/${next.myColor}`;
     if (key !== controllerLoadKey) {
@@ -777,7 +792,9 @@ async function clickPoint(index) {
     return;
   }
   if (game.mode === 'jujutsu' && game.jujutsu?.pendingPromotion) {
-    notify('请先完成兵/卒升变选择');
+    if (!jujutsu.openPromotionIfPending()) {
+      notify('请先完成兵/卒升变选择');
+    }
     return;
   }
   if (selected === index) { clearSelection(); renderBoard(); return; }
