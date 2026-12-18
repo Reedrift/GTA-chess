@@ -108,6 +108,10 @@ test('achievements auto-unlock, enforce pin rules, and appear on public profile 
   assert.equal((await req(`/api/rooms/${aiRoom.code}/move`, 'POST', { from: 54, to: 45, version: aiRoom.version })).status, 200);
   assert.equal((await req(`/api/rooms/${aiRoom.code}/resign`, 'POST', {})).status, 200);
 
+  const afterAiCard = await req(`/api/users/${userId}/card`);
+  assert.equal(afterAiCard.status, 200);
+  assert.deepEqual(afterAiCard.data.card.stats, { wins: 0, draws: 0, losses: 0 }, 'AI games do not count toward profile card stats');
+
   const afterAi = await req('/api/achievements');
   assert.ok(afterAi.data.unlocked.lose_rookie);
   assert.equal(afterAi.data.unlocked.first_game, undefined);
@@ -120,6 +124,10 @@ test('achievements auto-unlock, enforce pin rules, and appear on public profile 
   const ready2 = (await friend(`/api/rooms/${pvp.code}/controller`, 'POST', { kind: 'human', version: ready1.version })).data.room;
   assert.equal((await req(`/api/rooms/${pvp.code}/move`, 'POST', { from: 54, to: 45, version: ready2.version })).status, 200);
   assert.equal((await req(`/api/rooms/${pvp.code}/resign`, 'POST', {})).status, 200);
+
+  const afterHumanCard = await req(`/api/users/${userId}/card`);
+  assert.equal(afterHumanCard.status, 200);
+  assert.deepEqual(afterHumanCard.data.card.stats, { wins: 0, draws: 0, losses: 1 }, 'only human-vs-human games count toward profile card stats');
 
   // Upload a Xiaozu-M model -> unlocks first_model
   assert.equal((await req('/api/models?name=AchModel', 'POST', await modelFixture())).status, 200);
