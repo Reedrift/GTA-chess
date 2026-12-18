@@ -3174,6 +3174,7 @@ select:disabled { opacity: .6; cursor: not-allowed; background: var(--surface-su
 }
 .gacha-gallery-hint { font-size: 11px; color: var(--muted); }
 .gacha-card-grid .is-shop-card .jj-card-info { padding: 16px 7px 7px; grid-template-columns: minmax(0, 1fr); }
+.gacha-card-grid .is-shop-card .jj-card-status { display: none; }
 .is-shop-card .jj-card-titles { flex-wrap: wrap; gap: 0 4px; }
 .is-shop-card .jj-card-char, .is-shop-card .jj-card-skill { white-space: normal; overflow-wrap: anywhere; }
 .is-shop-card:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
