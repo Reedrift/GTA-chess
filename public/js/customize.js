@@ -454,17 +454,20 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
         rename.dataset.modelId = model.id;
         rename.setAttribute('aria-label', `重命名模型 ${model.name}`);
         rename.addEventListener('click', () => editModelName(model, item, title, actions));
-        if (model.rank != null) {
-          const unlist = audioElement('button', 'button button-secondary model-unlist', '下架');
-          unlist.type = 'button';
-          unlist.disabled = modelSaving || !!modelLibraryRequest;
-          unlist.dataset.modelId = model.id;
-          unlist.setAttribute('aria-label', `将模型 ${model.name} 从排行榜下架`);
-          unlist.addEventListener('click', () => void unlistModel(model));
-          actions.append(rename, unlist);
-        } else {
-          actions.append(rename);
-        }
+        const isListed = model.rank != null;
+        const listingAction = audioElement(
+          'button',
+          `button button-secondary model-${isListed ? 'unlist' : 'enroll'}`,
+          isListed ? '下架' : '加入榜尾'
+        );
+        listingAction.type = 'button';
+        listingAction.disabled = modelSaving || !!modelLibraryRequest;
+        listingAction.dataset.modelId = model.id;
+        listingAction.setAttribute('aria-label', isListed
+          ? `将模型 ${model.name} 从排行榜下架`
+          : `将模型 ${model.name} 加入排行榜榜尾`);
+        listingAction.addEventListener('click', () => void (isListed ? unlistModel(model) : enrollModel(model)));
+        actions.append(rename, listingAction);
         const remove = audioElement('button', 'button button-secondary model-remove', '删除');
         remove.type = 'button';
         remove.disabled = modelSaving || !!modelLibraryRequest;
@@ -585,6 +588,13 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
       '模型已从排行榜下架，模型和历史战绩已保留。',
       { modelId: model.id }
     );
+  }
+
+  async function enrollModel(model) {
+    await saveModelChange(async () => {
+      await api('/leaderboard/enroll', 'POST', { modelId: model.id });
+      return api('/models');
+    }, '模型已加入排行榜榜尾。', { modelId: model.id });
   }
 
   function openModels() {
