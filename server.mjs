@@ -46,7 +46,7 @@ const auth = createAuthService({ config, store, sounds, smtp });
 const achievements = createAchievementService({ store });
 const economy = createEconomyService({ store, achievements, emotesDir: config.emotesDir });
 const rooms = createRoomService({ config, store, sounds, auth, engine, modelRuntime, economy });
-const leaderboard = createLeaderboardService({ store, auth, modelRuntime, engine, economy });
+const leaderboard = createLeaderboardService({ store, auth, modelRuntime, engine, economy, achievements });
 const staticPaths = buildStaticPaths(config.production);
 
 async function handleModelRoute(req, url, user) {
@@ -150,8 +150,8 @@ async function handleModelRoute(req, url, user) {
       if (!store.stmts.modelByOwner.get(modelId, user.id)) fail(404, '模型不存在。');
       if (store.stmts.modelInRoom.get(modelId, modelId)) fail(409, '模型正在未结束的房间中使用。');
       if (leaderboard.isModelBusy(modelId)) fail(409, '模型正在打榜中，请等挑战结束后再删除。');
+      achievements.syncForUser(user.id);
       leaderboard.removeModelInTx(modelId);
-      store.stmts.deleteModelRooms.run(modelId, modelId, modelId);
       store.stmts.deleteModel.run(modelId, user.id);
       store.db.exec('COMMIT');
     } catch (error) {

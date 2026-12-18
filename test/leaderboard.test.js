@@ -136,6 +136,15 @@ test('model leaderboard enrolls, runs red/black challenges, promotes on higher s
   assert.equal(b3.status, 200);
   assert.deepEqual(b3.data.entries.slice(5).map((e) => [e.rank, e.modelId]), [[6, m1], [7, m2], [8, m3]]);
 
+  assert.equal((await alice('/api/leaderboard/withdraw', 'POST', { modelId: m2 })).status, 404);
+  const withdrawn = await bob('/api/leaderboard/withdraw', 'POST', { modelId: m2 });
+  assert.equal(withdrawn.status, 200);
+  assert.equal(withdrawn.data.models.find((model) => model.id === m2).rank, null);
+  assert.deepEqual((await bob('/api/leaderboard')).data.entries.slice(5).map((e) => [e.rank, e.modelId]), [[6, m1], [7, m3]]);
+  const relisted = await bob('/api/leaderboard/enroll', 'POST', { modelId: m2 });
+  assert.equal(relisted.status, 200);
+  assert.deepEqual(relisted.data.entries.slice(5).map((e) => [e.rank, e.modelId]), [[6, m1], [7, m3], [8, m2]]);
+
   // Validation: cannot challenge self or lower rank.
   assert.equal((await bob('/api/leaderboard/challenges', 'POST', { challengerModelId: m2, defenderModelId: m2 })).status, 400);
   assert.equal((await alice('/api/leaderboard/challenges', 'POST', { challengerModelId: m1, defenderModelId: m2 })).status, 409);
@@ -160,6 +169,7 @@ test('model leaderboard enrolls, runs red/black challenges, promotes on higher s
   assert.equal(started.status, 200);
   assert.equal(started.data.challenge.totalGames, 4);
   assert.equal(started.data.economy.coins, bobBeforeCoins - 2);
+  assert.equal((await bob('/api/leaderboard/withdraw', 'POST', { modelId: m3 })).status, 409);
 
   const finalChallenge = await waitChallenge(bob, started.data.challenge.id);
   assert.ok(finalChallenge, `challenge did not finish in time: ${stderr}`);
@@ -191,7 +201,7 @@ test('model leaderboard enrolls, runs red/black challenges, promotes on higher s
   if (finalChallenge.succeeded) {
     assert.deepEqual(afterBoard.slice(5).map((e) => [e.rank, e.modelId]), [[6, m3], [7, m1], [8, m2]]);
   } else {
-    assert.deepEqual(afterBoard.slice(5).map((e) => [e.rank, e.modelId]), [[6, m1], [7, m2], [8, m3]]);
+    assert.deepEqual(afterBoard.slice(5).map((e) => [e.rank, e.modelId]), [[6, m1], [7, m3], [8, m2]]);
   }
 
   // Completed challenges appear in personal match history for both challenger and defender.
@@ -247,13 +257,20 @@ test('model leaderboard enrolls, runs red/black challenges, promotes on higher s
   assert.equal(bobCard.rankedModels.length, 2);
   assert.equal((await alice('/api/users/00000000000000000000000000000000/card')).status, 404);
 
-  // Deleting a ranked model automatically removes it from the leaderboard and compacts ranks.
-  const delRes = await bob(`/api/models/${m2}`, 'DELETE');
+  // Deleting a ranked model removes its rank but preserves completed challenge history and replay.
+  const delRes = await bob(`/api/models/${m3}`, 'DELETE');
   assert.equal(delRes.status, 200);
   const compacted = (await alice('/api/leaderboard')).data.entries;
   assert.equal(compacted.length, expectedAiIds.length + 2);
   assert.deepEqual(compacted.map((e) => e.rank), [1, 2, 3, 4, 5, 6, 7]);
-  assert.equal(compacted.some((e) => e.modelId === m2), false);
+  assert.equal(compacted.some((e) => e.modelId === m3), false);
+  assert.equal((await bob('/api/models')).data.models.some((model) => model.id === m3), false);
+  const retainedChallenge = await bob(`/api/leaderboard/challenges/${finalChallenge.id}`);
+  assert.equal(retainedChallenge.status, 200);
+  assert.equal(retainedChallenge.data.challenge.status, 'completed');
+  assert.deepEqual(retainedChallenge.data.challenge.games, finalChallenge.games);
+  const retainedHistory = await bob('/api/history');
+  assert.ok(retainedHistory.data.matches.some((match) => match.kind === 'challenge' && match.challengeId === finalChallenge.id));
 
   // Verify insufficient coins rejects challenge with 409.
   const poor = client(origin);

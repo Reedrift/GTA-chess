@@ -454,6 +454,17 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
         rename.dataset.modelId = model.id;
         rename.setAttribute('aria-label', `重命名模型 ${model.name}`);
         rename.addEventListener('click', () => editModelName(model, item, title, actions));
+        if (model.rank != null) {
+          const unlist = audioElement('button', 'button button-secondary model-unlist', '下架');
+          unlist.type = 'button';
+          unlist.disabled = modelSaving || !!modelLibraryRequest;
+          unlist.dataset.modelId = model.id;
+          unlist.setAttribute('aria-label', `将模型 ${model.name} 从排行榜下架`);
+          unlist.addEventListener('click', () => void unlistModel(model));
+          actions.append(rename, unlist);
+        } else {
+          actions.append(rename);
+        }
         const remove = audioElement('button', 'button button-secondary model-remove', '删除');
         remove.type = 'button';
         remove.disabled = modelSaving || !!modelLibraryRequest;
@@ -467,7 +478,7 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
           const rate = total ? rateFormat.format(wins / total) : '—';
           stats.append(audioElement('dt', color, side(color)), audioElement('dd', '', `${wins} 胜 · ${draws} 和 · ${losses} 负 · 胜率 ${rate}`));
         }
-        actions.append(rename, remove);
+        actions.append(remove);
         item.append(title, actions, stats);
         return item;
       }));
@@ -563,8 +574,17 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
   }
 
   async function deleteModel(model) {
-    if (!window.confirm(`删除模型「${model.name}」？\n\n使用该模型的对局记录和回放会从双方的战绩中一并删除，无法恢复。`)) return;
-    await saveModelChange(() => api(`/models/${model.id}`, 'DELETE'), '模型及相关对局记录已删除。', { modelId: model.id, removing: true });
+    if (!window.confirm(`删除模型「${model.name}」？\n\n该模型会从模型大厅移除；已结束对局的历史记录和回放会保留。`)) return;
+    await saveModelChange(() => api(`/models/${model.id}`, 'DELETE'), '模型已删除，历史对局记录和回放已保留。', { modelId: model.id, removing: true });
+  }
+
+  async function unlistModel(model) {
+    if (!window.confirm(`将模型「${model.name}」从排行榜下架？\n\n模型及历史战绩会保留；重新加入榜单时将排到榜尾。`)) return;
+    await saveModelChange(
+      () => api('/leaderboard/withdraw', 'POST', { modelId: model.id }),
+      '模型已从排行榜下架，模型和历史战绩已保留。',
+      { modelId: model.id }
+    );
   }
 
   function openModels() {

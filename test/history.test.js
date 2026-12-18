@@ -111,7 +111,7 @@ function seedHistory(dbPath, playedCode, modelCode, outsiderId) {
   } finally { db.close(); }
 }
 
-test('history is private, pages completed games, and removes both copies when a model is deleted', { timeout: 25000 }, async t => {
+test('history and replays survive model deletion while model ranking and data are removed', { timeout: 25000 }, async t => {
   const { origin, dbPath, mailPath } = await start(t);
   const guest = client(origin), alice = client(origin), bob = client(origin), spectator = client(origin);
   await register(alice, mailPath, 'alice-history', 'Alice Board');
@@ -135,7 +135,7 @@ test('history is private, pages completed games, and removes both copies when a 
   const { room: agreed } = await ok(bob, `${drawn.route}/draw`, { action: 'accept', version: offer.version });
   assert.equal(agreed.winner, 'draw');
 
-  const { room: aiSetup } = await ok(alice, '/api/rooms', { color: 'red', aiLevel: 'rookie' });
+  const { room: aiSetup } = await ok(alice, '/api/rooms', { color: 'red', aiLevel: 'park' });
   const { room: ai } = await ok(alice, `${roomRoute(aiSetup.code)}/controller`, { kind: 'human', version: aiSetup.version });
   await ok(alice, `${roomRoute(ai.code)}/resign`, {});
   const weights = process.env.CHESS_XIAOZU_TEST_WEIGHTS
@@ -208,16 +208,28 @@ test('history is private, pages completed games, and removes both copies when a 
   for (const request of [alice, bob]) {
     assert.equal((await ok(request, modelFriend.route)).room.history.length, 2);
   }
+  const enrolled = await ok(alice, '/api/leaderboard/enroll', { modelId });
+  assert.ok(enrolled.entries.some((entry) => entry.modelId === modelId));
   assert.equal((await bob(`/api/models/${modelId}`, undefined, 'DELETE')).status, 404);
   assert.equal((await alice(`/api/models/${modelId}`, undefined, 'DELETE')).status, 200);
-  const deletedCodes = new Set([model.code, modelFriend.room.code]);
+  const aliceHistoryAfterDelete = await ok(alice, '/api/history');
+  assertEntry(aliceHistoryAfterDelete, { code: model.code, outcome: 'loss', color: 'red', opponent: model.ai.name, model: modelName });
+  assertEntry(aliceHistoryAfterDelete, { code: modelFriend.room.code, outcome: 'win', color: 'black', opponent: 'Bob Board', model: modelName });
+  const bobHistoryAfterDelete = await ok(bob, '/api/history');
+  assertEntry(bobHistoryAfterDelete, { code: modelFriend.room.code, outcome: 'loss', color: 'red', opponent: modelName, model: null });
   for (const request of [alice, bob]) {
-    const page = await ok(request, historyRoute);
-    assert.ok(page.matches.some(({ code }) => code === played.room.code), 'unrelated results remain visible');
-    assert.ok(page.matches.every(({ code }) => !deletedCodes.has(code)));
-    assert.equal((await request(modelFriend.route)).status, 404, 'the deleted replay is unreachable by either player');
+    const replay = await ok(request, modelFriend.route);
+    assert.equal(replay.room.status, 'finished');
+    assert.equal(replay.room.history.length, 2, 'the saved model match remains replayable');
   }
-  assert.equal((await alice(roomRoute(model.code))).status, 404);
+  assert.equal((await alice(roomRoute(model.code))).status, 200, 'the model vs AI game remains replayable');
+  const afterDeleteBoard = await ok(alice, '/api/leaderboard');
+  assert.ok(afterDeleteBoard.entries.every((entry) => entry.modelId !== modelId));
+  assert.ok(afterDeleteBoard.myModels.every((entry) => entry.id !== modelId));
+  const afterDeleteAchievements = await ok(alice, '/api/achievements');
+  assert.ok(afterDeleteAchievements.unlocked.first_model, 'deleting the model does not erase its upload achievement');
+  assert.ok(afterDeleteAchievements.unlocked.lose_rookie, 'deleting the model does not erase achievements earned from its games');
+  assert.equal((await alice(`/api/models/${modelId}`, undefined, 'DELETE')).status, 404);
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
     assert.equal(db.prepare('SELECT count(*) AS n FROM model_results WHERE model=?').get(modelId).n, 0);
