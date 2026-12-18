@@ -1020,7 +1020,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 .model-library { display: grid; gap: 12px; margin-bottom: 16px; }
 .model-arch-tabs { margin-bottom: 2px; }
-.model-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; }
+.model-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px; }
 .model-arch-tabs span { white-space: nowrap; }
 .model-arch-tag {
   display: inline-block;
@@ -1033,9 +1033,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   color: var(--muted);
   font: 600 11px var(--mono);
 }
-.model-fields input[type="file"] { padding: 6px 8px; color: var(--body); font-size: 12px; font-weight: 500; }
+.model-fields .field { min-width: 0; }
+.model-fields input[type="file"] { width: 100%; min-width: 0; padding: 6px 8px; color: var(--body); font-size: 12px; font-weight: 500; }
 .model-fields input::file-selector-button { min-height: 28px; margin-inline-end: 8px; padding: 0 8px; border: 1px solid var(--edge-strong); border-radius: 6px; background: var(--surface-subtle); color: var(--ink); font: inherit; cursor: pointer; }
-#model-upload { justify-self: start; min-height: 36px; }
+.model-form-actions { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 12px; border-top: 1px solid var(--edge); }
+.model-form-status > :last-child { margin-bottom: 0; }
+#model-upload { flex: 0 0 auto; min-height: 38px; padding-inline: 20px; }
 .model-empty { padding: 6px 0; }
 .model-item {
   display: grid;
@@ -1272,7 +1275,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .model-actions { grid-row: 3; margin-top: 4px; }
   .model-edit-row { grid-template-columns: 1fr 1fr; }
   .model-edit-input { grid-column: 1 / -1; }
-  #model-upload { justify-self: stretch; }
+  .model-form-actions { align-items: stretch; flex-direction: column; }
+  #model-upload { width: 100%; }
 }
 
 @media (max-width: 340px) {

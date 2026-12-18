@@ -437,9 +437,13 @@
           <label class="field" id="model-spec-field" hidden>架构文件（.json）<input id="model-spec-file" type="file" accept=".json,application/json" aria-describedby="model-file-hint"></label>
           <label class="field">权重文件（.npz）<input id="model-file" type="file" required accept=".npz" aria-describedby="model-file-hint"></label>
         </div>
-        <button class="button button-primary" id="model-upload" type="submit">上传模型</button>
-        <p class="form-error" id="models-error" role="alert" hidden></p>
-        <p class="form-message" id="models-message" role="status" hidden></p>
+        <div class="model-form-actions">
+          <div class="model-form-status">
+            <p class="form-error" id="models-error" role="alert" hidden></p>
+            <p class="form-message" id="models-message" role="status" hidden></p>
+          </div>
+          <button class="button button-primary" id="model-upload" type="submit">上传模型</button>
+        </div>
       </form>
       <div id="models-list"></div>
     </div>
