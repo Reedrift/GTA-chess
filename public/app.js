@@ -386,11 +386,11 @@ function renderController() {
   const wagerNote = $('setup-wager-note');
   if (wagerNote) {
     if (isJujutsu && isWager) {
-      wagerNote.textContent = `娱乐模式 · 彩头 ${room.wager} 偷偷币（须选满 4 个牌位，可重复选牌，特级最多 1 张；开局后双方牌组公开；第 5、10、20、30 个完整回合各随机解锁 1 张已选牌；双方确认后冻结彩头并开局）`;
+      wagerNote.textContent = `娱乐模式 · 彩头 ${room.wager} 偷偷币`;
       wagerNote.hidden = false;
     } else if (isJujutsu) {
-      wagerNote.textContent = '娱乐模式（仅限双方亲自下棋；须选满 4 个牌位，可重复选牌，特级最多 1 张；开局后双方牌组公开；第 5、10、20、30 个完整回合各随机解锁 1 张已选牌）';
-      wagerNote.hidden = false;
+      wagerNote.textContent = '';
+      wagerNote.hidden = true;
     } else if (isWager) {
       wagerNote.textContent = `本局彩头：${room.wager} 偷偷币（仅限双方亲自下棋，均确认后冻结彩头并开局）`;
       wagerNote.hidden = false;
