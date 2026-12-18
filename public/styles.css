@@ -1036,7 +1036,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .model-fields .field { min-width: 0; }
 .model-fields input[type="file"] { width: 100%; min-width: 0; padding: 6px 8px; color: var(--body); font-size: 12px; font-weight: 500; }
 .model-fields input::file-selector-button { min-height: 28px; margin-inline-end: 8px; padding: 0 8px; border: 1px solid var(--edge-strong); border-radius: 6px; background: var(--surface-subtle); color: var(--ink); font: inherit; cursor: pointer; }
-.model-form-actions { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 12px; border-top: 1px solid var(--edge); }
+.model-form-actions { display: flex; align-items: center; justify-content: flex-end; gap: 14px; min-width: 0; }
+.model-library:not(.model-custom-architecture) .model-form-actions { grid-column: 1 / -1; }
 .model-form-status > :last-child { margin-bottom: 0; }
 #model-upload { flex: 0 0 auto; min-height: 38px; padding-inline: 20px; }
 .model-empty { padding: 6px 0; }
@@ -1276,6 +1277,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .model-edit-row { grid-template-columns: 1fr 1fr; }
   .model-edit-input { grid-column: 1 / -1; }
   .model-form-actions { align-items: stretch; flex-direction: column; }
+  .model-library:not(.model-custom-architecture) .model-form-actions { grid-column: auto; }
   #model-upload { width: 100%; }
 }
 

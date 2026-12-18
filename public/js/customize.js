@@ -40,6 +40,7 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     $('model-arch-default')?.setAttribute('aria-selected', String(!isCustom));
     $('model-arch-custom')?.setAttribute('aria-checked', String(isCustom));
     $('model-arch-custom')?.setAttribute('aria-selected', String(isCustom));
+    $('model-form')?.classList.toggle('model-custom-architecture', isCustom);
     const specField = $('model-spec-field');
     const specInput = $('model-spec-file');
     if (specField) specField.hidden = !isCustom;
