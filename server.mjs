@@ -398,7 +398,9 @@ const server = createServer(async (req, res) => {
         [resolve(config.cardsDir, `${cardAssetId}.webp`), 'image/webp'],
         [resolve(config.cardsDir, `${cardAssetId}.png`), 'image/png']
       ];
-      const hit = candidates.find(([filePath]) => existsSync(filePath));
+      const hit = url.searchParams.get('art') === 'emblem'
+        ? null
+        : candidates.find(([filePath]) => existsSync(filePath));
       if (hit) {
         const buf = readFileSync(hit[0]);
         res.setHeader('Content-Type', hit[1]);
@@ -407,7 +409,7 @@ const server = createServer(async (req, res) => {
         res.end(req.method === 'HEAD' ? undefined : buf);
         return;
       }
-      // Copyright-free minimalist geometric emblem fallback when no private artwork is mounted
+      // The geometric emblem also serves as the locked-card face.
       const palette = card.tier === 'ssr'
         ? ['#2a1a07', '#0e0b08', '#f59e0b', '#fef08a']
         : card.tier === 'sr'

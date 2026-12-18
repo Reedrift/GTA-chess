@@ -83,10 +83,10 @@ export const CARDS = Object.freeze([
     character: '东堂葵',
     skill: '不义游戏',
     tier: 'sr',
-    consumesTurn: true,
+    consumesTurn: false,
     targetType: 'swap_own_two',
     freeDefault: false,
-    description: '占回合：互换两枚己方棋子位置（须合规则且不自将）。'
+    description: '不占回合：互换两枚己方棋子位置（须合规则且不自将），随后己方仍可走子。'
   },
   {
     id: 'megumi',
@@ -129,7 +129,7 @@ export const CARDS = Object.freeze([
     consumesTurn: true,
     targetType: 'enemy_non_king',
     freeDefault: false,
-    description: '占回合：直接斩除任意 1 枚敌方非将帅棋子（不触发反斩）。'
+    description: '占回合：指定 1 枚敌子必杀；其它敌子各有 5% 概率被斩，最多共 3 枚。'
   }
 ].map(card => ({ ...card, cost: CARD_PLAY_COSTS[card.tier] })));
 
@@ -153,8 +153,8 @@ export const PROP_CATEGORIES = Object.freeze({
 export const CARD_MAP = new Map(CARDS.map(c => [c.id, c]));
 export const PROP_MAP = new Map(PROPS.map(p => [p.id, p]));
 
-export function cardImageUrl(cardId) {
-  return `/assets/cards/${cardId}`;
+export function cardImageUrl(cardId, { emblem = false } = {}) {
+  return `/assets/cards/${cardId}${emblem ? '?art=emblem' : ''}`;
 }
 
 // ============================================================================
@@ -420,13 +420,14 @@ export function jujutsuHandForSide(room, color, reviewPly = null) {
     starterSlot: index,
     state: slots[index]
   })).filter(entry => entry.card);
+  // Preserve the hand view for older matches that still contain a fifth-card
+  // reinforcement record. New matches unlock only the four selected cards.
   const reserve = jj?.reinforcements?.[color];
   const ply = reviewPly ?? history.length;
-  if (reserve && CARD_MAP.has(reserve.cardId) && reserve.grantedAtPly <= ply) {
+  if (reserve && CARD_MAP.has(reserve.cardId) && reserve.grantedAtPly <= ply
+      && (color === room.myColor || reserve.usedAtPly != null)) {
     const played = reserve.usedAtPly != null && reserve.usedAtPly <= ply;
-    if (color === room.myColor || played) {
-      entries.push({ card: CARD_MAP.get(reserve.cardId), source: 'reinforcement', state: played ? 'played' : 'ready' });
-    }
+    entries.push({ card: CARD_MAP.get(reserve.cardId), source: 'reinforcement', state: played ? 'played' : 'ready' });
   }
   const usedSsr = entries.some(entry => entry.card.tier === 'ssr' && entry.state === 'played')
     || used.some(id => CARD_MAP.get(id)?.tier === 'ssr');
@@ -446,6 +447,7 @@ export function createFoilCardElement(card, {
   showDescription = !compact,
   interactive = false,
   disabled = false,
+  locked = false,
   onClick = null
 } = {}) {
   const tier = CARD_TIERS[card.tier] || CARD_TIERS.rare;
@@ -455,6 +457,7 @@ export function createFoilCardElement(card, {
     root.disabled = disabled;
   }
   root.className = `jj-card tier-${card.tier}${owned ? ' is-owned' : ' is-locked'}${compact ? ' is-compact' : ''}${hero ? ' is-hero' : ''}${disabled ? ' is-disabled' : ''}`;
+  root.classList.toggle('is-hand-locked', locked);
   root.dataset.cardId = card.id;
   root.title = `${card.character} · ${card.skill}（${tier.label} · ${card.cost} 币）— ${card.description}`;
 
@@ -465,8 +468,8 @@ export function createFoilCardElement(card, {
   artWrap.className = 'jj-card-art';
 
   const img = document.createElement('img');
-  img.src = cardImageUrl(card.id);
-  img.alt = `${card.character} · ${card.skill}`;
+  img.src = cardImageUrl(card.id, { emblem: !owned });
+  img.alt = '';
   img.loading = 'lazy';
   img.decoding = 'async';
   artWrap.append(img);
@@ -495,6 +498,14 @@ export function createFoilCardElement(card, {
   topBar.append(costPill);
 
   artWrap.append(topBar);
+
+  if (locked) {
+    const lock = document.createElement('span');
+    lock.className = 'jj-card-lock';
+    lock.textContent = '🔒';
+    lock.setAttribute('aria-label', '尚未解锁');
+    artWrap.append(lock);
+  }
 
   // Sleek translucent frosted plate at the lower part of the card art
   const info = document.createElement('div');
@@ -638,7 +649,8 @@ export function createJujutsuController({
   let busyCard = false;
   let lastRoomCode = null;
   let lastEventSeq = 0;
-  let lastReinforcementPly = null;
+  let lastUnlockRound = null;
+  let lastStarterSlots = null;
   let lastReviewPly = null;
   let flashTimer = null;
   let setupRoomCode = null;
@@ -785,7 +797,7 @@ export function createJujutsuController({
     else if (card.id === 'nobara') prompt = '点击 1 枚敌方非将帅棋子向后击退 1 格，发动后仍轮到你走棋';
     else if (card.id === 'panda') prompt = '点击 1 枚己方非将帅棋子，施加「铁躯护体」';
     else if (card.id === 'mai') prompt = '点击己方半场高亮兵线空位，构筑 1 枚己方兵/卒';
-    else if (card.id === 'sukuna') prompt = '点击 1 枚敌方非将帅棋子，发动「伏魔御厨子」直接斩除';
+    else if (card.id === 'sukuna') prompt = '选择 1 枚敌方非将帅棋子必杀；其它敌子各有 5% 概率被斩，最多共 3 枚';
     else if (card.id === 'nishimiya') prompt = '点击 1 枚可向前跳两格的己方兵/卒';
     else if (card.id === 'mechamaru') prompt = '点击己方半场高亮空格放置傀儡屏障';
     else if (card.id === 'choso') prompt = step === 1 ? '点击 1 枚己方炮' : '点击三格内可直线吃到的敌子';
@@ -805,6 +817,7 @@ export function createJujutsuController({
     if (!myColor || !jj) return '观战不可操作';
     if (state === 'played') return '已打出';
     if (state === 'sealed') return '已被没收封印';
+    if (state === 'locked') return '尚未解锁，请等到第 5、10、20 或 30 回合';
     if (state === 'limit') return '特级额度已用';
     if (source === 'reinforcement' && jj.reinforcements?.[myColor]?.cardId !== card.id) return '补充牌未到手';
     if (room.turn !== myColor) return '等待己方回合';
@@ -977,6 +990,7 @@ export function createJujutsuController({
       const prefix = source === 'reinforcement' ? '补充牌 · ' : '';
       if (state === 'played') return prefix + '已打出';
       if (state === 'sealed') return '已被没收封印';
+      if (state === 'locked') return '🔒 未解锁';
       if (state === 'limit') return prefix + '特级额度已用';
       if (!interactive) return prefix + (isReview ? '回放只读' : '未打出');
       return prefix + (cardDisabledReason({ card, source, state }, room) || (card.consumesTurn ? '占回合 · 点击打出' : '瞬发 · 点击打出'));
@@ -997,9 +1011,10 @@ export function createJujutsuController({
         const el = createFoilCardElement(entry.card, {
           statusText: status(entry),
           interactive: playable,
+          locked: entry.state === 'locked',
           onClick: playable ? () => handlePickCardFromModal(entry) : null
         });
-        el.classList.toggle('is-spent', entry.state !== 'ready');
+        el.classList.toggle('is-spent', ['played', 'sealed', 'limit'].includes(entry.state));
         grid.append(el);
       }
     }
@@ -1036,8 +1051,8 @@ export function createJujutsuController({
       meta.textContent = isReview
         ? `回放第 ${reviewPly} 步 · 双方当时手牌（只读）`
         : myColor
-          ? `第 ${room.jujutsu?.reinforcementRound || 30} 回合补充 1 张暗牌 · 偷偷币 ${coins}`
-          : '补充牌打出前不公开';
+          ? `第 5、10、20、30 回合各解锁 1 张起手牌 · 偷偷币 ${coins}`
+          : '未解锁的起手牌显示锁标记';
     }
     const titles = [
       ['jujutsu-opp-title', myColor ? `对方手牌（${side(oppColor)}）` : `${side(oppColor)}手牌`],
@@ -1206,6 +1221,20 @@ export function createJujutsuController({
     }, 2250);
   }
 
+  function showUnlockNotice(round, cards) {
+    const dlg = $('jj-unlock-dialog');
+    const grid = $('jj-unlock-card-grid');
+    const meta = $('jj-unlock-meta');
+    if (!dlg || !grid || !cards.length) return;
+    grid.replaceChildren(...cards.map(card => createFoilCardElement(card, {
+      owned: true,
+      hero: cards.length === 1,
+      statusText: '已解锁 · 可发动'
+    })));
+    if (meta) meta.textContent = `第 ${round} 回合 · 随机解锁 ${cards.length} 张起手牌`;
+    if (!dlg.open) openDialog(dlg);
+  }
+
   function renderEffectsBar(room, reviewPly = null) {
     const bar = $('jujutsu-effects-bar');
     if (!bar) return;
@@ -1335,26 +1364,38 @@ export function createJujutsuController({
     if (!room) {
       lastRoomCode = null;
       lastEventSeq = 0;
-      lastReinforcementPly = null;
+      lastUnlockRound = null;
+      lastStarterSlots = null;
       setupRoomCode = null;
       setupDeck = [];
       const flash = $('board-jujutsu-flash');
       if (flash) flash.textContent = '';
       return;
     }
-    const ownReinforcement = room.myColor ? room.jujutsu?.reinforcements?.[room.myColor] : null;
     if (room.code !== lastRoomCode) {
       lastRoomCode = room.code;
       lastEventSeq = room.jujutsu?.lastEvent?.seq || 0;
-      lastReinforcementPly = ownReinforcement?.grantedAtPly ?? null;
+      lastUnlockRound = Number(room.jujutsu?.unlockedRound || 0);
+      lastStarterSlots = room.myColor
+        ? [...(room.jujutsu?.starterSlots?.[room.myColor] || [])]
+        : null;
       return;
     }
-    if (ownReinforcement && ownReinforcement.grantedAtPly !== lastReinforcementPly) {
-      lastReinforcementPly = ownReinforcement.grantedAtPly;
-      if (room.status === 'playing' && ownReinforcement.usedAtPly == null) {
-        showToast('补充牌已到手，打出前仅你可见');
-      }
+    const unlockRound = Number(room.jujutsu?.unlockedRound || 0);
+    const currentSlots = room.myColor
+      ? [...(room.jujutsu?.starterSlots?.[room.myColor] || [])]
+      : null;
+    if (reviewPly === null && room.myColor && unlockRound > (lastUnlockRound ?? unlockRound)) {
+      const deck = room.jujutsu?.decks?.[room.myColor] || [];
+      const previousSlots = lastStarterSlots || [];
+      const unlocked = currentSlots
+        .map((status, index) => status === 'ready' && previousSlots[index] === 'locked'
+          ? CARD_MAP.get(deck[index]) : null)
+        .filter(Boolean);
+      if (unlocked.length) showUnlockNotice(unlockRound, unlocked);
     }
+    lastUnlockRound = unlockRound;
+    lastStarterSlots = currentSlots;
     const ev = room.jujutsu?.lastEvent;
     if (ev && ev.seq > lastEventSeq) {
       lastEventSeq = ev.seq;

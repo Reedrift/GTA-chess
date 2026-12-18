@@ -526,7 +526,7 @@
         <section class="setup-deck-section" id="setup-deck-section" hidden>
           <div class="setup-deck-head">
             <div class="setup-deck-title">
-              <strong>选择起手牌（同名牌可多带）</strong>
+              <strong>选择 4 张起手牌（同名牌可多带）</strong>
               <span class="setup-deck-meta" id="setup-deck-meta">已选 0 / 4 · 特级 0 / 1</span>
             </div>
             <button type="button" class="emote-picker-shop-link" id="setup-deck-shop">娱乐卡牌 →</button>
@@ -801,6 +801,23 @@
           <div class="jj-hand-row-grid" id="jujutsu-self-grid"></div>
         </section>
       </div>
+    </div>
+  </dialog>
+
+  <dialog class="dialog jj-unlock-dialog" id="jj-unlock-dialog" aria-labelledby="jj-unlock-heading">
+    <div class="dialog-content">
+      <header class="emote-dialog-header">
+        <div>
+          <h2 id="jj-unlock-heading">术式卡牌已解锁</h2>
+          <p class="jj-picker-meta" id="jj-unlock-meta"></p>
+        </div>
+        <button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭解锁提示"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </header>
+      <div class="jj-unlock-card-grid" id="jj-unlock-card-grid"></div>
+      <p class="jj-unlock-hint">现在可以在对局手牌中发动这张牌。</p>
+      <footer class="gacha-result-footer">
+        <button class="button button-primary" type="button" data-close-dialog>知道了</button>
+      </footer>
     </div>
   </dialog>
 
