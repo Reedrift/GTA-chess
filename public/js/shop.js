@@ -357,18 +357,15 @@ export function createShopController({
   function renderGacha() {
     if (!snapshot) return;
     const coins = Number(snapshot.coins ?? 0);
-    const pityRare = Number(snapshot.gachaPityRare ?? 0);
     const pitySr = Number(snapshot.gachaPitySr ?? 0);
     const pitySsr = Number(snapshot.gachaPitySsr ?? 0);
     const ownedSet = new Set(snapshot.ownedCards || []);
     const propCounts = snapshot.props || {};
 
-    const rarePill = $('gacha-pity-rare');
-    if (rarePill) rarePill.textContent = `二级保底 ${pityRare} / 5`;
     const srPill = $('gacha-pity-sr');
-    if (srPill) srPill.textContent = `一级保底 ${pitySr} / 20`;
+    if (srPill) srPill.textContent = `一级保底 ${pitySr} / 30`;
     const ssrPill = $('gacha-pity-ssr');
-    if (ssrPill) ssrPill.textContent = `特级保底 ${pitySsr} / 80`;
+    if (ssrPill) ssrPill.textContent = `特级保底 ${pitySsr} / 100`;
 
     const pull1 = $('gacha-pull-1');
     if (pull1) {
@@ -583,7 +580,6 @@ export function createShopController({
       emoteOverrides: econ.emoteOverrides || {},
       ownedCards: econ.ownedCards || [],
       props: econ.props || {},
-      gachaPityRare: econ.gachaPityRare || 0,
       gachaPitySr: econ.gachaPitySr || 0,
       gachaPitySsr: econ.gachaPitySsr || 0
     });

@@ -13,11 +13,13 @@ import { jujutsuHandForSide, jujutsuLegalDestinations } from '../public/js/jujut
 import {
   applyGetoPromotion,
   applyJujutsuCard,
+  advanceGachaPity,
   CARDS,
   createInitialJujutsuState,
   legalMovesWithJujutsu,
   playJujutsuMove,
-  rollSingleGacha
+  rollSingleGacha,
+  selectGachaTier
 } from '../lib/jujutsu.mjs';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -113,7 +115,25 @@ test('Nobara can uncover check but cannot take the enemy general before it can r
   assert.equal(playJujutsuMove({ ...state, ...move.next }, 2, 11).ok, true);
 });
 
-test('jujutsu unit rules: all 12 cards, conflict safeguards, and 5/20/80 gacha pity', () => {
+test('gacha makes every tier available from the first pull and honors each tier guarantee', () => {
+  const counts = { ssr: 0, sr: 0, rare: 0, prop: 0 };
+  for (let roll = 0; roll < 400; roll++) {
+    const tier = selectGachaTier({ roll, pitySr: 0, pitySsr: 0 });
+    counts[tier ?? 'prop']++;
+  }
+  assert.deepEqual(counts, { ssr: 5, sr: 16, rare: 50, prop: 329 });
+  assert.equal(selectGachaTier({ roll: 0, pitySr: 0, pitySsr: 0 }), 'ssr');
+  assert.equal(selectGachaTier({ roll: 5, pitySr: 0, pitySsr: 0 }), 'sr');
+  assert.equal(selectGachaTier({ roll: 21, pitySr: 0, pitySsr: 0 }), 'rare');
+  assert.equal(selectGachaTier({ roll: 399, pitySr: 0, pitySsr: 0 }), null, '二级 has no pity');
+  assert.equal(selectGachaTier({ roll: 399, pitySr: 29, pitySsr: 0 }), 'sr');
+  assert.equal(selectGachaTier({ roll: 399, pitySr: 29, pitySsr: 99 }), 'ssr', 'SSR pity takes precedence when both guarantees are ready');
+  assert.deepEqual(advanceGachaPity({ pitySr: 29, pitySsr: 12 }, 'sr'), { nextSr: 0, nextSsr: 13 });
+  assert.deepEqual(advanceGachaPity({ pitySr: 29, pitySsr: 99 }, 'ssr'), { nextSr: 0, nextSsr: 0 });
+  assert.deepEqual(advanceGachaPity({ pitySr: 5, pitySsr: 10 }, 'rare'), { nextSr: 6, nextSsr: 11 });
+});
+
+test('jujutsu unit rules: all 12 cards, conflict safeguards, and 30/100 gacha pity', () => {
   assert.equal(CARDS.length, 12);
 
   // 1. Miwa Simple Domain counter-slash removes attacker
@@ -329,27 +349,23 @@ test('jujutsu unit rules: all 12 cards, conflict safeguards, and 5/20/80 gacha p
     assert.equal(st.turn, 'black');
   }
 
-  // 13. Direct-prop gacha & exact 5 / 20 / 80 pity guarantees
+  // 13. Direct-prop gacha & exact 30 / 100 pity guarantees
   {
     const emptyOwned = new Set();
-    const hitRare = rollSingleGacha({ ownedCardSet: emptyOwned, pityRare: 4, pitySr: 0, pitySsr: 0 });
-    assert.equal(hitRare.kind, 'card');
-    assert.ok(['rare', 'sr', 'ssr'].includes(hitRare.tier));
-    assert.equal(hitRare.nextRare, 0);
-
-    const hitSr = rollSingleGacha({ ownedCardSet: emptyOwned, pityRare: 0, pitySr: 19, pitySsr: 0 });
+    const hitSr = rollSingleGacha({ ownedCardSet: emptyOwned, pitySr: 29, pitySsr: 0 });
     assert.equal(hitSr.kind, 'card');
     assert.ok(['sr', 'ssr'].includes(hitSr.tier));
     assert.equal(hitSr.nextSr, 0);
 
-    const hitSsr = rollSingleGacha({ ownedCardSet: emptyOwned, pityRare: 0, pitySr: 0, pitySsr: 79 });
+    const hitSsr = rollSingleGacha({ ownedCardSet: emptyOwned, pitySr: 29, pitySsr: 99 });
     assert.equal(hitSsr.kind, 'card');
     assert.equal(hitSsr.tier, 'ssr');
+    assert.equal(hitSsr.nextSr, 0, 'SSR resets the SR guarantee too');
     assert.equal(hitSsr.nextSsr, 0);
 
     // When all SSR cards already owned, SSR pity grants 3 SSR interactive props directly
     const fullOwned = new Set(ALL_CARDS);
-    const fullSsr = rollSingleGacha({ ownedCardSet: fullOwned, pityRare: 0, pitySr: 0, pitySsr: 79 });
+    const fullSsr = rollSingleGacha({ ownedCardSet: fullOwned, pitySr: 0, pitySsr: 99 });
     assert.equal(fullSsr.kind, 'prop');
     assert.equal(fullSsr.tier, 'ssr');
     assert.equal(fullSsr.propCount, 3);
