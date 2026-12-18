@@ -643,7 +643,8 @@ export function createJujutsuController({
   showToast,
   openDialog,
   closeDialog,
-  renderBoard
+  renderBoard,
+  onSetupDeckChange
 }) {
   let targeting = null;
   let busyCard = false;
@@ -859,6 +860,7 @@ export function createJujutsuController({
       const idx = setupDeck.lastIndexOf(card.id);
       if (idx >= 0) setupDeck.splice(idx, 1);
       renderSetupDeck(room);
+      onSetupDeckChange?.();
       return;
     }
     const maxDeck = room.jujutsu?.maxDeckSize || 4;
@@ -876,6 +878,7 @@ export function createJujutsuController({
     }
     setupDeck.push(card.id);
     renderSetupDeck(room);
+    onSetupDeckChange?.();
   }
 
   function renderSetupDeck(room) {
@@ -1050,9 +1053,9 @@ export function createJujutsuController({
     if (meta) {
       meta.textContent = isReview
         ? `回放第 ${reviewPly} 步 · 双方当时手牌（只读）`
-        : myColor
-          ? `第 5、10、20、30 回合各解锁 1 张起手牌 · 偷偷币 ${coins}`
-          : '未解锁的起手牌显示锁标记';
+        : room.status === 'setup'
+          ? `选牌阶段对方看不到 · 开局后牌组公开 · 每完成第 5、10、20、30 个回合，各随机解锁 1 张已选牌 · 偷偷币 ${coins}`
+          : '双方牌组已公开（锁牌仅不能发动）· 每完成第 5、10、20、30 个回合，各随机解锁 1 张已选牌';
     }
     const titles = [
       ['jujutsu-opp-title', myColor ? `对方手牌（${side(oppColor)}）` : `${side(oppColor)}手牌`],

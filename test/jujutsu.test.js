@@ -113,6 +113,23 @@ test('card catalog exposes 15 playable cards with matching client rules and tier
   }
 });
 
+test('published entertainment rules describe deck visibility, unlock timing, and Sukuna accurately', async () => {
+  const rules = await readFile(path.join(project, 'public/rules-doc.html'), 'utf8');
+  const readme = await readFile(path.join(project, 'README.md'), 'utf8');
+  const ruleIds = [...rules.matchAll(/data-card-rule="([^"]+)"/g)].map(([, id]) => id);
+  assert.deepEqual(ruleIds, CARDS.map(card => card.id), 'the shop detail dialog must have a full rule for all 15 cards');
+  assert.match(rules, /必须从已解锁卡牌里<strong>选满 4 个起手牌位<\/strong>/);
+  assert.match(rules, /同名卡可以重复选择，但特级总数最多 1 张/);
+  assert.match(rules, /选牌阶段双方各自只能看到自己的牌组/);
+  assert.match(rules, /双方确认开局后，完整选牌会同时向双方公开，尚未解锁的牌也会显示卡面和名称/);
+  assert.match(rules, /第 <strong>5、10、20、30 个完整回合<\/strong>/);
+  assert.match(rules, /最多额外斩杀 2 枚，连同指定目标总计最多 3 枚/);
+  assert.match(rules, /5% 概率/);
+  assert.match(rules, /随机顺序判定；若斩除某目标会令己方将帅被将军或照面，则跳过该目标/);
+  assert.match(readme, /必须选满 4 个已解锁起手牌位，同名卡可以重复选择，但特级最多 1 张/);
+  assert.match(readme, /双方确认开局后，双方所选牌组（包括尚未解锁的牌）全部公开/);
+});
+
 test('four selected cards unlock one random slot at rounds 5, 10, 20, and 30', () => {
   const state = makeState();
   state.jujutsu.decks.red = ['miwa', 'maki', 'gojo', 'sukuna'];
@@ -821,26 +838,41 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   });
   assert.equal(repeatedOverflow.status, 400);
   const repeatedSsr = await red(`/api/rooms/${code}/controller`, 'POST', {
-    kind: 'human', confirm: true, deck: ['gojo', 'gojo'], version: joined.data.room.version
+    kind: 'human', confirm: true, deck: ['gojo', 'gojo', 'maki', 'higuruma'], version: joined.data.room.version
   });
   assert.equal(repeatedSsr.status, 400);
   assert.match(repeatedSsr.data.error, /特级/);
+  const incomplete = await red(`/api/rooms/${code}/controller`, 'POST', {
+    kind: 'human', confirm: true, deck: ['maki', 'higuruma', 'mechamaru'], version: joined.data.room.version
+  });
+  assert.equal(incomplete.status, 400);
+  assert.match(incomplete.data.error, /正好选择 4/);
 
   const c1 = await red(`/api/rooms/${code}/controller`, 'POST', {
     kind: 'human', confirm: true, deck: ['gojo', 'maki', 'higuruma', 'mechamaru'], version: joined.data.room.version
   });
   assert.equal(c1.status, 200);
+  assert.deepEqual(c1.data.room.jujutsu.decks.red, ['gojo', 'maki', 'higuruma', 'mechamaru']);
+  assert.deepEqual(c1.data.room.jujutsu.decks.black, []);
   // Before game starts, opponent's deck must stay hidden during setup!
   const blackPeek = await black(`/api/rooms/${code}`);
   assert.deepEqual(blackPeek.data.room.jujutsu.decks.red, []);
 
+  const missingDeck = await black(`/api/rooms/${code}/controller`, 'POST', {
+    kind: 'human', confirm: true, version: c1.data.room.version
+  });
+  assert.equal(missingDeck.status, 400);
+  assert.match(missingDeck.data.error, /4 个有效的起手牌位/);
+
   const c2 = await black(`/api/rooms/${code}/controller`, 'POST', {
-    kind: 'human', confirm: true, deck: ['sukuna', 'miwa', 'nobara'], version: c1.data.room.version
+    kind: 'human', confirm: true, deck: ['sukuna', 'miwa', 'nobara', 'miwa'], version: c1.data.room.version
   });
   assert.equal(c2.data.room.status, 'playing');
   // Once playing, both players' chosen decks are visible!
   assert.deepEqual(c2.data.room.jujutsu.decks.red, ['gojo', 'maki', 'higuruma', 'mechamaru']);
-  assert.deepEqual(c2.data.room.jujutsu.decks.black, ['sukuna', 'miwa', 'nobara']);
+  assert.deepEqual(c2.data.room.jujutsu.decks.black, ['sukuna', 'miwa', 'nobara', 'miwa']);
+  const startedRedView = await red(`/api/rooms/${code}`);
+  assert.deepEqual(startedRedView.data.room.jujutsu.decks.black, ['sukuna', 'miwa', 'nobara', 'miwa']);
   // This integration flow focuses on card effects; unlock the selected slots
   // directly so it does not spend 5 rounds before testing them.
   const unlockDb = new DatabaseSync(dbPath);
@@ -977,15 +1009,15 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   assert.equal((await red(`${route}/settings`, 'POST', { allowSpectators: true, publicRecruiting: false })).status, 200);
   const lateJoin = (await black(`${route}/join`, 'POST', {})).data.room;
   const lateRed = (await red(`${route}/controller`, 'POST', {
-    kind: 'human', deck: ['maki', 'higuruma'], version: lateJoin.version
+    kind: 'human', deck: ['maki', 'higuruma', 'maki', 'higuruma'], version: lateJoin.version
   })).data.room;
   const lateDb = new DatabaseSync(dbPath);
   const lateBlack = (await black(`${route}/controller`, 'POST', {
-    kind: 'human', deck: ['sukuna', 'miwa'], version: lateRed.version
+    kind: 'human', deck: ['sukuna', 'miwa', 'nobara', 'miwa'], version: lateRed.version
   })).data.room;
   assert.equal(lateBlack.status, 'playing');
   assert.deepEqual(lateBlack.jujutsu.starterSlots, {
-    red: ['locked', 'locked'], black: ['locked', 'locked']
+    red: ['locked', 'locked', 'locked', 'locked'], black: ['locked', 'locked', 'locked', 'locked']
   });
   const readState = lateDb.prepare('SELECT state FROM rooms WHERE code=?');
   const writeState = lateDb.prepare('UPDATE rooms SET state=? WHERE code=?');
@@ -998,7 +1030,7 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   writeState.run(JSON.stringify(nearRound30), late.code);
 
   const before = await black(route);
-  assert.deepEqual(jujutsuHandForSide(before.data.room, 'black').map(entry => entry.state), ['locked', 'locked']);
+  assert.deepEqual(jujutsuHandForSide(before.data.room, 'black').map(entry => entry.state), ['locked', 'locked', 'locked', 'locked']);
   const first = await black(`${route}/move`, 'POST', { from: 27, to: 36, version: before.data.room.version });
   assert.equal(first.status, 200);
   assert.equal(first.data.room.turn, 'red');

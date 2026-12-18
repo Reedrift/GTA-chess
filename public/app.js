@@ -153,7 +153,8 @@ const jujutsu = createJujutsuController({
   showToast: (msg) => notify(msg),
   openDialog: (el) => { if (el?.id) dialog(el.id); },
   closeDialog: (el) => { if (el?.open) el.close(); },
-  renderBoard: () => renderBoard()
+  renderBoard: () => renderBoard(),
+  onSetupDeckChange: () => renderController()
 });
 
 const leaderboard = createLeaderboardController({
@@ -385,10 +386,10 @@ function renderController() {
   const wagerNote = $('setup-wager-note');
   if (wagerNote) {
     if (isJujutsu && isWager) {
-      wagerNote.textContent = `娱乐模式 · 彩头 ${room.wager} 偷偷币（最多 4 张起手牌，第 5、10、20、30 回合各解锁 1 张；双方确认后冻结彩头并开局）`;
+      wagerNote.textContent = `娱乐模式 · 彩头 ${room.wager} 偷偷币（须选满 4 个牌位，可重复选牌，特级最多 1 张；开局后双方牌组公开；第 5、10、20、30 个完整回合各随机解锁 1 张已选牌；双方确认后冻结彩头并开局）`;
       wagerNote.hidden = false;
     } else if (isJujutsu) {
-      wagerNote.textContent = '娱乐模式（仅限双方亲自下棋；最多 4 张起手牌，开局后公开；第 5、10、20、30 回合各解锁 1 张）';
+      wagerNote.textContent = '娱乐模式（仅限双方亲自下棋；须选满 4 个牌位，可重复选牌，特级最多 1 张；开局后双方牌组公开；第 5、10、20、30 个完整回合各随机解锁 1 张已选牌）';
       wagerNote.hidden = false;
     } else if (isWager) {
       wagerNote.textContent = `本局彩头：${room.wager} 偷偷币（仅限双方亲自下棋，均确认后冻结彩头并开局）`;
@@ -422,6 +423,8 @@ function renderController() {
   }
 
   const pending = controllerPending?.route === routeVersion && controllerPending.code === room.code;
+  const selectedDeckCount = isJujutsu ? jujutsu.getSelectedDeck().length : 0;
+  const deckComplete = !isJujutsu || selectedDeckCount === (room.jujutsu?.maxDeckSize || 4);
   const currentChoice = humanOnly ? 'human' : (select.value || 'human');
   const choiceChanged = currentChoice !== selectedChoice;
   const isSolo = Boolean(room.ai || room.soloModel);
@@ -435,11 +438,13 @@ function renderController() {
     setText('controller-help', '核对双方对战方式无误后点击「确认开局」，即可开始对局。');
   } else if (humanOnly) {
     confirmBtn.textContent = myReady ? '等待对方确认…' : '确认开局';
-    confirmBtn.disabled = pending || myReady;
+    confirmBtn.disabled = pending || myReady || !deckComplete;
     setText('controller-help', myReady
       ? '你已确认，等待对方点击「确认开局」。'
       : isJujutsu
-        ? '用「＋」「−」选择起手牌数量，最多 4 张，特级最多 1 张。双方确认后开局。'
+        ? deckComplete
+          ? '已选满 4 个牌位；同名卡可重复选择，特级最多 1 张。双方确认开局后牌组互相公开。'
+          : `还需选择 ${Math.max(0, (room.jujutsu?.maxDeckSize || 4) - selectedDeckCount)} 个已解锁牌位；同名可重复，特级最多 1 张。`
         : '彩头局仅限双方亲自下棋，双方均确认后冻结彩头并开局。');
   } else if (!oppPicked) {
     confirmBtn.textContent = myReady ? '等待对方确认…' : '确认开局';
@@ -469,6 +474,11 @@ async function submitController({ confirm = true } = {}) {
   if (!game || !canChooseController(game)) return;
   const humanOnly = game.wager > 0 || game.mode === 'jujutsu';
   const choice = humanOnly ? 'human' : ($('controller-choice').value || 'human');
+  if (game.mode === 'jujutsu' && jujutsu.getSelectedDeck().length !== (game.jujutsu?.maxDeckSize || 4)) {
+    setText('controller-help', '必须选满 4 个已解锁牌位后才能确认开局。');
+    renderController();
+    return;
+  }
   if (controllerPending?.route === routeVersion && controllerPending?.code === game.code) return;
   setText('controller-error', '');
   const request = { route: routeVersion, code: game.code };
