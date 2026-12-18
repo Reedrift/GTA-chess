@@ -18,6 +18,16 @@ export function isPieceFrozen(jujutsu, color, index) {
   return Boolean(f && f.targetColor === color && f.index === index);
 }
 
+export function makiEffectOwners(maki) {
+  const owners = new Set(Array.isArray(maki?.owners) ? maki.owners : []);
+  if (maki?.owner) owners.add(maki.owner);
+  return ['red', 'black'].filter(color => owners.has(color));
+}
+
+export function hasMakiEffect(effects, color) {
+  return makiEffectOwners(effects?.maki).includes(color);
+}
+
 function makiUnblockedMoves(board, turn) {
   const out = [];
   const horseDeltas = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
@@ -65,7 +75,7 @@ function miwaCounterLeavesAttackerSafe(board, turn, from, to) {
  */
 export function legalMovesWithJujutsu(board, turn, jujutsu) {
   let base = allLegalMoves(board, turn);
-  if (jujutsu?.effects?.maki && jujutsu.effects.maki.owner === turn) {
+  if (hasMakiEffect(jujutsu?.effects, turn)) {
     const seen = new Set(base.map(m => m.from * 90 + m.to));
     for (const extra of makiUnblockedMoves(board, turn)) {
       const key = extra.from * 90 + extra.to;

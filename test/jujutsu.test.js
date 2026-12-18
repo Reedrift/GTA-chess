@@ -23,6 +23,7 @@ import {
   rollSukunaBonusTargets,
   rollSingleGacha,
   selectGachaTier,
+  restorePersistentJujutsuEffects,
   snapshotJujutsuEffects
 } from '../lib/jujutsu.mjs';
 import { grantJujutsuReinforcements } from '../lib/jujutsu.mjs';
@@ -106,7 +107,8 @@ test('card catalog exposes 15 playable cards with matching client rules and tier
   assert.equal(CARDS.find(card => card.id === 'sukuna').description, BROWSER_CARDS.find(card => card.id === 'sukuna').description);
   assert.match(CARDS.find(card => card.id === 'sukuna').description, /5%.*3 枚/);
   assert.equal(CARDS.find(card => card.id === 'maki').description, BROWSER_CARDS.find(card => card.id === 'maki').description);
-  assert.match(CARDS.find(card => card.id === 'maki').description, /本局持续生效/);
+  assert.match(CARDS.find(card => card.id === 'maki').description, /打出后本局持续生效/);
+  assert.doesNotMatch(CARDS.find(card => card.id === 'maki').description, /本回合/);
   for (const [id, cost] of [['nishimiya', 2], ['mechamaru', 2], ['choso', 3], ['higuruma', 3]]) {
     const card = CARDS.find(card => card.id === id);
     assert.equal(card.cost, cost);
@@ -151,6 +153,37 @@ test('four selected cards unlock one random slot at rounds 5, 10, 20, and 30', (
     assert.equal(state.jujutsu.starterSlots.red.filter(status => status === 'ready').length, round === 5 ? 1 : round === 10 ? 2 : round === 20 ? 3 : 4);
     assert.equal(state.jujutsu.starterSlots.black.filter(status => status === 'ready').length, round === 5 ? 1 : round === 10 ? 2 : round === 20 ? 3 : 4);
   }
+});
+
+test('Maki effect persists for both players and restores legacy active matches without changing replay snapshots', () => {
+  const board = emptyBoard();
+  board[85] = { color: 'red', type: 'k' };
+  board[3] = { color: 'black', type: 'k' };
+  board[82] = { color: 'red', type: 'n' };
+  board[73] = { color: 'red', type: 'p' };
+  board[0] = { color: 'black', type: 'b' };
+  board[10] = { color: 'black', type: 'p' };
+  const state = makeState(board);
+  state.jujutsu.used = { red: ['maki'], black: ['maki'] };
+  state.jujutsu.effects.maki = null;
+  const historicalSnapshot = { effects: { maki: { owner: 'red' } } };
+  state.history.push({ jjSnap: historicalSnapshot });
+
+  restorePersistentJujutsuEffects(state);
+  assert.deepEqual(state.jujutsu.effects.maki, { owners: ['red', 'black'] });
+  assert.equal(legalMovesWithJujutsu(state.board, 'red', state.jujutsu).some(move => move.from === 82 && move.to === 65), true);
+  assert.equal(legalMovesWithJujutsu(state.board, 'black', state.jujutsu).some(move => move.from === 0 && move.to === 20), true);
+  assert.deepEqual(state.history[0].jjSnap, historicalSnapshot);
+
+  const snapshot = snapshotJujutsuEffects(state.jujutsu);
+  state.jujutsu.effects.maki.owners.push('red');
+  assert.deepEqual(snapshot.effects.maki, { owners: ['red', 'black'] });
+
+  const finished = makeState(board);
+  finished.winner = 'red';
+  finished.jujutsu.used.red = ['maki'];
+  restorePersistentJujutsuEffects(finished);
+  assert.equal(finished.jujutsu.effects.maki, null);
 });
 
 test('a selected card stays unavailable until its slot unlocks', () => {
@@ -474,14 +507,14 @@ test('jujutsu unit rules: existing card effects, conflict safeguards, and 30/100
     assert.equal(mv.next.board[65]?.type, 'n');
     assert.equal(mv.next.board[82], null);
     assert.equal(mv.next.turn, 'black');
-    assert.deepEqual(st.jujutsu.effects.maki, { owner: 'red' });
+    assert.deepEqual(st.jujutsu.effects.maki, { owners: ['red'] });
 
     // The effect remains through Black's turn and is still available on Red's next turn.
     Object.assign(st, mv.next);
     const blackMove = playJujutsuMove(st, 4, 3);
     assert.equal(blackMove.ok, true);
     Object.assign(st, blackMove.next);
-    assert.deepEqual(st.jujutsu.effects.maki, { owner: 'red' });
+    assert.deepEqual(st.jujutsu.effects.maki, { owners: ['red'] });
     const redMovesAgain = legalMovesWithJujutsu(st.board, 'red', st.jujutsu);
     assert.equal(redMovesAgain.some(m => m.from === 83 && m.to === 67), true);
   }
