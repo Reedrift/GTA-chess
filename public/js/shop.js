@@ -26,6 +26,7 @@ export function createShopController({
   const $ = id => document.getElementById(id);
 
   let snapshot = null;
+  let cardRulesRequest = null;
   let activeTab = 'emotes';
   let activePickerTab = 'emotes';
   let lastGachaPulls = [];
@@ -354,6 +355,59 @@ export function createShopController({
     return count === 10 ? (snapshot?.gachaTenPrice ?? 90) : (snapshot?.gachaSinglePrice ?? 10);
   }
 
+  function loadCardRules() {
+    cardRulesRequest ??= fetch('/rules-doc.html')
+      .then(response => {
+        if (!response.ok) throw new Error('Could not load the rules document');
+        return response.text();
+      })
+      .then(html => {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        return new Map(Array.from(doc.querySelectorAll('[data-card-rule]'), cell => [
+          cell.dataset.cardRule, cell.textContent.trim()
+        ]));
+      })
+      .catch(() => {
+        cardRulesRequest = null;
+        return null;
+      });
+    return cardRulesRequest;
+  }
+
+  function openCardDetail(card, { owned, statusText }) {
+    const detail = $('shop-card-detail-dialog');
+    if (!detail || detail.open) return;
+    const tier = CARD_TIERS[card.tier];
+    const description = $('shop-card-detail-description');
+    detail.dataset.cardId = card.id;
+    $('shop-card-detail-heading').textContent = card.character;
+    $('shop-card-detail-skill').textContent = card.skill;
+    $('shop-card-detail-meta').textContent = [tier.label, card.cost + ' 币', statusText, card.consumesTurn ? '占用走棋权' : '不占走棋权'].join(' · ');
+    description.textContent = card.description;
+    const preview = createFoilCardElement(card, { owned, showDescription: false });
+    preview.classList.add('is-shop-card');
+    $('shop-card-detail-art').replaceChildren(preview);
+    detail.showModal();
+    void loadCardRules().then(rules => {
+      const rule = rules?.get(card.id);
+      if (rule && detail.open && detail.dataset.cardId === card.id) description.textContent = rule;
+    });
+  }
+
+  function createShopCard(card, options) {
+    const el = createFoilCardElement(card, {
+      ...options,
+      showDescription: false,
+      interactive: true,
+      onClick: () => openCardDetail(card, options)
+    });
+    el.classList.add('is-shop-card');
+    el.setAttribute('aria-haspopup', 'dialog');
+    el.setAttribute('aria-controls', 'shop-card-detail-dialog');
+    el.title = '查看' + card.character + ' · ' + card.skill;
+    return el;
+  }
+
   function renderGacha() {
     if (!snapshot) return;
     const coins = Number(snapshot.coins ?? 0);
@@ -378,7 +432,7 @@ export function createShopController({
       pull10.disabled = busy || coins < gachaPrice(10);
     }
 
-    // 9-card foil collection gallery (4 columns)
+    // Card collection uses the same catalog as the game.
     const cardCount = $('gacha-card-count');
     if (cardCount) cardCount.textContent = `${ownedSet.size} / ${CARDS.length}`;
     const cardGrid = $('gacha-card-grid');
@@ -386,7 +440,7 @@ export function createShopController({
       cardGrid.textContent = '';
       for (const card of CARDS) {
         const isOwned = ownedSet.has(card.id);
-        const el = createFoilCardElement(card, {
+        const el = createShopCard(card, {
           owned: isOwned,
           statusText: isOwned ? '已拥有' : '未解锁'
         });
@@ -455,7 +509,7 @@ export function createShopController({
         const card = CARDS.find(c => c.id === item.cardId);
         if (!card) continue;
         newCards += 1;
-        const el = createFoilCardElement(card, {
+        const el = createShopCard(card, {
           owned: true,
           compact: !isSingle,
           hero: isSingle,
@@ -556,6 +610,7 @@ export function createShopController({
 
   function switchTab(tab) {
     activeTab = tab === 'ledger' ? 'ledger' : tab === 'gacha' ? 'gacha' : 'emotes';
+    if (activeTab === 'gacha') void loadCardRules();
     for (const key of ['emotes', 'gacha', 'ledger']) {
       const btn = $(`shop-tab-${key}`);
       const panel = $(`shop-panel-${key}`);

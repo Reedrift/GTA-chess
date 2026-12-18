@@ -690,7 +690,8 @@
 
         <div class="gacha-section">
           <div class="gacha-section-head">
-            <h3>卡牌图鉴 <span class="gacha-count" id="gacha-card-count">0 / 12</span></h3>
+            <h3>卡牌图鉴 <span class="gacha-count" id="gacha-card-count"></span></h3>
+            <span class="gacha-gallery-hint">点卡牌查看详情</span>
           </div>
           <div class="gacha-card-grid" id="gacha-card-grid"></div>
         </div>
@@ -752,6 +753,23 @@
         <button class="button button-secondary" id="gacha-result-again" type="button">再来一次</button>
         <button class="button button-primary" type="button" data-close-dialog>收下</button>
       </footer>
+    </div>
+  </dialog>
+
+  <dialog class="dialog shop-card-detail-dialog" id="shop-card-detail-dialog" aria-labelledby="shop-card-detail-heading">
+    <div class="dialog-content">
+      <header class="emote-dialog-header">
+        <h2 id="shop-card-detail-heading">卡牌详情</h2>
+        <button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭卡牌详情" autofocus><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </header>
+      <div class="shop-card-detail-layout">
+        <div id="shop-card-detail-art" class="shop-card-detail-art" aria-hidden="true"></div>
+        <div class="shop-card-detail-text">
+          <p id="shop-card-detail-meta"></p>
+          <h3 id="shop-card-detail-skill"></h3>
+          <p id="shop-card-detail-description"></p>
+        </div>
+      </div>
     </div>
   </dialog>
 

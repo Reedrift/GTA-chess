@@ -56,12 +56,13 @@ export function createBoardController({ getFlipped, onClickPoint, onClearSelecti
     board.closest('.table-column')?.classList.toggle('flipped', flipped);
     for (let visual = 0; visual < 90; visual += 1) {
       const index = indexAt(visual), piece = game.board[index], btn = points[visual];
-      const name = piece ? `${side(piece.color)}${TRAD[piece.color][piece.type]}` : '空位';
+      const puppet = piece?.type === 'x';
+      const name = puppet ? '傀儡屏障' : piece ? `${side(piece.color)}${TRAD[piece.color][piece.type]}` : '空位';
       const player = piece && skins[piece.color];
       const isFrozen = Boolean(piece && jujutsuOverlay && jujutsuOverlay.frozenIndex === index && (!jujutsuOverlay.frozenColor || piece.color === jujutsuOverlay.frozenColor));
       const isMiwa = Boolean(piece && jujutsuOverlay && jujutsuOverlay.miwaIndex === index && (!jujutsuOverlay.miwaOwner || piece.color === jujutsuOverlay.miwaOwner));
       const isPanda = Boolean(piece && jujutsuOverlay && jujutsuOverlay.pandaIndex === index && (!jujutsuOverlay.pandaOwner || piece.color === jujutsuOverlay.pandaOwner));
-      const isGojo = Boolean(piece && jujutsuOverlay && jujutsuOverlay.gojoOwner === piece.color);
+      const isGojo = Boolean(piece && !puppet && jujutsuOverlay && jujutsuOverlay.gojoOwner === piece.color);
       const badgeKey = isFrozen ? 'F' : isMiwa ? 'M' : isPanda ? 'P' : '';
       const styleKey = piece ? `${piece.color}/${piece.type}/${player?.pieces?.[piece.type] || ''}/${player?.pieceFont || ''}/${badgeKey}` : '';
       const isLegal = legal.has(index);
@@ -86,7 +87,15 @@ export function createBoardController({ getFlipped, onClickPoint, onClearSelecti
       if (btn.dataset.piece !== styleKey) {
         const nodes = [];
         if (piece) {
-          nodes.push(makePiece(piece, player));
+          if (puppet) {
+            const marker = document.createElement('span');
+            marker.className = 'jj-puppet';
+            marker.textContent = '傀';
+            marker.setAttribute('aria-hidden', 'true');
+            nodes.push(marker);
+          } else {
+            nodes.push(makePiece(piece, player));
+          }
           if (badgeKey) {
             const tag = document.createElement('span');
             tag.className = `jj-piece-tag ${isFrozen ? 'is-frozen' : isMiwa ? 'is-miwa' : 'is-panda'}`;

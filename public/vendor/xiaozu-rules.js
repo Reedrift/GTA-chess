@@ -1,10 +1,13 @@
 /* Rules extracted from Xiaozu demo/xiaozu.js, 6c507e0087ac4449ca6ee995a366b49a5d525e81 (MIT). */
-  const KING = 1, ADVISOR = 2, ELEPHANT = 3, HORSE = 4, ROOK = 5, CANNON = 6, PAWN = 7;
+  const KING = 1, ADVISOR = 2, ELEPHANT = 3, HORSE = 4, ROOK = 5, CANNON = 6, PAWN = 7, BARRIER = 8;
+  // GTA-chess entertainment extension: a barrier occupies a square and screens
+  // cannons, but neither side can move or capture it. Its sign records ownership.
+  const canLand = (p, c) => Math.abs(p) !== BARRIER && p * c <= 0;
   const RED = 1, BLACK = -1;
   const FILES = 'abcdefghi';
   const START_FEN = 'rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1';
-  const CHAR2P = { k: 1, a: 2, b: 3, e: 3, n: 4, h: 4, r: 5, c: 6, p: 7 };
-  const P2CHAR = ['', 'k', 'a', 'b', 'n', 'r', 'c', 'p'];
+  const CHAR2P = { k: 1, a: 2, b: 3, e: 3, n: 4, h: 4, r: 5, c: 6, p: 7, x: BARRIER };
+  const P2CHAR = ['', 'k', 'a', 'b', 'n', 'r', 'c', 'p', 'x'];
   const sq = (r, f) => r * 9 + f;
   const onb = (r, f) => r >= 0 && r < 10 && f >= 0 && f < 9;
   const palace = (r, f, c) => f >= 3 && f <= 5 && (c === RED ? r <= 2 : r >= 7);
@@ -105,29 +108,29 @@
       const b = this.board, c = this.side, out = [], k = ci(c);
       for (let s = 0; s < 90; s++) {
         const p = b[s] * c;
-        if (p <= 0) continue;
+        if (p <= 0 || p === BARRIER) continue;
         const base = s * 90;
         if (p === ROOK) {
-          for (const ray of RAYS[s]) for (const t of ray) { const q = b[t]; if (!q) out.push(base + t); else { if (q * c < 0) out.push(base + t); break; } }
+          for (const ray of RAYS[s]) for (const t of ray) { const q = b[t]; if (!q) out.push(base + t); else { if (canLand(q, c)) out.push(base + t); break; } }
         } else if (p === CANNON) {
           for (const ray of RAYS[s]) {
             let scr = false;
             for (const t of ray) {
               const q = b[t];
               if (!scr) { if (!q) out.push(base + t); else scr = true; }
-              else if (q) { if (q * c < 0) out.push(base + t); break; }
+              else if (q) { if (canLand(q, c)) out.push(base + t); break; }
             }
           }
         } else if (p === HORSE) {
-          for (const [t, leg] of HORSE_MOVES[s]) if (!b[leg] && b[t] * c <= 0) out.push(base + t);
+          for (const [t, leg] of HORSE_MOVES[s]) if (!b[leg] && canLand(b[t], c)) out.push(base + t);
         } else if (p === PAWN) {
-          for (const t of PAWN_MOVES[k][s]) if (b[t] * c <= 0) out.push(base + t);
+          for (const t of PAWN_MOVES[k][s]) if (canLand(b[t], c)) out.push(base + t);
         } else if (p === ELEPHANT) {
-          for (const [t, eye] of ELE_MOVES[k][s]) if (!b[eye] && b[t] * c <= 0) out.push(base + t);
+          for (const [t, eye] of ELE_MOVES[k][s]) if (!b[eye] && canLand(b[t], c)) out.push(base + t);
         } else if (p === ADVISOR) {
-          for (const t of ADV_MOVES[k][s]) if (b[t] * c <= 0) out.push(base + t);
+          for (const t of ADV_MOVES[k][s]) if (canLand(b[t], c)) out.push(base + t);
         } else {
-          for (const t of KING_MOVES[k][s]) if (b[t] * c <= 0) out.push(base + t);
+          for (const t of KING_MOVES[k][s]) if (canLand(b[t], c)) out.push(base + t);
         }
       }
       return out;

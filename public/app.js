@@ -833,7 +833,7 @@ async function clickPoint(index) {
     }
     return;
   }
-  if (game.board[index]?.color === game.turn) {
+  if (game.board[index]?.color === game.turn && game.board[index].type !== 'x') {
     selected = index;
     destinations = game.mode === 'jujutsu'
       ? jujutsuLegalDestinations(game, index)

@@ -13,7 +13,7 @@ const index = s => (9 - Number(s[1])) * 9 + s.charCodeAt(0) - 97;
 const numbered = (color, n) => (color === 'red' ? '〇一二三四五六七八九' : '０１２３４５６７８９')[n];
 const fileNumber = (color, x) => color === 'red' ? 9 - file(x) : 1 + file(x);
 const validIndex = x => Number.isInteger(x) && x >= 0 && x < 90;
-const types = ['', 'k', 'a', 'b', 'n', 'r', 'c', 'p'];
+const types = ['', 'k', 'a', 'b', 'n', 'r', 'c', 'p', 'x'];
 const flipRank = x => (9 - rank(x)) * 9 + file(x);
 const readBoard = game => Array.from({ length: 90 }, (_, i) => {
   const p = game.board[flipRank(i)];
@@ -93,15 +93,29 @@ export function playMove(board, turn, from, to, history = []) {
   game.push(move);
   const next = turn === 'red' ? 'black' : 'red';
   const nextBoard = readBoard(game);
+  const captured = board[to];
+  return { board: nextBoard, turn: next, captured, notation: describe(board, board[from], from, to),
+    ...judgeMove(game, nextBoard, next, captured, history) };
+}
+
+// In entertainment matches a temporary barrier can disappear at the turn boundary.
+// Judge that settled board using the same clocks and repetition rules as a normal move.
+export function judgeSettledMove(board, turn, captured, history) {
+  const game = new Position(positionFen(board, turn, history));
+  game.halfmove = captured ? 0 : game.halfmove + 1;
+  return judgeMove(game, board, turn, captured, history);
+}
+
+function judgeMove(game, board, turn, captured, history) {
   const check = game.inCheck();
-  const position = positionKey(nextBoard, next);
+  const position = positionKey(board, turn);
   // Rule keys are only compared for equality by the upstream repetition judge.
   // Stored post-move position strings include the next player and omit clocks.
   game.history = [...history.map(step =>
     [step.position, step.color === 'red' ? RED : -RED, Boolean(step.check), Boolean(step.captured)]),
-    [position, turn === 'red' ? RED : -RED, check, Boolean(board[to])]];
+    [position, turn === 'black' ? RED : -RED, check, Boolean(captured)]];
   const outcome = game.outcome();
   const winner = outcome ? (outcome.result === RED ? 'red' : outcome.result === -RED ? 'black' : 'draw') : null;
   const reason = outcome ? reasons[outcome.reason] ?? outcome.reason : null;
-  return { board: nextBoard, turn: next, check, winner, reason, captured: board[to], notation: describe(board, board[from], from, to), position };
+  return { check, winner, reason, position };
 }

@@ -1,7 +1,11 @@
-import { allLegalMoves, inCheck, playMove } from '../rules.js';
+import { inCheck } from '../rules.js';
 import { $, other, side, svgNS } from './dom.js';
 import { CARD_PLAY_COSTS } from './jujutsu-prices.js';
 import { starterSlotStates } from './jujutsu-slots.js';
+import { EXPANSION_CARDS, isExpansionCard } from './jujutsu-expansion.js';
+import { expansionPlays, isOwnHalf, isPieceFrozen as isFrozen, legalMovesWithJujutsu, safeAtTurnEnd } from './jujutsu-rules.js';
+
+export { isOwnHalf };
 
 export const CARD_TIERS = Object.freeze({
   rare: { id: 'rare', label: '二级', short: '二级', cost: CARD_PLAY_COSTS.rare, dupPropCount: 1 },
@@ -61,6 +65,8 @@ export const CARDS = Object.freeze([
     freeDefault: false,
     description: '占回合：在己方半场兵线空位构筑 1 枚兵/卒（盘面不足 5 枚可用）。'
   },
+  EXPANSION_CARDS.nishimiya,
+  EXPANSION_CARDS.mechamaru,
   // 一级
   {
     id: 'maki',
@@ -92,16 +98,8 @@ export const CARDS = Object.freeze([
     freeDefault: false,
     description: '占回合：将 1 枚己方非将帅子瞬移至己方半场合法空位。'
   },
-  {
-    id: 'higuruma',
-    character: '日车宽见',
-    skill: '没收',
-    tier: 'sr',
-    consumesTurn: false,
-    targetType: 'none',
-    freeDefault: false,
-    description: '随机封印对手 1 张未发动的起手牌，本局不可再用。'
-  },
+  EXPANSION_CARDS.higuruma,
+  EXPANSION_CARDS.choso,
   // 特级
   {
     id: 'geto',
@@ -344,11 +342,6 @@ const BLACK_ADVISOR_POINTS = new Set([3, 5, 13, 21, 23]);
 const RED_ELEPHANT_POINTS = new Set([47, 51, 63, 67, 71, 83, 87]);
 const BLACK_ELEPHANT_POINTS = new Set([2, 6, 18, 22, 26, 38, 42]);
 
-export function isOwnHalf(color, index) {
-  const row = Math.floor(index / 9);
-  return color === 'red' ? row >= 5 : row <= 4;
-}
-
 export function isLegalSquareForPiece(piece, index) {
   if (!piece || !Number.isInteger(index) || index < 0 || index >= 90) return false;
   const row = Math.floor(index / 9);
@@ -376,13 +369,6 @@ export function isLegalSquareForPiece(piece, index) {
   return true;
 }
 
-function miwaCounterLeavesAttackerSafe(board, turn, from, to) {
-  const copy = board.slice();
-  copy[from] = null;
-  copy[to] = null;
-  return !inCheck(copy, turn);
-}
-
 function isMaiSpawnSquare(color, index) {
   if (!Number.isInteger(index) || index < 0 || index >= 90) return false;
   const row = Math.floor(index / 9);
@@ -396,69 +382,11 @@ function nobaraKnockbackDest(oppColor, index) {
   return dest >= 0 && dest < 90 ? dest : -1;
 }
 
-function makiUnblockedMoves(board, turn) {
-  const out = [];
-  const horseDeltas = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
-  const elephantDeltas = [[-2, -2], [-2, 2], [2, -2], [2, 2]];
-  for (let from = 0; from < 90; from++) {
-    const p = board[from];
-    if (!p || p.color !== turn || (p.type !== 'n' && p.type !== 'b')) continue;
-    const r = Math.floor(from / 9);
-    const c = from % 9;
-    const deltas = p.type === 'n' ? horseDeltas : elephantDeltas;
-    for (const [dr, dc] of deltas) {
-      const nr = r + dr;
-      const nc = c + dc;
-      if (nr < 0 || nr > 9 || nc < 0 || nc > 8) continue;
-      const to = nr * 9 + nc;
-      if (p.type === 'b' && !isOwnHalf(turn, to)) continue;
-      if (board[to]?.color === turn) continue;
-      const copy = board.slice();
-      copy[to] = p;
-      copy[from] = null;
-      if (!inCheck(copy, turn)) out.push({ from, to });
-    }
-  }
-  return out;
-}
-
 function jujutsuLegalMoves(board, turn, jj) {
-  let base = allLegalMoves(board, turn);
-  if (jj?.effects?.maki?.owner === turn) {
-    const seen = new Set(base.map(m => m.from * 90 + m.to));
-    for (const extra of makiUnblockedMoves(board, turn)) {
-      const key = extra.from * 90 + extra.to;
-      if (!seen.has(key)) {
-        seen.add(key);
-        base.push(extra);
-      }
-    }
-  }
-  if (jj?.cardUsedThisTurn && jj.lastEvent?.cardId === 'nobara' && jj.lastEvent.color === turn) {
-    base = base.filter(m => board[m.to]?.type !== 'k');
-  }
-  if (!jj || !base.length) return base;
-  const eff = jj.effects || {};
+  let finalMoves = legalMovesWithJujutsu(board, turn, jj);
   const opp = other(turn);
-
-  const freezeEff = eff.freeze || eff.nobara;
-  const hasGojo = eff.gojo && eff.gojo.owner === opp;
-  const hasPanda = eff.panda && eff.panda.owner === opp;
-  const hasFreeze = freezeEff && freezeEff.targetColor === turn;
-  const hasMiwa = eff.miwa && eff.miwa.owner === opp;
-
-  let candidates = hasMiwa
-    ? base.filter(m => !(m.to === eff.miwa.index && board[m.to]?.color === opp && !miwaCounterLeavesAttackerSafe(board, turn, m.from, m.to)))
-    : base;
-
-  const restricted = candidates.filter(m => {
-    if (hasFreeze && m.from === freezeEff.index) return false;
-    if (hasGojo && board[m.to]?.color === opp) return false;
-    if (hasPanda && m.to === eff.panda.index && board[m.to]?.color === opp) return false;
-    return true;
-  });
-
-  let finalMoves = restricted.length ? restricted : candidates;
+  const eff = jj?.effects || {};
+  const hasMiwa = eff.miwa?.owner === opp;
   if ((jj.extraMovesRemaining || 0) > 0) {
     const nonChecking = finalMoves.filter(m => {
       const sim = board.slice();
@@ -515,6 +443,7 @@ export function createFoilCardElement(card, {
   statusText = '',
   compact = false,
   hero = false,
+  showDescription = !compact,
   interactive = false,
   disabled = false,
   onClick = null
@@ -582,7 +511,7 @@ export function createFoilCardElement(card, {
   titleRow.append(charEl, skillEl);
   info.append(titleRow);
 
-  if (!compact) {
+  if (showDescription) {
     const desc = document.createElement('p');
     desc.className = 'jj-card-desc';
     desc.textContent = card.description;
@@ -720,24 +649,19 @@ export function createJujutsuController({
     return new Set(list);
   }
 
-  function isFrozen(jj, color, index) {
-    const f = jj?.effects?.freeze || jj?.effects?.nobara;
-    return Boolean(f && f.targetColor === color && f.index === index);
-  }
-
   function validSwapPartners(board, color, firstIdx, jj) {
     const pA = board[firstIdx];
     const out = new Set();
-    if (!pA || pA.color !== color || isFrozen(jj, color, firstIdx)) return out;
+    if (!pA || pA.color !== color || pA.type === 'x' || isFrozen(jj, color, firstIdx)) return out;
     for (let i = 0; i < 90; i++) {
       if (i === firstIdx) continue;
       const pB = board[i];
-      if (!pB || pB.color !== color || isFrozen(jj, color, i)) continue;
+      if (!pB || pB.color !== color || pB.type === 'x' || isFrozen(jj, color, i)) continue;
       if (!isLegalSquareForPiece(pA, i) || !isLegalSquareForPiece(pB, firstIdx)) continue;
       const copy = board.slice();
       copy[firstIdx] = pB;
       copy[i] = pA;
-      if (!inCheck(copy, color)) out.add(i);
+      if (safeAtTurnEnd(copy, color)) out.add(i);
     }
     return out;
   }
@@ -745,13 +669,13 @@ export function createJujutsuController({
   function validMegumiDestinations(board, color, firstIdx, jj) {
     const p = board[firstIdx];
     const out = new Set();
-    if (!p || p.color !== color || p.type === 'k' || isFrozen(jj, color, firstIdx)) return out;
+    if (!p || p.color !== color || p.type === 'k' || p.type === 'x' || isFrozen(jj, color, firstIdx)) return out;
     for (let i = 0; i < 90; i++) {
       if (board[i] || !isOwnHalf(color, i) || !isLegalSquareForPiece(p, i)) continue;
       const copy = board.slice();
       copy[i] = p;
       copy[firstIdx] = null;
-      if (!inCheck(copy, color)) out.add(i);
+      if (safeAtTurnEnd(copy, color)) out.add(i);
     }
     return out;
   }
@@ -766,17 +690,24 @@ export function createJujutsuController({
     const jj = room.jujutsu;
     const { card, step, firstIndex } = targeting;
 
+    if (isExpansionCard(card.id)) {
+      const plays = expansionPlays(card.id, board, myColor, jj);
+      if (card.id === 'choso') return new Set(step === 1
+        ? plays.map(play => play.from)
+        : plays.filter(play => play.from === firstIndex).map(play => play.to));
+      return new Set(plays.map(play => play.target));
+    }
     if (card.targetType === 'own_non_king') {
       for (let i = 0; i < 90; i++) {
-        if (board[i]?.color === myColor && board[i].type !== 'k') out.add(i);
+        if (board[i]?.color === myColor && board[i].type !== 'k' && board[i].type !== 'x') out.add(i);
       }
     } else if (card.targetType === 'enemy_non_king') {
       for (let i = 0; i < 90; i++) {
-        if (board[i]?.color === opp && board[i].type !== 'k') {
+        if (board[i]?.color === opp && board[i].type !== 'k' && board[i].type !== 'x') {
           if (card.id === 'sukuna') {
             const copy = board.slice();
             copy[i] = null;
-            if (inCheck(copy, myColor)) continue;
+            if (!safeAtTurnEnd(copy, myColor)) continue;
           }
           out.add(i);
         }
@@ -784,7 +715,7 @@ export function createJujutsuController({
     } else if (card.targetType === 'enemy_knockback') {
       for (let i = 0; i < 90; i++) {
         const p = board[i];
-        if (!p || p.color !== opp || p.type === 'k' || isFrozen(jj, opp, i)) continue;
+        if (!p || p.color !== opp || p.type === 'k' || p.type === 'x' || isFrozen(jj, opp, i)) continue;
         const dest = nobaraKnockbackDest(opp, i);
         if (dest < 0 || board[dest] || !isLegalSquareForPiece(p, dest)) continue;
         const copy = board.slice();
@@ -806,13 +737,13 @@ export function createJujutsuController({
           if (board[i] || !isMaiSpawnSquare(myColor, i)) continue;
           const copy = board.slice();
           copy[i] = { color: myColor, type: 'p' };
-          if (!inCheck(copy, myColor)) out.add(i);
+          if (safeAtTurnEnd(copy, myColor)) out.add(i);
         }
       }
     } else if (card.targetType === 'swap_own_two') {
       if (step === 1) {
         for (let i = 0; i < 90; i++) {
-          if (board[i]?.color === myColor && !isFrozen(jj, myColor, i) && validSwapPartners(board, myColor, i, jj).size > 0) {
+          if (board[i]?.color === myColor && board[i].type !== 'x' && !isFrozen(jj, myColor, i) && validSwapPartners(board, myColor, i, jj).size > 0) {
             out.add(i);
           }
         }
@@ -822,7 +753,7 @@ export function createJujutsuController({
     } else if (card.targetType === 'own_to_own_half_empty') {
       if (step === 1) {
         for (let i = 0; i < 90; i++) {
-          if (board[i]?.color === myColor && board[i].type !== 'k' && !isFrozen(jj, myColor, i) && validMegumiDestinations(board, myColor, i, jj).size > 0) {
+          if (board[i]?.color === myColor && board[i].type !== 'k' && board[i].type !== 'x' && !isFrozen(jj, myColor, i) && validMegumiDestinations(board, myColor, i, jj).size > 0) {
             out.add(i);
           }
         }
@@ -855,6 +786,10 @@ export function createJujutsuController({
     else if (card.id === 'panda') prompt = '点击 1 枚己方非将帅棋子，施加「铁躯护体」';
     else if (card.id === 'mai') prompt = '点击己方半场高亮兵线空位，构筑 1 枚己方兵/卒';
     else if (card.id === 'sukuna') prompt = '点击 1 枚敌方非将帅棋子，发动「伏魔御厨子」直接斩除';
+    else if (card.id === 'nishimiya') prompt = '点击 1 枚可向前跳两格的己方兵/卒';
+    else if (card.id === 'mechamaru') prompt = '点击己方半场高亮空格放置傀儡屏障';
+    else if (card.id === 'choso') prompt = step === 1 ? '点击 1 枚己方炮' : '点击三格内可直线吃到的敌子';
+    else if (card.id === 'higuruma') prompt = '点击 1 枚被己方两子夹击的敌子';
     else if (card.id === 'todo') prompt = step === 1 ? '点击第 1 枚要换位的己方棋子' : '点击第 2 枚要互换位置的己方棋子';
     else if (card.id === 'megumi') prompt = step === 1 ? '点击 1 枚要瞬移的己方非将帅棋子' : '点击己方半场一处高亮空位完成影遁';
     const textEl = $('jujutsu-target-text');
@@ -881,11 +816,7 @@ export function createJujutsuController({
       const pawnCount = (room.board || []).filter(p => p && p.color === myColor && p.type === 'p').length;
       if (pawnCount >= 5) return '盘面兵/卒已满 5 枚';
     }
-    if (card.id === 'higuruma') {
-      const oppDeck = jj.decks?.[opp] || [];
-      const oppSlots = starterSlotStates(oppDeck, jj.starterSlots?.[opp], jj.used?.[opp], jj.sealed?.[opp]);
-      if (!oppSlots.includes('ready')) return '对方已无起手牌可没收';
-    }
+    if (isExpansionCard(card.id) && !expansionPlays(card.id, room.board, myColor, jj).length) return '当前无合法目标';
     const coins = Number(getUser()?.economy?.coins ?? 0);
     if (coins < card.cost) return `偷偷币不足 (${coins}/${card.cost})`;
     return '';
@@ -1182,11 +1113,12 @@ export function createJujutsuController({
       return true;
     }
     if (card.targetType === 'own_non_king' || card.targetType === 'enemy_non_king'
-        || card.targetType === 'enemy_knockback' || card.targetType === 'mai_pawn_spawn') {
+        || card.targetType === 'enemy_knockback' || card.targetType === 'mai_pawn_spawn'
+        || (isExpansionCard(card.id) && card.id !== 'choso')) {
       void activateCard({ cardId: card.id, source, starterSlot, target: index });
       return true;
     }
-    if (card.targetType === 'swap_own_two' || card.targetType === 'own_to_own_half_empty') {
+    if (card.targetType === 'swap_own_two' || card.targetType === 'own_to_own_half_empty' || card.id === 'choso') {
       if (step === 1) {
         targeting = { card, source, starterSlot, step: 2, firstIndex: index };
         renderTargetBar();
