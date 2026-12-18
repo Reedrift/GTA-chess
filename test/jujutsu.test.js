@@ -105,6 +105,8 @@ test('card catalog exposes 15 playable cards with matching client rules and tier
     BROWSER_CARDS.map(({ id, tier, cost, targetType, consumesTurn }) => [id, tier, cost, targetType, consumesTurn]));
   assert.equal(CARDS.find(card => card.id === 'sukuna').description, BROWSER_CARDS.find(card => card.id === 'sukuna').description);
   assert.match(CARDS.find(card => card.id === 'sukuna').description, /5%.*3 枚/);
+  assert.equal(CARDS.find(card => card.id === 'maki').description, BROWSER_CARDS.find(card => card.id === 'maki').description);
+  assert.match(CARDS.find(card => card.id === 'maki').description, /本局持续生效/);
   for (const [id, cost] of [['nishimiya', 2], ['mechamaru', 2], ['choso', 3], ['higuruma', 3]]) {
     const card = CARDS.find(card => card.id === id);
     assert.equal(card.cost, cost);
@@ -123,6 +125,7 @@ test('published entertainment rules describe deck visibility, unlock timing, and
   assert.match(rules, /选牌阶段双方各自只能看到自己的牌组/);
   assert.match(rules, /双方确认开局后，完整选牌会同时向双方公开，尚未解锁的牌也会显示卡面和名称/);
   assert.match(rules, /第 <strong>5、10、20、30 个完整回合<\/strong>/);
+  assert.match(rules, /data-card-rule="maki">不占走棋权。打出后效果持续整局/);
   assert.match(rules, /最多额外斩杀 2 枚，连同指定目标总计最多 3 枚/);
   assert.match(rules, /5% 概率/);
   assert.match(rules, /随机顺序判定；若斩除某目标会令己方将帅被将军或照面，则跳过该目标/);
@@ -442,7 +445,7 @@ test('jujutsu unit rules: existing card effects, conflict safeguards, and 30/100
     assert.equal(st.turn, 'black');
   }
 
-  // 6. Maki Heavenly Restriction: horses ignore leg block & elephants ignore eye block for this turn only!
+  // 6. Maki Heavenly Restriction permanently unlocks horse and elephant moves for the rest of the match.
   {
     const b = emptyBoard();
     b[85] = { color: 'red', type: 'k' };
@@ -471,7 +474,16 @@ test('jujutsu unit rules: existing card effects, conflict safeguards, and 30/100
     assert.equal(mv.next.board[65]?.type, 'n');
     assert.equal(mv.next.board[82], null);
     assert.equal(mv.next.turn, 'black');
-    assert.equal(st.jujutsu.effects.maki, null); // expired at end of turn!
+    assert.deepEqual(st.jujutsu.effects.maki, { owner: 'red' });
+
+    // The effect remains through Black's turn and is still available on Red's next turn.
+    Object.assign(st, mv.next);
+    const blackMove = playJujutsuMove(st, 4, 3);
+    assert.equal(blackMove.ok, true);
+    Object.assign(st, blackMove.next);
+    assert.deepEqual(st.jujutsu.effects.maki, { owner: 'red' });
+    const redMovesAgain = legalMovesWithJujutsu(st.board, 'red', st.jujutsu);
+    assert.equal(redMovesAgain.some(m => m.from === 83 && m.to === 67), true);
   }
 
   // 7. Todo swap checks piece legality without consuming the turn

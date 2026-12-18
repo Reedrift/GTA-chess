@@ -76,7 +76,7 @@ export const CARDS = Object.freeze([
     consumesTurn: false,
     targetType: 'none',
     freeDefault: false,
-    description: '本回合己方所有「马」无视蹩马腿、「相／象」无视塞象眼。'
+    description: '不占走棋权：本局持续生效，己方所有马无视蹩马腿、相／象无视塞象眼。'
   },
   {
     id: 'todo',
@@ -1264,7 +1264,7 @@ export function createJujutsuController({
       chips.push({ cls: 'tier-ssr', text: `${side(jj.effects.gojo.owner)} 无下限护体` });
     }
     if (jj.effects?.maki) {
-      chips.push({ cls: 'tier-sr', text: `${side(jj.effects.maki.owner)} 天与咒缚（马不蹩腿·相不塞眼）` });
+      chips.push({ cls: 'tier-sr', text: `${side(jj.effects.maki.owner)} 天与咒缚（本局：马不蹩腿·相不塞眼）` });
     }
     if (jj.effects?.miwa) {
       chips.push({ cls: 'tier-rare', text: `${side(jj.effects.miwa.owner)} 简易领域（反斩）` });
