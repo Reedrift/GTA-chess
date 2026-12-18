@@ -382,7 +382,8 @@ export function createShopController({
     detail.dataset.cardId = card.id;
     $('shop-card-detail-heading').textContent = card.character;
     $('shop-card-detail-skill').textContent = card.skill;
-    $('shop-card-detail-meta').textContent = [tier.label, card.cost + ' 币', statusText, card.consumesTurn ? '占用走棋权' : '不占走棋权'].join(' · ');
+    $('shop-card-detail-meta').textContent = [tier.label, card.cost + ' 币', statusText,
+      card.consumesTurn ? '占用走棋权' : '不占走棋权'].filter(Boolean).join(' · ');
     description.textContent = card.description;
     const preview = createFoilCardElement(card, { owned, showDescription: false });
     preview.classList.add('is-shop-card');
@@ -441,8 +442,7 @@ export function createShopController({
       for (const card of CARDS) {
         const isOwned = ownedSet.has(card.id);
         const el = createShopCard(card, {
-          owned: isOwned,
-          statusText: isOwned ? '已拥有' : '未解锁'
+          owned: isOwned
         });
         cardGrid.append(el);
       }
