@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { capturesForSide } from '../public/js/board.js';
 import { initialBoard, inCheck, positionKey } from '../public/rules.js';
-import { CARDS as BROWSER_CARDS, cardImageUrl, decodeBoardSnap, jujutsuHandForSide, jujutsuLegalDestinations } from '../public/js/jujutsu.js';
+import { CARDS as BROWSER_CARDS, cardFlashesSince, cardImageUrl, decodeBoardSnap, jujutsuHandForSide, jujutsuLegalDestinations } from '../public/js/jujutsu.js';
 import {
   applyGetoPromotion,
   applyJujutsuCard,
@@ -397,6 +397,32 @@ test('Geto can promote a pawn moved across the river by Todo without spending th
   assert.equal(state.jujutsu.getoUses.red, 1);
   assert.equal(decodeBoardSnap(state.history.at(-1).snap)[36].type, 'r');
   assert.equal(playJujutsuMove(state, 36, 27).ok, true);
+});
+
+test('both players see each new cast once, even when a counter replaces the latest event', () => {
+  const state = makeState(cardBoard({
+    50: ['red', 'r'], 41: ['black', 'r'], 49: ['red', 'p']
+  }));
+  assert.equal(castCard(state, 'miwa', { target: 50 }).ok, true);
+  const firstSeq = state.jujutsu.lastEvent.seq;
+  Object.assign(state, playJujutsuMove(state, 49, 40).next);
+  state.history.push({ color: 'red', from: 49, to: 40 });
+  const ply = state.history.length;
+  assert.equal(castCard(state, 'maki').ok, true);
+  const castSeq = state.jujutsu.lastEvent.seq;
+  const capture = playJujutsuMove(state, 41, 50);
+  assert.equal(capture.ok, true);
+  state.history.push({ color: 'black', from: 41, to: 50, counterCaptured: capture.next.counterCaptured });
+  assert.equal(state.jujutsu.lastEvent.cardId, 'miwa');
+  const before = structuredClone(state);
+  for (const myColor of ['red', 'black']) {
+    const room = { ...state, myColor };
+    const events = cardFlashesSince(room, ply, firstSeq);
+    assert.deepEqual(events.map(e => [e.color, e.cardId]), [['black', 'maki'], ['red', 'miwa']]);
+    assert.deepEqual(cardFlashesSince(room, ply + 1, castSeq), [room.jujutsu.lastEvent]);
+    assert.deepEqual(cardFlashesSince(room, room.history.length, room.jujutsu.lastEvent.seq), []);
+  }
+  assert.deepEqual(state, before);
 });
 
 test('a selected card stays unavailable until its slot unlocks', () => {
@@ -1115,6 +1141,9 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   const mv2 = await red(`/api/rooms/${code}/move`, 'POST', { from: 54, to: 45, version: mv1.data.room.version });
   assert.equal(mv2.status, 200);
   assert.equal(mv2.data.room.turn, 'black');
+  const blackView = (await black(`/api/rooms/${code}`)).data.room;
+  assert.deepEqual(cardFlashesSince(blackView, 0, 0), [cast.data.room.jujutsu.lastEvent]);
+  assert.deepEqual(cardFlashesSince(blackView, 1, cast.data.room.jujutsu.lastEvent.seq), []);
 
   // Black knocks a red pawn back and still gets a normal move before Red can respond.
   const blackCoins = (await black('/api/economy')).data.economy.coins;
@@ -1127,6 +1156,11 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   assert.equal(knockback.data.room.board[45], null);
   assert.deepEqual(knockback.data.room.board[54], { type: 'p', color: 'red' });
   assert.equal(knockback.data.room.jujutsu.cardUsedThisTurn, true);
+  const redView = (await red(`/api/rooms/${code}`)).data.room;
+  assert.deepEqual(cardFlashesSince(redView, blackView.history.length, blackView.jujutsu.lastEvent.seq),
+    [knockback.data.room.jujutsu.lastEvent]);
+  assert.deepEqual(cardFlashesSince(redView, 0, 0).map(e => [e.color, e.cardId]),
+    [['red', 'gojo'], ['black', 'nobara']]);
   const tooSoon = await red(`/api/rooms/${code}/move`, 'POST', {
     from: 54, to: 45, version: knockback.data.room.version
   });

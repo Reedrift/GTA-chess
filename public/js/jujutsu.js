@@ -437,6 +437,20 @@ export function playPropAnimation(layer, propId, senderColor, room, flipped) {
   setTimeout(() => fx.remove(), prop.tier === 'ssr' ? 2600 : 2100);
 }
 
+// A poll can cover a card play and a later counter or promotion. The latter
+// replaces lastEvent, but the original cast is still in the shared move list.
+export function cardFlashesSince(room, previousPly, previousSeq) {
+  const latest = room.jujutsu?.lastEvent;
+  const events = [];
+  for (let i = previousPly; i < room.history.length; i++) {
+    const step = room.history[i];
+    if (!CARD_MAP.has(step.cardId) || (latest && step.position === `card:${latest.seq}`)) continue;
+    events.push({ color: step.color, cardId: step.cardId, summary: step.notation });
+  }
+  if (latest?.seq > previousSeq && CARD_MAP.has(latest.cardId)) events.push(latest);
+  return events;
+}
+
 export function createJujutsuController({
   request,
   getRoom,
@@ -455,10 +469,13 @@ export function createJujutsuController({
   let busyCard = false;
   let lastRoomCode = null;
   let lastEventSeq = 0;
+  let lastLivePly = 0;
   let lastUnlockRound = null;
   let lastStarterSlots = null;
   let lastReviewPly = null;
-  let flashTimer = null;
+  const flashQueue = [];
+  let activeFlash = null;
+  let afterFlashes = null;
   let setupRoomCode = null;
   let setupDeck = [];
 
@@ -961,13 +978,51 @@ export function createJujutsuController({
     return true;
   }
 
-  function showActivationFlash(event) {
-    const layer = $('board-jujutsu-flash');
-    if (!layer || !event?.cardId) return;
+  function resetFlashes() {
+    clearTimeout(activeFlash?.timer);
+    activeFlash?.stage.remove();
+    activeFlash = null;
+    flashQueue.length = 0;
+    afterFlashes = null;
+  }
+
+  function afterCardFlashes(callback) {
+    if (activeFlash || flashQueue.length) afterFlashes = callback;
+    else callback();
+  }
+
+  function syncFlashPlayback() {
+    if (!activeFlash && !flashQueue.length) return;
+    const covered = document.hidden || lastReviewPly !== null || document.querySelector('dialog[open]');
+    if (covered) {
+      if (activeFlash?.timer != null) {
+        clearTimeout(activeFlash.timer);
+        activeFlash.timer = null;
+        activeFlash.remaining -= performance.now() - activeFlash.started;
+        activeFlash.stage.classList.add('is-paused');
+      }
+      return;
+    }
+    if (activeFlash?.timer != null) return;
+    if (!activeFlash) {
+      const stage = createFlashStage(flashQueue.shift());
+      $('board-jujutsu-flash').append(stage);
+      activeFlash = { stage, remaining: 2250 };
+    }
+    activeFlash.stage.classList.remove('is-paused');
+    activeFlash.started = performance.now();
+    activeFlash.timer = setTimeout(() => {
+      activeFlash.stage.remove();
+      activeFlash = null;
+      if (flashQueue.length) return syncFlashPlayback();
+      const callback = afterFlashes;
+      afterFlashes = null;
+      callback?.();
+    }, activeFlash.remaining);
+  }
+
+  function createFlashStage(event) {
     const card = CARD_MAP.get(event.cardId);
-    if (!card) return;
-    clearTimeout(flashTimer);
-    layer.textContent = '';
 
     // Minecraft Totem of Undying-inspired card launch + radial burst + particle explosion
     const stage = document.createElement('div');
@@ -1019,6 +1074,7 @@ export function createJujutsuController({
       hero: true,
       statusText: `${side(event.color)}发动`
     });
+    cardEl.querySelector('img').loading = 'eager';
     const flashSheen = document.createElement('div');
     flashSheen.className = 'jj-totem-sheen';
     flashSheen.setAttribute('aria-hidden', 'true');
@@ -1030,10 +1086,7 @@ export function createJujutsuController({
     caption.textContent = event.summary || `${side(event.color)}发动「${card.character} · ${card.skill}」`;
 
     stage.append(burst, rays, ring, particles, cardWrap, caption);
-    layer.append(stage);
-    flashTimer = setTimeout(() => {
-      stage.remove();
-    }, 2250);
+    return stage;
   }
 
   function showUnlockNotice(round, cards) {
@@ -1171,18 +1224,20 @@ export function createJujutsuController({
     }
 
     if (!room) {
+      resetFlashes();
       lastRoomCode = null;
       lastEventSeq = 0;
+      lastLivePly = 0;
       lastUnlockRound = null;
       lastStarterSlots = null;
       setupRoomCode = null;
       setupDeck = [];
-      const flash = $('board-jujutsu-flash');
-      if (flash) flash.textContent = '';
       return;
     }
     if (room.code !== lastRoomCode) {
+      resetFlashes();
       lastRoomCode = room.code;
+      lastLivePly = room.history.length;
       lastEventSeq = room.jujutsu?.lastEvent?.seq || 0;
       lastUnlockRound = Number(room.jujutsu?.unlockedRound || 0);
       lastStarterSlots = room.myColor
@@ -1194,9 +1249,9 @@ export function createJujutsuController({
     const currentSlots = room.myColor
       ? [...(room.jujutsu?.starterSlots?.[room.myColor] || [])]
       : null;
-    // Keep the previous live hand while reviewing so a new unlock is shown on return.
+    // Only live play advances the cursor. Reviewing old moves never emits a cast.
     if (reviewPly !== null) {
-      lastEventSeq = room.jujutsu?.lastEvent?.seq || 0;
+      syncFlashPlayback();
       return;
     }
     // A round-20 save from the old schedule can gain a fourth slot at the same milestone.
@@ -1211,14 +1266,18 @@ export function createJujutsuController({
     }
     lastUnlockRound = unlockRound;
     lastStarterSlots = currentSlots;
-    const ev = room.jujutsu?.lastEvent;
-    if (ev && ev.seq > lastEventSeq) {
-      lastEventSeq = ev.seq;
-      showActivationFlash(ev);
+    if (isJJ) {
+      flashQueue.push(...cardFlashesSince(room, lastLivePly, lastEventSeq));
+      lastLivePly = room.history.length;
+      lastEventSeq = room.jujutsu?.lastEvent?.seq || 0;
+      syncFlashPlayback();
     }
   }
 
   function bindEvents() {
+    document.addEventListener('visibilitychange', syncFlashPlayback);
+    document.addEventListener('toggle', syncFlashPlayback, true);
+    document.addEventListener('close', syncFlashPlayback, true);
     $('jujutsu-toggle')?.addEventListener('click', () => {
       const dlg = $('jujutsu-dialog');
       if (!dlg) return;
@@ -1255,6 +1314,7 @@ export function createJujutsuController({
   bindEvents();
 
   return {
+    afterCardFlashes,
     isTargeting: () => Boolean(targeting),
     clearTargeting,
     handleBoardClick,

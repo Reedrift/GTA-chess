@@ -2560,6 +2560,11 @@ button.lb-rank-pill:disabled { cursor: default; }
   height: 100%;
   pointer-events: none;
 }
+.jj-totem-stage.is-paused,
+.jj-totem-stage.is-paused * {
+  visibility: hidden;
+  animation-play-state: paused;
+}
 .jj-totem-burst {
   position: absolute;
   width: 260px;

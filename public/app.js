@@ -760,10 +760,12 @@ function acceptRoom(next, { enter = false } = {}) {
     }
     if (reviewPly === null && previous && !previous.winner && next.winner) {
       if (next.wager > 0) void shop.refreshEconomy();
-      const musicActive = ['red', 'black'].includes(next.winner) && !!next.myColor
-        ? audioEffects.result(next.winner, next.myColor, user?.sounds?.result, () => setResultMusicState(false))
-        : false;
-      openResultDialog(next, musicActive);
+      jujutsu.afterCardFlashes(() => {
+        const musicActive = ['red', 'black'].includes(next.winner) && !!next.myColor
+          ? audioEffects.result(next.winner, next.myColor, user?.sounds?.result, () => setResultMusicState(false))
+          : false;
+        openResultDialog(next, musicActive);
+      });
       void shop.refreshEconomy();
     }
   }
