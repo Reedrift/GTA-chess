@@ -1,157 +1,19 @@
-import { inCheck } from '../rules.js';
 import { $, other, side, svgNS } from './dom.js';
-import { CARD_PLAY_COSTS } from './jujutsu-prices.js';
+import { CARD_MAP, CARD_TIERS, CARDS, PROP_MAP, PROPS } from './jujutsu-catalog.js';
 import { starterSlotStates } from './jujutsu-slots.js';
-import { EXPANSION_CARDS, isExpansionCard } from './jujutsu-expansion.js';
-import { expansionPlays, isOwnHalf, isPieceFrozen as isFrozen, legalMovesWithJujutsu, safeAtTurnEnd } from './jujutsu-rules.js';
+import { isExpansionCard } from './jujutsu-expansion.js';
+import {
+  expansionPlays, gojoFirstMoves, inJujutsuCheck, isLegalSquareForPiece, isMaiSpawnSquare, isOwnHalf,
+  isPieceFrozen as isFrozen, legalMovesWithJujutsu, makiEffectOwners, nobaraKnockbackDest, safeAtTurnEnd, validSwapBoard
+} from './jujutsu-rules.js';
 
-export { isOwnHalf };
-
-export const CARD_TIERS = Object.freeze({
-  rare: { id: 'rare', label: '二级', short: '二级', cost: CARD_PLAY_COSTS.rare, dupPropCount: 1 },
-  sr: { id: 'sr', label: '一级', short: '一级', cost: CARD_PLAY_COSTS.sr, dupPropCount: 1 },
-  ssr: { id: 'ssr', label: '特级', short: '特级', cost: CARD_PLAY_COSTS.ssr, dupPropCount: 3 }
-});
-
-export const CARDS = Object.freeze([
-  // 二级
-  {
-    id: 'miwa',
-    character: '三轮霞',
-    skill: '简易领域',
-    tier: 'rare',
-    consumesTurn: false,
-    targetType: 'own_non_king',
-    freeDefault: false,
-    description: '己方 1 枚非将帅子挂反斩 1 回合，被吃时反杀吃子敌子。'
-  },
-  {
-    id: 'inumaki',
-    character: '狗卷棘',
-    skill: '咒言·别动',
-    tier: 'rare',
-    consumesTurn: false,
-    targetType: 'enemy_non_king',
-    freeDefault: false,
-    description: '定身 1 枚敌方非将帅子 1 回合，不可移动或位移。'
-  },
-  {
-    id: 'nobara',
-    character: '钉崎野蔷薇',
-    skill: '刍灵咒法',
-    tier: 'rare',
-    consumesTurn: false,
-    targetType: 'enemy_knockback',
-    freeDefault: false,
-    description: '不占回合：将 1 枚敌方非将帅棋子朝敌方底线击退 1 格，随后己方仍可走子。'
-  },
-  {
-    id: 'panda',
-    character: '熊猫',
-    skill: '铁躯护体',
-    tier: 'rare',
-    consumesTurn: false,
-    targetType: 'own_non_king',
-    freeDefault: false,
-    description: '己方 1 枚非将帅子护体 1 回合，对手下回合无法吃掉。'
-  },
-  {
-    id: 'mai',
-    character: '禅院真依',
-    skill: '构筑术式',
-    tier: 'rare',
-    consumesTurn: true,
-    targetType: 'mai_pawn_spawn',
-    freeDefault: false,
-    description: '占回合：在己方半场兵线空位构筑 1 枚兵/卒（盘面不足 5 枚可用）。'
-  },
-  EXPANSION_CARDS.nishimiya,
-  EXPANSION_CARDS.mechamaru,
-  // 一级
-  {
-    id: 'maki',
-    character: '禅院真希',
-    skill: '天与咒缚',
-    tier: 'sr',
-    consumesTurn: false,
-    targetType: 'none',
-    freeDefault: false,
-    description: '不占走棋权：打出后本局持续生效，己方的马无视蹩马腿，相／象无视塞象眼。'
-  },
-  {
-    id: 'todo',
-    character: '东堂葵',
-    skill: '不义游戏',
-    tier: 'sr',
-    consumesTurn: false,
-    targetType: 'swap_own_two',
-    freeDefault: false,
-    description: '不占回合：互换两枚己方棋子位置（须合规则且不自将），随后己方仍可走子。'
-  },
-  {
-    id: 'megumi',
-    character: '伏黑惠',
-    skill: '影遁',
-    tier: 'sr',
-    consumesTurn: true,
-    targetType: 'own_to_own_half_empty',
-    freeDefault: false,
-    description: '占回合：将 1 枚己方非将帅子瞬移至己方半场合法空位。'
-  },
-  EXPANSION_CARDS.higuruma,
-  EXPANSION_CARDS.choso,
-  // 特级
-  {
-    id: 'geto',
-    character: '夏油杰',
-    skill: '咒灵操术',
-    tier: 'ssr',
-    consumesTurn: false,
-    targetType: 'none',
-    freeDefault: false,
-    description: '本局生效：己方兵/卒过河后可变身为车、马、炮（限 2 次）。'
-  },
-  {
-    id: 'gojo',
-    character: '五条悟',
-    skill: '无量空处',
-    tier: 'ssr',
-    consumesTurn: false,
-    targetType: 'none',
-    freeDefault: false,
-    description: '本回合连走 2 步（首步禁将军），且下回合全子免疫被吃。'
-  },
-  {
-    id: 'sukuna',
-    character: '两面宿傩',
-    skill: '伏魔御厨子',
-    tier: 'ssr',
-    consumesTurn: true,
-    targetType: 'enemy_non_king',
-    freeDefault: false,
-    description: '占回合：指定 1 枚敌子必杀；其它敌子各有 5% 概率被斩，最多共 3 枚。'
-  }
-].map(card => ({ ...card, cost: CARD_PLAY_COSTS[card.tier] })));
-
-export const PROPS = Object.freeze([
-  { id: 'egg', tier: 'rare', category: 'throw', name: '扔臭鸡蛋', subtitle: '砸向对手将帅' },
-  { id: 'tea', tier: 'rare', category: 'cheer', name: '奉清茶', subtitle: '敬对手一杯好茶' },
-  { id: 'hourglass', tier: 'rare', category: 'aura', name: '催促沙漏', subtitle: '快点落子啦' },
-  { id: 'basket', tier: 'sr', category: 'throw', name: '扣臭棋篓子', subtitle: '喜提草篓一顶' },
-  { id: 'firework', tier: 'sr', category: 'cheer', name: '小烟花', subtitle: '这手棋真漂亮' },
-  { id: 'blackflash', tier: 'sr', category: 'aura', name: '黑闪火花', subtitle: '黑红闪电震慑' },
-  { id: 'toilet', tier: 'ssr', category: 'throw', name: '颁黄金马桶', subtitle: '至尊臭棋荣誉' },
-  { id: 'domain', tier: 'ssr', category: 'aura', name: '领域威压', subtitle: '全盘咒力震荡' }
-]);
+export { CARD_MAP, CARD_TIERS, CARDS, PROP_MAP, PROPS, isLegalSquareForPiece, isOwnHalf };
 
 export const PROP_CATEGORIES = Object.freeze({
   throw: '投掷',
   cheer: '喝彩',
   aura: '气势'
 });
-
-export const CARD_MAP = new Map(CARDS.map(c => [c.id, c]));
-export const PROP_MAP = new Map(PROPS.map(p => [p.id, p]));
 
 export function cardImageUrl(cardId, { emblem = false } = {}) {
   return `/assets/cards/${cardId}${emblem ? '?art=emblem' : ''}`;
@@ -337,71 +199,10 @@ export function decodeBoardSnap(snap) {
   return board;
 }
 
-const RED_ADVISOR_POINTS = new Set([66, 68, 76, 84, 86]);
-const BLACK_ADVISOR_POINTS = new Set([3, 5, 13, 21, 23]);
-const RED_ELEPHANT_POINTS = new Set([47, 51, 63, 67, 71, 83, 87]);
-const BLACK_ELEPHANT_POINTS = new Set([2, 6, 18, 22, 26, 38, 42]);
-
-export function isLegalSquareForPiece(piece, index) {
-  if (!piece || !Number.isInteger(index) || index < 0 || index >= 90) return false;
-  const row = Math.floor(index / 9);
-  const col = index % 9;
-  if (piece.type === 'k') {
-    if (col < 3 || col > 5) return false;
-    return piece.color === 'red' ? row >= 7 && row <= 9 : row >= 0 && row <= 2;
-  }
-  if (piece.type === 'a') {
-    return piece.color === 'red' ? RED_ADVISOR_POINTS.has(index) : BLACK_ADVISOR_POINTS.has(index);
-  }
-  if (piece.type === 'b') {
-    return piece.color === 'red' ? RED_ELEPHANT_POINTS.has(index) : BLACK_ELEPHANT_POINTS.has(index);
-  }
-  if (piece.type === 'p') {
-    if (piece.color === 'red') {
-      if (row > 6) return false;
-      if (row >= 5 && col % 2 !== 0) return false;
-    } else {
-      if (row < 3) return false;
-      if (row <= 4 && col % 2 !== 0) return false;
-    }
-    return true;
-  }
-  return true;
-}
-
-function isMaiSpawnSquare(color, index) {
-  if (!Number.isInteger(index) || index < 0 || index >= 90) return false;
-  const row = Math.floor(index / 9);
-  const col = index % 9;
-  if (col % 2 !== 0) return false;
-  return color === 'red' ? (row === 5 || row === 6) : (row === 3 || row === 4);
-}
-
-function nobaraKnockbackDest(oppColor, index) {
-  const dest = oppColor === 'red' ? index + 9 : index - 9;
-  return dest >= 0 && dest < 90 ? dest : -1;
-}
-
-function jujutsuLegalMoves(board, turn, jj) {
-  let finalMoves = legalMovesWithJujutsu(board, turn, jj);
-  const opp = other(turn);
-  const eff = jj?.effects || {};
-  const hasMiwa = eff.miwa?.owner === opp;
-  if ((jj.extraMovesRemaining || 0) > 0) {
-    const nonChecking = finalMoves.filter(m => {
-      const sim = board.slice();
-      const simHitMiwa = Boolean(hasMiwa && m.to === eff.miwa.index && board[m.to]?.color === opp);
-      sim[m.to] = simHitMiwa ? null : sim[m.from];
-      sim[m.from] = null;
-      return !inCheck(sim, opp);
-    });
-    if (nonChecking.length) finalMoves = nonChecking;
-  }
-  return finalMoves;
-}
-
 export function jujutsuLegalDestinations(room, fromIndex) {
-  return jujutsuLegalMoves(room.board, room.turn, room.jujutsu)
+  const { board, turn, jujutsu } = room;
+  if (room.winner || jujutsu?.pendingPromotion) return [];
+  return gojoFirstMoves(board, turn, jujutsu, legalMovesWithJujutsu(board, turn, jujutsu))
     .filter(m => m.from === fromIndex).map(m => m.to);
 }
 
@@ -413,7 +214,9 @@ export function jujutsuHandForSide(room, color, reviewPly = null) {
     .filter(step => step.color === color && step.cardId && step.cardSource !== 'reinforcement')
     .map(step => step.cardId));
   const deck = jj?.decks?.[color] || [];
-  const slots = starterSlotStates(deck, snap?.starterSlots?.[color], used, snap?.sealed?.[color]);
+  const slots = reviewPly === 0 && jj?.starterSlots?.[color]?.length === deck.length && jj?.unlockRounds
+    ? deck.map(() => 'locked')
+    : starterSlotStates(deck, snap?.starterSlots?.[color], used, snap?.sealed?.[color]);
   const entries = deck.map((id, index) => ({
     card: CARD_MAP.get(id),
     source: 'starter',
@@ -425,7 +228,7 @@ export function jujutsuHandForSide(room, color, reviewPly = null) {
   const reserve = jj?.reinforcements?.[color];
   const ply = reviewPly ?? history.length;
   if (reserve && CARD_MAP.has(reserve.cardId) && reserve.grantedAtPly <= ply
-      && (color === room.myColor || reserve.usedAtPly != null)) {
+      && (color === room.myColor || (reserve.usedAtPly != null && reserve.usedAtPly <= ply))) {
     const played = reserve.usedAtPly != null && reserve.usedAtPly <= ply;
     entries.push({ card: CARD_MAP.get(reserve.cardId), source: 'reinforcement', state: played ? 'played' : 'ready' });
   }
@@ -663,18 +466,9 @@ export function createJujutsuController({
   }
 
   function validSwapPartners(board, color, firstIdx, jj) {
-    const pA = board[firstIdx];
     const out = new Set();
-    if (!pA || pA.color !== color || pA.type === 'x' || isFrozen(jj, color, firstIdx)) return out;
     for (let i = 0; i < 90; i++) {
-      if (i === firstIdx) continue;
-      const pB = board[i];
-      if (!pB || pB.color !== color || pB.type === 'x' || isFrozen(jj, color, i)) continue;
-      if (!isLegalSquareForPiece(pA, i) || !isLegalSquareForPiece(pB, firstIdx)) continue;
-      const copy = board.slice();
-      copy[firstIdx] = pB;
-      copy[i] = pA;
-      if (safeAtTurnEnd(copy, color)) out.add(i);
+      if (validSwapBoard(board, color, firstIdx, i, jj)) out.add(i);
     }
     return out;
   }
@@ -688,7 +482,7 @@ export function createJujutsuController({
       const copy = board.slice();
       copy[i] = p;
       copy[firstIdx] = null;
-      if (safeAtTurnEnd(copy, color)) out.add(i);
+      if (safeAtTurnEnd(copy, color, jj)) out.add(i);
     }
     return out;
   }
@@ -720,7 +514,7 @@ export function createJujutsuController({
           if (card.id === 'sukuna') {
             const copy = board.slice();
             copy[i] = null;
-            if (!safeAtTurnEnd(copy, myColor)) continue;
+            if (!safeAtTurnEnd(copy, myColor, jj)) continue;
           }
           out.add(i);
         }
@@ -734,14 +528,14 @@ export function createJujutsuController({
         const copy = board.slice();
         copy[dest] = p;
         copy[i] = null;
-        if (inCheck(copy, myColor)) continue;
+        if (inJujutsuCheck(copy, myColor, jj)) continue;
         const effects = { ...jj?.effects };
         for (const key of ['miwa', 'panda']) {
           const effect = effects[key];
           if (effect?.owner === opp && effect.index === i) effects[key] = { ...effect, index: dest };
         }
         const afterKnockback = { ...jj, effects, cardUsedThisTurn: true, lastEvent: { cardId: card.id, color: myColor } };
-        if (jujutsuLegalMoves(copy, myColor, afterKnockback).length) out.add(i);
+        if (legalMovesWithJujutsu(copy, myColor, afterKnockback).length) out.add(i);
       }
     } else if (card.targetType === 'mai_pawn_spawn') {
       const pawnCount = board.filter(p => p && p.color === myColor && p.type === 'p').length;
@@ -750,7 +544,7 @@ export function createJujutsuController({
           if (board[i] || !isMaiSpawnSquare(myColor, i)) continue;
           const copy = board.slice();
           copy[i] = { color: myColor, type: 'p' };
-          if (safeAtTurnEnd(copy, myColor)) out.add(i);
+          if (safeAtTurnEnd(copy, myColor, jj)) out.add(i);
         }
       }
     } else if (card.targetType === 'swap_own_two') {
@@ -802,7 +596,7 @@ export function createJujutsuController({
     else if (card.id === 'nishimiya') prompt = '点击 1 枚可向前跳两格的己方兵/卒';
     else if (card.id === 'mechamaru') prompt = '点击己方半场高亮空格放置傀儡屏障';
     else if (card.id === 'choso') prompt = step === 1 ? '点击 1 枚己方炮' : '点击三格内可直线吃到的敌子';
-    else if (card.id === 'higuruma') prompt = '点击 1 枚被己方两子夹击的敌子';
+    else if (card.id === 'higuruma') prompt = '选择 1 枚己方两子均可合法吃到的敌方非将帅棋子';
     else if (card.id === 'todo') prompt = step === 1 ? '点击第 1 枚要换位的己方棋子' : '点击第 2 枚要互换位置的己方棋子';
     else if (card.id === 'megumi') prompt = step === 1 ? '点击 1 枚要瞬移的己方非将帅棋子' : '点击己方半场一处高亮空位完成影遁';
     const textEl = $('jujutsu-target-text');
@@ -920,7 +714,7 @@ export function createJujutsuController({
         tile.dataset.cardId = card.id;
         const el = createFoilCardElement(card, {
           owned: isOwned,
-          statusText: isOwned ? '未携带' : '未解锁'
+          statusText: isOwned ? '未携带' : ''
         });
         tile.append(el);
         if (isOwned) {
@@ -993,7 +787,7 @@ export function createJujutsuController({
       const prefix = source === 'reinforcement' ? '补充牌 · ' : '';
       if (state === 'played') return prefix + '已打出';
       if (state === 'sealed') return '已被没收封印';
-      if (state === 'locked') return '🔒 未解锁';
+      if (state === 'locked') return '';
       if (state === 'limit') return prefix + '特级额度已用';
       if (!interactive) return prefix + (isReview ? '回放只读' : '未打出');
       return prefix + (cardDisabledReason({ card, source, state }, room) || (card.consumesTurn ? '占回合 · 点击打出' : '瞬发 · 点击打出'));
@@ -1060,8 +854,8 @@ export function createJujutsuController({
     const titles = [
       ['jujutsu-opp-title', myColor ? `对方手牌（${side(oppColor)}）` : `${side(oppColor)}手牌`],
       ['jujutsu-self-title', myColor ? `己方手牌（${side(selfColor)}）` : `${side(selfColor)}手牌`],
-      ['jujutsu-opp-count', `公开剩余 ${oppCount} / ${oppHand.length} 张`],
-      ['jujutsu-self-count', `${myColor ? '' : '公开'}剩余 ${selfCount} / ${selfHand.length} 张`]
+      ['jujutsu-opp-count', `已解锁未打出 ${oppCount} / ${oppHand.length} 张`],
+      ['jujutsu-self-count', `已解锁未打出 ${selfCount} / ${selfHand.length} 张`]
     ];
     for (const [id, title] of titles) {
       const el = $(id);
@@ -1260,24 +1054,16 @@ export function createJujutsuController({
     if ((jj.extraMovesRemaining || 0) > 0) {
       chips.push({ cls: 'tier-ssr', text: `${side(activeTurn)} 无量空处 · 连走第一步（禁将军）` });
     }
-    if (jj.effects?.gojo) {
-      chips.push({ cls: 'tier-ssr', text: `${side(jj.effects.gojo.owner)} 无下限护体` });
-    }
-    const makiOwners = Array.isArray(jj.effects?.maki?.owners)
-      ? jj.effects.maki.owners
-      : jj.effects?.maki?.owner ? [jj.effects.maki.owner] : [];
-    for (const owner of ['red', 'black'].filter(color => makiOwners.includes(color))) {
+    for (const owner of makiEffectOwners(jj.effects?.maki)) {
       chips.push({ cls: 'tier-sr', text: `${side(owner)} 天与咒缚（本局：马不蹩腿·相不塞眼）` });
     }
-    if (jj.effects?.miwa) {
-      chips.push({ cls: 'tier-rare', text: `${side(jj.effects.miwa.owner)} 简易领域（反斩）` });
-    }
-    const freezeEff = jj.effects?.freeze || jj.effects?.nobara;
-    if (freezeEff) {
-      chips.push({ cls: 'tier-rare', text: `${side(freezeEff.targetColor)} 1 子被定身` });
-    }
-    if (jj.effects?.panda) {
-      chips.push({ cls: 'tier-rare', text: `${side(jj.effects.panda.owner)} 铁躯护体` });
+    for (const effects of [jj.effects, jj.effects?.next]) {
+      if (!effects) continue;
+      if (effects.gojo) chips.push({ cls: 'tier-ssr', text: `${side(effects.gojo.owner)} 无下限护体` });
+      if (effects.miwa) chips.push({ cls: 'tier-rare', text: `${side(effects.miwa.owner)} 简易领域（反斩）` });
+      const freeze = effects.freeze || effects.nobara;
+      if (freeze) chips.push({ cls: 'tier-rare', text: `${side(freeze.targetColor)} 1 子被定身` });
+      if (effects.panda) chips.push({ cls: 'tier-rare', text: `${side(effects.panda.owner)} 铁躯护体` });
     }
     for (const c of ['red', 'black']) {
       if (jj.getoActive?.[c]) {
@@ -1301,15 +1087,8 @@ export function createJujutsuController({
     const jj = isReview ? room.history?.[reviewPly - 1]?.jjSnap : room.jujutsu;
     if (!jj) return null;
     const eff = jj.effects || {};
-    const freezeEff = eff.freeze || eff.nobara;
     return {
-      frozenIndex: freezeEff ? freezeEff.index : -1,
-      frozenColor: freezeEff ? freezeEff.targetColor : null,
-      miwaIndex: eff.miwa ? eff.miwa.index : -1,
-      miwaOwner: eff.miwa ? eff.miwa.owner : null,
-      pandaIndex: eff.panda ? eff.panda.index : -1,
-      pandaOwner: eff.panda ? eff.panda.owner : null,
-      gojoOwner: eff.gojo ? eff.gojo.owner : null,
+      effects: [eff, eff.next].filter(Boolean),
       targeting: !isReview && Boolean(targeting && targeting.card.targetType !== 'none'),
       validTargets: !isReview && targeting && targeting.card.targetType !== 'none' ? computeValidTargetSet() : null,
       pickedTarget: !isReview ? (targeting?.firstIndex ?? -1) : -1
@@ -1348,7 +1127,8 @@ export function createJujutsuController({
       }
     }
 
-    if (!isJJ || room.status !== 'playing' || room.winner || room.turn !== room.myColor) {
+    if (reviewPly !== null || !isJJ || room.status !== 'playing' || room.winner || room.turn !== room.myColor
+        || room.jujutsu?.pendingPromotion || room.jujutsu?.cardUsedThisTurn) {
       if (targeting) clearTargeting();
     }
     if (!canSeeBtn && $('jujutsu-dialog')?.open) {
@@ -1360,7 +1140,7 @@ export function createJujutsuController({
     if ($('jujutsu-dialog')?.open) renderCardDialog(reviewPly);
 
     const promoDlg = $('promote-dialog');
-    const pendingPromo = isJJ && room.jujutsu?.pendingPromotion;
+    const pendingPromo = isJJ && reviewPly === null && room.jujutsu?.pendingPromotion;
     if (pendingPromo && pendingPromo.color === room.myColor && !room.winner) {
       if (promoDlg && !promoDlg.open) openDialog(promoDlg);
     } else if (promoDlg?.open) {
@@ -1391,7 +1171,12 @@ export function createJujutsuController({
     const currentSlots = room.myColor
       ? [...(room.jujutsu?.starterSlots?.[room.myColor] || [])]
       : null;
-    if (reviewPly === null && room.myColor && unlockRound > (lastUnlockRound ?? unlockRound)) {
+    // Keep the previous live hand while reviewing so a new unlock is shown on return.
+    if (reviewPly !== null) {
+      lastEventSeq = room.jujutsu?.lastEvent?.seq || 0;
+      return;
+    }
+    if (room.status === 'playing' && room.myColor && unlockRound > (lastUnlockRound ?? unlockRound)) {
       const deck = room.jujutsu?.decks?.[room.myColor] || [];
       const previousSlots = lastStarterSlots || [];
       const unlocked = currentSlots

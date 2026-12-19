@@ -1,6 +1,21 @@
 import { $, other, setText, side } from './dom.js';
 import { makePiece, TRAD } from './pieces.js';
 
+export function capturesForSide(history, color) {
+  const pieces = [];
+  for (const move of history) {
+    if (move.color === color && move.captured) {
+      pieces.push(typeof move.captured === 'string' ? { color: other(color), type: move.captured } : move.captured);
+      for (const { piece } of move.additionalCaptures || []) pieces.push(piece);
+    }
+    if (move.counterCaptured && other(move.color) === color) {
+      pieces.push(typeof move.counterCaptured === 'string'
+        ? { color: move.color, type: move.counterCaptured } : move.counterCaptured);
+    }
+  }
+  return pieces;
+}
+
 export function createBoardController({ getFlipped, onClickPoint, onClearSelection }) {
   const points = [];
   let focusPoint = 85;
@@ -49,6 +64,7 @@ export function createBoardController({ getFlipped, onClickPoint, onClearSelecti
     const readOnly = reviewPly !== null || room.status !== 'playing' || !room.myColor || !!modelAt(room, room.myColor);
     const legal = new Set(destinations);
     const jjValid = jujutsuOverlay?.validTargets;
+    const effects = jujutsuOverlay?.effects || [];
     const board = $('board');
     board.classList.toggle('flipped', flipped);
     board.classList.toggle('is-jj-targeting', Boolean(jujutsuOverlay?.targeting));
@@ -59,10 +75,13 @@ export function createBoardController({ getFlipped, onClickPoint, onClearSelecti
       const puppet = piece?.type === 'x';
       const name = puppet ? '傀儡屏障' : piece ? `${side(piece.color)}${TRAD[piece.color][piece.type]}` : '空位';
       const player = piece && skins[piece.color];
-      const isFrozen = Boolean(piece && jujutsuOverlay && jujutsuOverlay.frozenIndex === index && (!jujutsuOverlay.frozenColor || piece.color === jujutsuOverlay.frozenColor));
-      const isMiwa = Boolean(piece && jujutsuOverlay && jujutsuOverlay.miwaIndex === index && (!jujutsuOverlay.miwaOwner || piece.color === jujutsuOverlay.miwaOwner));
-      const isPanda = Boolean(piece && jujutsuOverlay && jujutsuOverlay.pandaIndex === index && (!jujutsuOverlay.pandaOwner || piece.color === jujutsuOverlay.pandaOwner));
-      const isGojo = Boolean(piece && !puppet && jujutsuOverlay && jujutsuOverlay.gojoOwner === piece.color);
+      const isFrozen = piece && effects.some(({ freeze, nobara }) => {
+        const mark = freeze || nobara;
+        return mark?.index === index && mark.targetColor === piece.color;
+      });
+      const isMiwa = piece && effects.some(({ miwa }) => miwa?.index === index && miwa.owner === piece.color);
+      const isPanda = piece && effects.some(({ panda }) => panda?.index === index && panda.owner === piece.color);
+      const isGojo = piece && !puppet && effects.some(({ gojo }) => gojo?.owner === piece.color);
       const badgeKey = isFrozen ? 'F' : isMiwa ? 'M' : isPanda ? 'P' : '';
       const styleKey = piece ? `${piece.color}/${piece.type}/${player?.pieces?.[piece.type] || ''}/${player?.pieceFont || ''}/${badgeKey}` : '';
       const isLegal = legal.has(index);
@@ -184,19 +203,7 @@ export function createBoardController({ getFlipped, onClickPoint, onClearSelecti
     for (const color of ['red', 'black']) {
       const well = $(`captured-${color}`);
       if (!well) continue;
-      const pieces = [];
-      for (const move of capturedMoves) {
-        if (move.captured && move.color === color) {
-          const captured = typeof move.captured === 'string' ? { color: other(color), type: move.captured } : move.captured;
-          pieces.push(makePiece(captured, skins[captured.color]));
-        }
-        if (move.counterCaptured && other(move.color) === color) {
-          const counter = typeof move.counterCaptured === 'string'
-            ? { color: move.color, type: move.counterCaptured }
-            : move.counterCaptured;
-          pieces.push(makePiece(counter, skins[counter.color]));
-        }
-      }
+      const pieces = capturesForSide(capturedMoves, color).map(piece => makePiece(piece, skins[piece.color]));
       well.replaceChildren(...pieces);
     }
   }

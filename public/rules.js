@@ -22,7 +22,7 @@ const readBoard = game => Array.from({ length: 90 }, (_, i) => {
 
 export const initialBoard = () => readBoard(new Position());
 
-function positionKey(board, turn) {
+export function positionKey(board, turn) {
   const rows = [];
   for (let row = 0; row < 10; row++) {
     let segment = '', empty = 0;
@@ -43,8 +43,8 @@ export function positionFen(board, turn, history = []) {
   return positionKey(board, turn).replace(/ r$/, ' w') + ` - - ${halfmove} ${1 + Math.floor(history.length / 2)}`;
 }
 
-function describe(board, p, from, to) {
-  const { color, type } = p;
+export function describeMove(board, from, to) {
+  const { color, type } = board[from];
   const face = glyphs[color][type];
   const same = board.flatMap((what, i) => what?.color === color && what.type === type && file(i) === file(from) ? [i] : []);
   if (color === 'black') same.reverse();
@@ -68,12 +68,12 @@ export function legalMoves(board, turn, from) {
   return allLegalMoves(board, turn).filter(move => move.from === from).map(move => move.to);
 }
 
-export function inCheck(board, color) {
-  return new Position(positionFen(board, color)).inCheck();
+export function inCheck(board, color, unblockedSides) {
+  return new Position(positionFen(board, color), unblockedSides).inCheck();
 }
 
-export function allLegalMoves(board, turn) {
-  return new Position(positionFen(board, turn)).legalMoves().map(m => {
+export function allLegalMoves(board, turn, unblockedSides) {
+  return new Position(positionFen(board, turn), unblockedSides).legalMoves().map(m => {
     const move = fromUci(moveToUci(m));
     return { ...move, captured: board[move.to]?.type ?? null };
   });
@@ -94,19 +94,18 @@ export function playMove(board, turn, from, to, history = []) {
   const next = turn === 'red' ? 'black' : 'red';
   const nextBoard = readBoard(game);
   const captured = board[to];
-  return { board: nextBoard, turn: next, captured, notation: describe(board, board[from], from, to),
+  return { board: nextBoard, turn: next, captured, notation: describeMove(board, from, to),
     ...judgeMove(game, nextBoard, next, captured, history) };
 }
 
-// In entertainment matches a temporary barrier can disappear at the turn boundary.
-// Judge that settled board using the same clocks and repetition rules as a normal move.
-export function judgeSettledMove(board, turn, captured, history) {
-  const game = new Position(positionFen(board, turn, history));
+// Judge the final board and the actual replies after all card effects resolve.
+export function judgeSettledMove(board, turn, captured, history, { unblockedSides, legal } = {}) {
+  const game = new Position(positionFen(board, turn, history), unblockedSides);
   game.halfmove = captured ? 0 : game.halfmove + 1;
-  return judgeMove(game, board, turn, captured, history);
+  return judgeMove(game, board, turn, captured, history, legal);
 }
 
-function judgeMove(game, board, turn, captured, history) {
+function judgeMove(game, board, turn, captured, history, legal) {
   const check = game.inCheck();
   const position = positionKey(board, turn);
   // Rule keys are only compared for equality by the upstream repetition judge.
@@ -114,7 +113,7 @@ function judgeMove(game, board, turn, captured, history) {
   game.history = [...history.map(step =>
     [step.position, step.color === 'red' ? RED : -RED, Boolean(step.check), Boolean(step.captured)]),
     [position, turn === 'black' ? RED : -RED, check, Boolean(captured)]];
-  const outcome = game.outcome();
+  const outcome = game.outcome(legal);
   const winner = outcome ? (outcome.result === RED ? 'red' : outcome.result === -RED ? 'black' : 'draw') : null;
   const reason = outcome ? reasons[outcome.reason] ?? outcome.reason : null;
   return { check, winner, reason, position };

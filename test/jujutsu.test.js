@@ -8,7 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { initialBoard, inCheck } from '../public/rules.js';
+import { capturesForSide } from '../public/js/board.js';
+import { initialBoard, inCheck, positionKey } from '../public/rules.js';
 import { CARDS as BROWSER_CARDS, cardImageUrl, decodeBoardSnap, jujutsuHandForSide, jujutsuLegalDestinations } from '../public/js/jujutsu.js';
 import {
   applyGetoPromotion,
@@ -167,13 +168,14 @@ test('Maki effect persists for both players and restores legacy active matches w
   state.jujutsu.used = { red: ['maki'], black: ['maki'] };
   state.jujutsu.effects.maki = null;
   const historicalSnapshot = { effects: { maki: { owner: 'red' } } };
+  const originalSnapshot = structuredClone(historicalSnapshot);
   state.history.push({ jjSnap: historicalSnapshot });
 
   restorePersistentJujutsuEffects(state);
   assert.deepEqual(state.jujutsu.effects.maki, { owners: ['red', 'black'] });
   assert.equal(legalMovesWithJujutsu(state.board, 'red', state.jujutsu).some(move => move.from === 82 && move.to === 65), true);
   assert.equal(legalMovesWithJujutsu(state.board, 'black', state.jujutsu).some(move => move.from === 0 && move.to === 20), true);
-  assert.deepEqual(state.history[0].jjSnap, historicalSnapshot);
+  assert.deepEqual(state.history[0].jjSnap, originalSnapshot);
 
   const snapshot = snapshotJujutsuEffects(state.jujutsu);
   state.jujutsu.effects.maki.owners.push('red');
@@ -184,6 +186,126 @@ test('Maki effect persists for both players and restores legacy active matches w
   finished.jujutsu.used.red = ['maki'];
   restorePersistentJujutsuEffects(finished);
   assert.equal(finished.jujutsu.effects.maki, null);
+});
+
+test('Maki changes check, self-check and legal replies for both clients and the arbiter', () => {
+  const state = makeState(cardBoard({
+    20: ['red', 'n'], 11: ['red', 'c'], 54: ['red', 'p'], 27: ['black', 'p']
+  }));
+  assert.equal(inCheck(state.board, 'black'), false);
+  assert.equal(castCard(state, 'maki').ok, true);
+  assert.equal(jujutsuLegalDestinations(state, 20).includes(3), false);
+  const move = playJujutsuMove(state, 54, 45);
+  assert.equal(move.ok, true);
+  Object.assign(state, move.next);
+  assert.equal(state.check, true);
+  assert.equal(state.winner, null);
+  assert.deepEqual(jujutsuLegalDestinations(state, 27), []);
+  assert.equal(playJujutsuMove(state, 27, 36).ok, false);
+  assert.equal(castCard(state, 'mai', { target: 29 }).ok, false);
+  assert.equal(playJujutsuMove(state, 3, 12).ok, true);
+});
+
+test('an already active Maki allows the sole reply to an otherwise forced mate', () => {
+  const board = cardBoard({
+    4: ['black', 'k'], 9: ['red', 'r'], 17: ['red', 'r'], 20: ['red', 'n'],
+    24: ['red', 'n'], 40: ['red', 'p'], 32: ['black', 'n'], 23: ['black', 'c']
+  });
+  board[3] = null;
+  assert.equal(playJujutsuMove(makeState(board), 9, 13).next.reason, 'checkmate');
+  const state = makeState(board);
+  state.jujutsu.effects.maki = { owner: 'black' };
+  const attack = playJujutsuMove(state, 9, 13);
+  assert.equal(attack.next.check, true);
+  assert.equal(attack.next.winner, null);
+  Object.assign(state, attack.next);
+  assert.deepEqual(jujutsuLegalDestinations(state, 32), [13]);
+  assert.equal(playJujutsuMove(state, 32, 13).ok, true);
+});
+
+test('casting Maki on both sides preserves the first player’s bonus and earlier snapshots', () => {
+  const state = makeState(cardBoard({
+    82: ['red', 'n'], 73: ['red', 'p'], 2: ['black', 'b'], 12: ['black', 'c'], 54: ['red', 'p']
+  }));
+  assert.equal(castCard(state, 'maki').ok, true);
+  Object.assign(state, playJujutsuMove(state, 54, 45).next);
+  assert.equal(jujutsuLegalDestinations(state, 2).includes(22), false);
+  assert.equal(castCard(state, 'maki').ok, true);
+  assert.deepEqual(state.history[0].jjSnap.effects.maki.owners, ['red']);
+  const jump = playJujutsuMove(state, 2, 22);
+  assert.equal(jump.ok, true);
+  Object.assign(state, jump.next);
+  assert.equal(playJujutsuMove(state, 82, 65).ok, true);
+});
+
+test('Todo cannot take a general before the opponent can answer, and resolves check immediately', () => {
+  const state = makeState(cardBoard({ 36: ['red', 'r'], 21: ['red', 'n'] }));
+  assert.equal(castCard(state, 'todo', { from: 36, to: 21 }).ok, true);
+  assert.equal(inCheck(state.board, 'black'), true);
+  assert.equal(jujutsuLegalDestinations(state, 21).includes(3), false);
+  assert.equal(playJujutsuMove(state, 21, 3).ok, false);
+  assert.equal(playJujutsuMove(state, 21, 12).next.check, true);
+
+  const escape = makeState(cardBoard({ 22: ['black', 'r'], 86: ['red', 'r'] }));
+  escape.check = true;
+  assert.equal(castCard(escape, 'todo', { from: 85, to: 86 }).ok, true);
+  assert.equal(escape.turn, 'red');
+  assert.equal(escape.check, false);
+  assert.equal(escape.history[0].check, false);
+});
+
+test('back-to-back Panda, Inumaki and Gojo casts keep the earlier restriction through the entire reply', () => {
+  for (const card of ['panda', 'inumaki', 'gojo']) {
+    const state = makeState(cardBoard({
+      49: ['red', 'r'], 40: ['black', 'r'], 54: ['red', 'p'], 27: ['black', 'p']
+    }));
+    const advance = (from, to) => {
+      const move = playJujutsuMove(state, from, to);
+      assert.equal(move.ok, true, card);
+      Object.assign(state, move.next);
+    };
+    assert.equal(castCard(state, card, { target: card === 'inumaki' ? 40 : 49 }).ok, true);
+    advance(54, 45);
+    if (card === 'gojo') advance(45, 36);
+    assert.equal(castCard(state, card, { target: card === 'inumaki' ? 49 : 40 }).ok, true);
+    assert.equal(jujutsuLegalDestinations(state, 40).includes(49), false);
+    assert.equal(playJujutsuMove(state, 40, 49).ok, false);
+    if (card === 'gojo') {
+      advance(3, 12);
+      assert.equal(playJujutsuMove(state, 40, 49).ok, false);
+      advance(12, 3);
+    } else advance(27, 36);
+    assert.equal(state.turn, 'red');
+    assert.equal(playJujutsuMove(state, 49, 40).ok, false);
+    assert.equal(state.jujutsu.effects.next, undefined);
+  }
+});
+
+test('back-to-back Miwa marks resolve on the actual final board, including insufficient material', () => {
+  const state = makeState(cardBoard({ 49: ['red', 'r'], 40: ['black', 'r'] }));
+  assert.equal(castCard(state, 'miwa', { target: 49 }).ok, true);
+  Object.assign(state, playJujutsuMove(state, 85, 86).next);
+  assert.equal(castCard(state, 'miwa', { target: 40 }).ok, true);
+  const attack = playJujutsuMove(state, 40, 49);
+  assert.equal(attack.ok, true);
+  assert.equal(attack.next.board[49], null);
+  assert.equal(attack.next.winner, 'draw');
+  assert.equal(attack.next.reason, 'insufficient_material');
+  assert.equal(state.jujutsu.effects.miwa, null);
+  assert.equal(state.history.at(-1).jjSnap.effects.next.miwa.index, 40);
+});
+
+test('Geto can promote a pawn moved across the river by Todo without spending the normal move', () => {
+  const state = makeState(cardBoard({ 54: ['red', 'p'], 36: ['red', 'n'] }));
+  state.jujutsu.getoActive.red = true;
+  assert.equal(castCard(state, 'todo', { from: 36, to: 54 }).ok, true);
+  assert.deepEqual(state.jujutsu.pendingPromotion, { color: 'red', index: 36 });
+  assert.equal(playJujutsuMove(state, 36, 27).ok, false);
+  assert.equal(applyGetoPromotion(state, 'red', 'r').ok, true);
+  assert.equal(state.turn, 'red');
+  assert.equal(state.jujutsu.getoUses.red, 1);
+  assert.equal(decodeBoardSnap(state.history.at(-1).snap)[36].type, 'r');
+  assert.equal(playJujutsuMove(state, 36, 27).ok, true);
 });
 
 test('a selected card stays unavailable until its slot unlocks', () => {
@@ -601,6 +723,9 @@ test('jujutsu unit rules: existing card effects, conflict safeguards, and 30/100
     const resolved = resolveSukunaShrine(b, 'red', 41, st.jujutsu, max => max === 100 ? 0 : max - 1);
     assert.equal(resolved.board[41], null, 'the chosen target is always killed');
     assert.equal(resolved.additionalCaptures.length, 2, 'at most two other targets can be killed');
+    const history = [{ color: 'red', cardId: 'sukuna', captured: resolved.captured, additionalCaptures: resolved.additionalCaptures }];
+    assert.deepEqual(capturesForSide(history, 'red').map(p => p.type), ['r', 'c', 'p']);
+    assert.deepEqual(capturesForSide(history, 'black'), []);
     assert.ok(resolved.additionalCaptures.every(({ index }) => index !== 41));
     assert.equal(resolved.board[85].type, 'k');
     assert.equal(resolved.board[4].type, 'k');
@@ -804,7 +929,7 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
 
   const red = client(origin);
   const black = client(origin);
-  for (const [module, symbol] of [['jujutsu-expansion', 'EXPANSION_CARDS'], ['jujutsu-rules', 'expansionPlays']]) {
+  for (const [module, symbol] of [['jujutsu-catalog', 'CARD_TIERS'], ['jujutsu-expansion', 'EXPANSION_CARDS'], ['jujutsu-rules', 'expansionPlays']]) {
     const response = await red('/js/' + module + '.js');
     assert.equal(response.status, 200);
     assert.match(response.contentType, /javascript/);
@@ -1093,5 +1218,26 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
     first.data.room.jujutsu.starterSlots.red);
   assert.deepEqual(first.data.room.history.at(-1).jjSnap.starterSlots.black,
     first.data.room.jujutsu.starterSlots.black);
+  assert.deepEqual(jujutsuHandForSide(first.data.room, 'black', 0).map(e => e.state), Array(4).fill('locked'));
+
+  // On an unlock boundary, Black's promotion finishes the round, not the pawn advance.
+  const pending = structuredClone(nearRound30);
+  pending.board = cardBoard({ 36: ['black', 'p'] });
+  pending.jujutsu.getoActive.black = true;
+  writeState.run(JSON.stringify(pending), late.code);
+  const advance = await black(`${route}/move`, 'POST', { from: 36, to: 45, version: first.data.room.version });
+  assert.equal(advance.status, 200);
+  assert.equal(advance.data.room.turn, 'black');
+  assert.equal(advance.data.room.jujutsu.unlockedRound, 20);
+  const promoted = await black(`${route}/promote`, 'POST', { pieceType: 'n', version: advance.data.room.version });
+  assert.equal(promoted.status, 200);
+  const final = promoted.data.room;
+  assert.equal(final.turn, 'red');
+  assert.equal(final.jujutsu.unlockedRound, 30);
+  assert.equal(final.history.length, 60);
+  assert.equal(final.history.at(-1).position, positionKey(final.board, 'red'));
+  assert.deepEqual(final.history.at(-1).jjSnap.starterSlots, final.jujutsu.starterSlots);
+  assert.equal(final.history.at(-1).jjSnap.unlockedRound, 30);
+  assert.equal(jujutsuHandForSide(final, 'black', 60).filter(e => e.state === 'ready').length, 1);
   lateDb.close();
 });

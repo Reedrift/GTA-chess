@@ -5,6 +5,58 @@ export function isOwnHalf(color, index) {
   return color === 'red' ? row >= 5 : row <= 4;
 }
 
+const RED_ADVISOR_POINTS = new Set([66, 68, 76, 84, 86]);
+const BLACK_ADVISOR_POINTS = new Set([3, 5, 13, 21, 23]);
+const RED_ELEPHANT_POINTS = new Set([47, 51, 63, 67, 71, 83, 87]);
+const BLACK_ELEPHANT_POINTS = new Set([2, 6, 18, 22, 26, 38, 42]);
+
+export function isCrossedRiver(color, index) {
+  const row = Math.floor(index / 9);
+  return color === 'red' ? row <= 4 : row >= 5;
+}
+
+export function isLegalSquareForPiece(piece, index) {
+  if (!piece || !Number.isInteger(index) || index < 0 || index >= 90) return false;
+  const row = Math.floor(index / 9);
+  const col = index % 9;
+  if (piece.type === 'k') {
+    if (col < 3 || col > 5) return false;
+    return piece.color === 'red' ? row >= 7 && row <= 9 : row >= 0 && row <= 2;
+  }
+  if (piece.type === 'a') {
+    return piece.color === 'red' ? RED_ADVISOR_POINTS.has(index) : BLACK_ADVISOR_POINTS.has(index);
+  }
+  if (piece.type === 'b') {
+    return piece.color === 'red' ? RED_ELEPHANT_POINTS.has(index) : BLACK_ELEPHANT_POINTS.has(index);
+  }
+  if (piece.type === 'p') {
+    // Pawns may only occupy squares reachable in Xiangqi (not behind starting rank; on own half only odd/even starting files)
+    if (piece.color === 'red') {
+      if (row > 6) return false;
+      if (row >= 5 && col % 2 !== 0) return false;
+    } else {
+      if (row < 3) return false;
+      if (row <= 4 && col % 2 !== 0) return false;
+    }
+    return true;
+  }
+  return true; // r, n, c can stand on any intersection
+}
+
+export function isMaiSpawnSquare(color, index) {
+  if (!Number.isInteger(index) || index < 0 || index >= 90) return false;
+  const row = Math.floor(index / 9);
+  const col = index % 9;
+  if (col % 2 !== 0) return false;
+  return color === 'red' ? (row === 5 || row === 6) : (row === 3 || row === 4);
+}
+
+export function nobaraKnockbackDest(oppColor, index) {
+  if (!Number.isInteger(index) || index < 0 || index >= 90) return -1;
+  const dest = oppColor === 'red' ? index + 9 : index - 9;
+  return dest >= 0 && dest < 90 ? dest : -1;
+}
+
 export function boardAfterPuppetExpiry(board, nextColor) {
   const index = board.findIndex(piece => piece?.type === 'x' && piece.color === nextColor);
   if (index < 0) return board;
@@ -24,116 +76,62 @@ export function makiEffectOwners(maki) {
   return ['red', 'black'].filter(color => owners.has(color));
 }
 
-export function hasMakiEffect(effects, color) {
-  return makiEffectOwners(effects?.maki).includes(color);
-}
-
-function makiUnblockedMoves(board, turn) {
-  const out = [];
-  const horseDeltas = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
-  const elephantDeltas = [[-2, -2], [-2, 2], [2, -2], [2, 2]];
-  for (let from = 0; from < 90; from++) {
-    const p = board[from];
-    if (!p || p.color !== turn) continue;
-    if (p.type !== 'n' && p.type !== 'b') continue;
-    const r = Math.floor(from / 9);
-    const c = from % 9;
-    const deltas = p.type === 'n' ? horseDeltas : elephantDeltas;
-    for (const [dr, dc] of deltas) {
-      const nr = r + dr;
-      const nc = c + dc;
-      if (nr < 0 || nr > 9 || nc < 0 || nc > 8) continue;
-      const to = nr * 9 + nc;
-      if (p.type === 'b' && !isOwnHalf(turn, to)) continue;
-      if (board[to]?.color === turn || board[to]?.type === 'x') continue;
-      const copy = board.slice();
-      copy[to] = p;
-      copy[from] = null;
-      if (!inCheck(copy, turn)) {
-        out.push({ from, to, captured: board[to]?.type ?? null, makiBypass: true });
-      }
-    }
-  }
-  return out;
+export function inJujutsuCheck(board, color, jj) {
+  return inCheck(board, color, makiEffectOwners(jj?.effects?.maki));
 }
 
 export function enemy(color) {
   return color === 'red' ? 'black' : 'red';
 }
 
-// Check if capturing a Miwa-countered piece would expose attacker's own general (check or flying generals)
-function miwaCounterLeavesAttackerSafe(board, turn, from, to) {
-  const copy = board.slice();
-  copy[from] = null;
-  copy[to] = null; // Both target and attacker removed by counter-slash
-  return !inCheck(copy, turn);
-}
-
-/**
- * Filter standard legal moves according to active Jujutsu effects (Nobara, Panda, Gojo, Miwa).
- * Temporary barriers still block movement; freeze and shields yield if no moves remain.
- */
-export function legalMovesWithJujutsu(board, turn, jujutsu) {
-  let base = allLegalMoves(board, turn);
-  if (hasMakiEffect(jujutsu?.effects, turn)) {
-    const seen = new Set(base.map(m => m.from * 90 + m.to));
-    for (const extra of makiUnblockedMoves(board, turn)) {
-      const key = extra.from * 90 + extra.to;
-      if (!seen.has(key)) {
-        seen.add(key);
-        base.push(extra);
-      }
-    }
-  }
-  // A knockback may uncover check, but the opponent must get a chance to answer it.
-  if (jujutsu?.cardUsedThisTurn && jujutsu.lastEvent?.cardId === 'nobara' && jujutsu.lastEvent.color === turn) {
-    base = base.filter(m => board[m.to]?.type !== 'k');
-  }
-  if (board.some(piece => piece?.type === 'x' && piece.color !== turn)) {
-    base = base.filter(({ from, to }) => {
-      const copy = board.slice();
-      const target = board[to];
-      const counter = jujutsu?.effects?.miwa;
-      const hitMiwa = target && counter?.owner === enemy(turn) && counter.index === to && target.color === counter.owner;
-      copy[to] = hitMiwa ? null : copy[from];
-      copy[from] = null;
-      return !inCheck(boardAfterPuppetExpiry(copy, enemy(turn)), turn);
-    });
-  }
-  if (!jujutsu || !base.length) return base;
-  const eff = jujutsu.effects || {};
-  const opp = enemy(turn);
-
-  const freezeEff = eff.freeze || eff.nobara;
-  const hasGojo = eff.gojo && eff.gojo.owner === opp;
-  const hasPanda = eff.panda && eff.panda.owner === opp;
-  const hasFreeze = freezeEff && freezeEff.targetColor === turn;
-  const hasMiwa = eff.miwa && eff.miwa.owner === opp;
-
-  // First apply Miwa counter self-check safety (never exempted: you can't self-expose your general)
-  let candidates = hasMiwa
-    ? base.filter(m => !(m.to === eff.miwa.index && board[m.to]?.color === opp && !miwaCounterLeavesAttackerSafe(board, turn, m.from, m.to)))
-    : base;
-
-  // Apply Inumaki freeze, Gojo limitless shield, and Panda shield
-  const restricted = candidates.filter(m => {
-    if (hasFreeze && m.from === freezeEff.index) return false;
-    if (hasGojo && board[m.to]?.color === opp) return false;
-    if (hasPanda && m.to === eff.panda.index && board[m.to]?.color === opp) return false;
-    return true;
-  });
-
-  // Deadlock exemption: if in check (or no moves left) and relaxing defense/freeze unlocks valid moves, exempt!
-  if (!restricted.length && candidates.length) {
-    return candidates;
-  }
-  return restricted;
-}
-
-
-export function safeAtTurnEnd(board, color) {
+export function safeAtTurnEnd(board, color, jj) {
   const settled = boardAfterPuppetExpiry(board, enemy(color));
-  return !inCheck(board, color) && (settled === board || !inCheck(settled, color));
+  return !inJujutsuCheck(board, color, jj) && (settled === board || !inJujutsuCheck(settled, color, jj));
+}
+
+export function moveWithCounter(board, from, to, jj) {
+  const mark = jj?.effects?.miwa;
+  const counter = mark?.index === to && board[to]?.color === mark.owner;
+  const next = board.slice();
+  next[to] = counter ? null : board[from];
+  next[from] = null;
+  return next;
+}
+
+// Movement, threats and replies all use the same unblocked sides. Instant
+// cards may uncover check, but the opponent must get a chance to respond.
+export function legalMovesWithJujutsu(board, turn, jj) {
+  const eff = jj?.effects || {};
+  const opp = enemy(turn);
+  const barrier = board.some(piece => piece?.type === 'x' && piece.color === opp);
+  const candidates = allLegalMoves(board, turn, makiEffectOwners(eff.maki)).filter(({ from, to }) => {
+    if (board[to]?.type === 'k') return false;
+    if (!barrier && eff.miwa?.index !== to) return true;
+    return safeAtTurnEnd(moveWithCounter(board, from, to, jj), turn, jj);
+  });
+  // Only freeze and shields can be waived, never king safety.
+  const restricted = candidates.filter(({ from, to }) =>
+    !isPieceFrozen(jj, turn, from) && !(board[to]?.color === opp && captureProtected(jj, opp, to)));
+  return restricted.length ? restricted : candidates;
+}
+
+export function gojoFirstMoves(board, turn, jj, legal) {
+  if (!jj?.extraMovesRemaining) return legal;
+  const quiet = legal.filter(({ from, to }) =>
+    !inJujutsuCheck(moveWithCounter(board, from, to, jj), enemy(turn), jj));
+  return quiet.length ? quiet : legal;
+}
+
+export function validSwapBoard(board, color, from, to, jj) {
+  const first = board[from], second = board[to];
+  if (from === to || first?.color !== color || second?.color !== color
+    || first.type === 'x' || second.type === 'x' || isPieceFrozen(jj, color, from) || isPieceFrozen(jj, color, to)
+    || !isLegalSquareForPiece(first, to) || !isLegalSquareForPiece(second, from)) return null;
+  const next = board.slice();
+  next[from] = second;
+  next[to] = first;
+  if (inJujutsuCheck(next, color, jj) || !legalMovesWithJujutsu(next, color, jj).length) return null;
+  return next;
 }
 
 function captureProtected(jj, enemyColor, target) {
@@ -146,7 +144,7 @@ function captureProtected(jj, enemyColor, target) {
 export function expansionPlays(cardId, board, color, jj) {
   const opp = enemy(color);
   const plays = [];
-  const turnSafe = next => safeAtTurnEnd(next, color);
+  const turnSafe = next => safeAtTurnEnd(next, color, jj);
   const displace = (from, to, counter = false) => {
     const next = board.slice();
     next[to] = counter ? null : board[from];

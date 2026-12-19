@@ -50,7 +50,11 @@
   const flipSq = (s) => (9 - Math.floor(s / 9)) * 9 + (s % 9);
 
   class Position {
-    constructor(fen = START_FEN) { this.setFen(fen); }
+    constructor(fen = START_FEN, unblockedSides = []) {
+      // Entertainment only. Movement and king safety must use the same geometry.
+      this.unblocked = [unblockedSides.includes('red'), unblockedSides.includes('black')];
+      this.setFen(fen);
+    }
     setFen(fen) {
       const parts = fen.trim().split(/\s+/), rows = parts[0].split('/');
       this.board = new Int8Array(90);
@@ -95,7 +99,7 @@
           else { if (p === e * CANNON) return true; break; }
         }
       }
-      for (const [h, leg] of HORSE_ATT[k]) if (b[h] === e * HORSE && b[leg] === 0) return true;
+      for (const [h, leg] of HORSE_ATT[k]) if (b[h] === e * HORSE && (!b[leg] || this.unblocked[ci(e)])) return true;
       const front = k + 9 * c;
       if (front >= 0 && front < 90 && b[front] === e * PAWN) return true;
       const f = k % 9;
@@ -122,11 +126,11 @@
             }
           }
         } else if (p === HORSE) {
-          for (const [t, leg] of HORSE_MOVES[s]) if (!b[leg] && canLand(b[t], c)) out.push(base + t);
+          for (const [t, leg] of HORSE_MOVES[s]) if ((!b[leg] || this.unblocked[k]) && canLand(b[t], c)) out.push(base + t);
         } else if (p === PAWN) {
           for (const t of PAWN_MOVES[k][s]) if (canLand(b[t], c)) out.push(base + t);
         } else if (p === ELEPHANT) {
-          for (const [t, eye] of ELE_MOVES[k][s]) if (!b[eye] && canLand(b[t], c)) out.push(base + t);
+          for (const [t, eye] of ELE_MOVES[k][s]) if ((!b[eye] || this.unblocked[k]) && canLand(b[t], c)) out.push(base + t);
         } else if (p === ADVISOR) {
           for (const t of ADV_MOVES[k][s]) if (canLand(b[t], c)) out.push(base + t);
         } else {
