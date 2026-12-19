@@ -115,11 +115,37 @@ export function legalMovesWithJujutsu(board, turn, jj) {
   return restricted.length ? restricted : candidates;
 }
 
-export function gojoFirstMoves(board, turn, jj, legal) {
-  if (!jj?.extraMovesRemaining) return legal;
-  const quiet = legal.filter(({ from, to }) =>
-    !inJujutsuCheck(moveWithCounter(board, from, to, jj), enemy(turn), jj));
-  return quiet.length ? quiet : legal;
+// The client and server use this both before spending the card and on step one.
+export function gojoFirstMoves(board, turn, jj, legal = legalMovesWithJujutsu(board, turn, jj)) {
+  return legal.filter(({ from, to }) => !board[to]
+    && !inJujutsuCheck(moveWithCounter(board, from, to, jj), enemy(turn), jj));
+}
+
+// Only full 3×3 regions are selectable. Remove all victims simultaneously,
+// then check both the resulting position and any expiring barrier.
+export function resolveSukunaShrine(board, color, center, jj) {
+  if (!Number.isInteger(center) || center < 10 || center > 79 || center % 9 === 0 || center % 9 === 8) return null;
+  const area = [];
+  const captures = [];
+  const next = board.slice();
+  for (const offset of [-10, -9, -8, -1, 0, 1, 8, 9, 10]) {
+    const index = center + offset;
+    area.push(index);
+    const piece = board[index];
+    if (piece?.color !== enemy(color) || ['k', 'r', 'x'].includes(piece.type)) continue;
+    captures.push({ index, piece });
+    next[index] = null;
+  }
+  if (!captures.length || !safeAtTurnEnd(next, color, jj)) return null;
+  return { board: next, area, captures };
+}
+
+export function shrineCenters(board, color, jj) {
+  const centers = new Set();
+  for (let center = 10; center <= 79; center++) {
+    if (resolveSukunaShrine(board, color, center, jj)) centers.add(center);
+  }
+  return centers;
 }
 
 export function validSwapBoard(board, color, from, to, jj) {
@@ -135,8 +161,8 @@ export function validSwapBoard(board, color, from, to, jj) {
 }
 
 function captureProtected(jj, enemyColor, target) {
-  const { gojo, panda } = jj?.effects || {};
-  return gojo?.owner === enemyColor || (panda?.owner === enemyColor && panda.index === target);
+  const panda = jj?.effects?.panda;
+  return panda?.owner === enemyColor && panda.index === target;
 }
 
 // Return only valid actions and their immediate boards, without mutating game state.

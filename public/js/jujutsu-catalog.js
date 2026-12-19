@@ -1,6 +1,9 @@
 import { CARD_PLAY_COSTS } from './jujutsu-prices.js';
 import { EXPANSION_CARDS } from './jujutsu-expansion.js';
 
+export const CARD_UNLOCK_ROUNDS = Object.freeze([5, 10, 15, 20]);
+export const FIRST_SSR_ROUND = CARD_UNLOCK_ROUNDS[2];
+
 export const CARD_TIERS = Object.freeze({
   rare: { id: 'rare', label: '二级', short: '二级', cost: CARD_PLAY_COSTS.rare, dupPropCount: 1 },
   sr: { id: 'sr', label: '一级', short: '一级', cost: CARD_PLAY_COSTS.sr, dupPropCount: 2 },
@@ -124,7 +127,7 @@ export const CARDS = Object.freeze([
     consumesTurn: false,
     targetType: 'none',
     freeDefault: false,
-    description: '本回合连走 2 步，首步禁将军。对手下回合不能正常吃子，无路可走时豁免。'
+    description: '本回合连走两步。第一步不能吃子或将军，第二步正常走棋。'
   },
   {
     id: 'sukuna',
@@ -133,9 +136,9 @@ export const CARDS = Object.freeze([
     skill: '伏魔御厨子',
     tier: 'ssr',
     consumesTurn: true,
-    targetType: 'enemy_non_king',
+    targetType: 'shrine_center',
     freeDefault: false,
-    description: '占回合。敌方非将帅子中指定 1 枚必杀，其余各有 5% 概率被斩，共至多 3 枚。'
+    description: '占回合。斩除 3×3 区域内除将帅、车以外的所有敌方棋子。'
   }
 ].map(card => ({ ...card, cost: CARD_PLAY_COSTS[card.tier] })));
 

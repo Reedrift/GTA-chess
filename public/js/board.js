@@ -87,20 +87,24 @@ export function createBoardController({ getFlipped, onClickPoint, onClearSelecti
       const isLegal = legal.has(index);
       const isJjTarget = Boolean(jjValid && jjValid.has(index));
       const isJjPicked = Boolean(jujutsuOverlay && jujutsuOverlay.pickedTarget === index);
+      const shrineHit = jujutsuOverlay?.shrineHits?.has(index);
       btn.dataset.index = index;
       btn.disabled = readOnly;
       btn.classList.toggle('selected', selected === index);
       btn.classList.toggle('legal', isLegal);
       btn.classList.toggle('capture', isLegal && !!piece);
-      btn.classList.toggle('last', last?.to === index && !last?.cardId);
+      btn.classList.toggle('last', last?.to === index && !last?.cardId && !shrineHit);
       btn.classList.toggle('checked', !!game.check && piece?.type === 'k' && piece.color === game.turn);
       btn.classList.toggle('is-jj-frozen', isFrozen);
       btn.classList.toggle('is-jj-miwa', isMiwa);
       btn.classList.toggle('is-jj-panda', isPanda);
       btn.classList.toggle('is-jj-gojo', isGojo);
-      btn.classList.toggle('is-jj-target', isJjTarget);
+      btn.classList.toggle('is-jj-target', isJjTarget && !jujutsuOverlay?.shrineSelecting);
+      btn.classList.toggle('is-shrine-center', isJjTarget && jujutsuOverlay?.shrineSelecting);
+      btn.classList.toggle('is-shrine-area', Boolean(jujutsuOverlay?.shrineArea?.has(index)));
+      btn.classList.toggle('is-shrine-hit', Boolean(shrineHit));
       btn.classList.toggle('is-jj-picked', isJjPicked);
-      btn.setAttribute('aria-label', `${name}，第${Math.floor(index / 9) + 1}行第${index % 9 + 1}列${isLegal ? '，可落子' : ''}${isFrozen ? '，已定身' : ''}`);
+      btn.setAttribute('aria-label', `${name}，第${Math.floor(index / 9) + 1}行第${index % 9 + 1}列${isLegal ? '，可落子' : ''}${isFrozen ? '，已定身' : ''}${shrineHit ? '，将被斩除' : ''}${isJjTarget && jujutsuOverlay?.shrineSelecting ? '，可选区域中心' : ''}`);
       if (piece) btn.setAttribute('aria-pressed', String(selected === index));
       else btn.removeAttribute('aria-pressed');
       if (btn.dataset.piece !== styleKey) {

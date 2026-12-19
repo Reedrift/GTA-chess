@@ -2440,6 +2440,35 @@ button.lb-rank-pill:disabled { cursor: default; }
   font-weight: 600;
 }
 .jj-target-bar .button { min-height: 28px; padding: 0 10px; font-size: 12px; flex: 0 0 auto; }
+#jujutsu-target-text { flex: 1; }
+.board-point.is-shrine-center::after {
+  content: "";
+  position: absolute;
+  inset: 5%;
+  border-radius: 50%;
+  border: 2px dashed #8a422f;
+  pointer-events: none;
+}
+.board-point.is-shrine-area {
+  background: rgb(176 49 23 / 17%);
+  border-radius: 0;
+}
+.board-point.is-shrine-hit .chess-piece {
+  box-shadow: 0 0 0 3px #ac2814, 0 0 12px #d34b33;
+}
+.board-point.is-shrine-hit::before {
+  content: "斩";
+  position: absolute;
+  inset: auto 1px 1px auto;
+  z-index: 6;
+  padding: 2px 3px;
+  font-size: clamp(10px, 2cqw, 13px);
+  font-weight: 700;
+  color: white;
+  border-radius: 4px;
+  background: #a32214;
+  pointer-events: none;
+}
 
 /* Board Piece Status Markers & Effects */
 .board-point.is-jj-frozen .chess-piece {

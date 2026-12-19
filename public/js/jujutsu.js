@@ -1,10 +1,10 @@
 import { $, other, side, svgNS } from './dom.js';
-import { CARD_MAP, CARD_TIERS, CARDS, PROP_MAP, PROPS } from './jujutsu-catalog.js';
+import { CARD_MAP, CARD_TIERS, CARDS, CARD_UNLOCK_ROUNDS, FIRST_SSR_ROUND, PROP_MAP, PROPS } from './jujutsu-catalog.js';
 import { starterSlotStates } from './jujutsu-slots.js';
 import { isExpansionCard } from './jujutsu-expansion.js';
 import {
   expansionPlays, gojoFirstMoves, inJujutsuCheck, isLegalSquareForPiece, isMaiSpawnSquare, isOwnHalf,
-  isPieceFrozen as isFrozen, legalMovesWithJujutsu, makiEffectOwners, nobaraKnockbackDest, safeAtTurnEnd, validSwapBoard
+  isPieceFrozen as isFrozen, legalMovesWithJujutsu, makiEffectOwners, nobaraKnockbackDest, resolveSukunaShrine, safeAtTurnEnd, shrineCenters, validSwapBoard
 } from './jujutsu-rules.js';
 
 export { CARD_MAP, CARD_TIERS, CARDS, PROP_MAP, PROPS, isLegalSquareForPiece, isOwnHalf };
@@ -202,8 +202,10 @@ export function decodeBoardSnap(snap) {
 export function jujutsuLegalDestinations(room, fromIndex) {
   const { board, turn, jujutsu } = room;
   if (room.winner || jujutsu?.pendingPromotion) return [];
-  return gojoFirstMoves(board, turn, jujutsu, legalMovesWithJujutsu(board, turn, jujutsu))
-    .filter(m => m.from === fromIndex).map(m => m.to);
+  const moves = jujutsu?.extraMovesRemaining
+    ? gojoFirstMoves(board, turn, jujutsu)
+    : legalMovesWithJujutsu(board, turn, jujutsu);
+  return moves.filter(m => m.from === fromIndex).map(m => m.to);
 }
 
 export function jujutsuHandForSide(room, color, reviewPly = null) {
@@ -497,6 +499,7 @@ export function createJujutsuController({
     const jj = room.jujutsu;
     const { card, step, firstIndex } = targeting;
 
+    if (card.id === 'sukuna') return shrineCenters(board, myColor, jj);
     if (isExpansionCard(card.id)) {
       const plays = expansionPlays(card.id, board, myColor, jj);
       if (card.id === 'choso') return new Set(step === 1
@@ -511,11 +514,6 @@ export function createJujutsuController({
     } else if (card.targetType === 'enemy_non_king') {
       for (let i = 0; i < 90; i++) {
         if (board[i]?.color === opp && board[i].type !== 'k' && board[i].type !== 'x') {
-          if (card.id === 'sukuna') {
-            const copy = board.slice();
-            copy[i] = null;
-            if (!safeAtTurnEnd(copy, myColor, jj)) continue;
-          }
           out.add(i);
         }
       }
@@ -581,6 +579,8 @@ export function createJujutsuController({
   function renderTargetBar() {
     const bar = $('jujutsu-target-bar');
     if (!bar) return;
+    const confirm = $('jujutsu-shrine-confirm');
+    if (confirm) confirm.hidden = !targeting?.shrine;
     if (!targeting) {
       bar.hidden = true;
       return;
@@ -592,7 +592,9 @@ export function createJujutsuController({
     else if (card.id === 'nobara') prompt = '点击 1 枚敌方非将帅棋子向后击退 1 格，发动后仍轮到你走棋';
     else if (card.id === 'panda') prompt = '点击 1 枚己方非将帅棋子，施加「铁躯护体」';
     else if (card.id === 'mai') prompt = '点击己方半场高亮兵线空位，构筑 1 枚己方兵/卒';
-    else if (card.id === 'sukuna') prompt = '选择 1 枚敌方非将帅棋子必杀；其它敌子各有 5% 概率被斩，最多共 3 枚';
+    else if (card.id === 'sukuna') prompt = targeting.shrine
+      ? `将斩除 ${targeting.shrine.captures.length} 子，可改选中心`
+      : '点选 3×3 区域中心预览，敌方将帅和车除外';
     else if (card.id === 'nishimiya') prompt = '点击 1 枚可向前跳两格的己方兵/卒';
     else if (card.id === 'mechamaru') prompt = '点击己方半场高亮空格放置傀儡屏障';
     else if (card.id === 'choso') prompt = step === 1 ? '点击 1 枚己方炮' : '点击三格内可直线吃到的敌子';
@@ -600,7 +602,9 @@ export function createJujutsuController({
     else if (card.id === 'todo') prompt = step === 1 ? '点击第 1 枚要换位的己方棋子' : '点击第 2 枚要互换位置的己方棋子';
     else if (card.id === 'megumi') prompt = step === 1 ? '点击 1 枚要瞬移的己方非将帅棋子' : '点击己方半场一处高亮空位完成影遁';
     const textEl = $('jujutsu-target-text');
-    if (textEl) textEl.textContent = `${card.character} · ${card.skill}（${card.cost} 币）：${prompt}`;
+    if (textEl) textEl.textContent = targeting.shrine
+      ? `${card.skill} · ${card.cost} 币　${prompt}`
+      : `${card.character} · ${card.skill}（${card.cost} 币）：${prompt}`;
     bar.hidden = false;
   }
 
@@ -612,14 +616,14 @@ export function createJujutsuController({
     if (!myColor || !jj) return '观战不可操作';
     if (state === 'played') return '已打出';
     if (state === 'sealed') return '已被没收封印';
-    if (state === 'locked') return '尚未解锁，请等到第 5、10、20 或 30 回合';
+    if (state === 'locked') return card.tier === 'ssr' ? '特级在第三或第四次解锁' : '尚未解锁';
     if (state === 'limit') return '特级额度已用';
     if (source === 'reinforcement' && jj.reinforcements?.[myColor]?.cardId !== card.id) return '补充牌未到手';
     if (room.turn !== myColor) return '等待己方回合';
     if (jj.pendingPromotion) return '请先完成升变';
     if (jj.cardUsedThisTurn) return '本回合已发动过卡牌';
-    const opp = other(myColor);
-    if (card.id === 'sukuna' && jj.effects?.gojo?.owner === opp) return '对方无下限保护中';
+    if (card.id === 'gojo' && !gojoFirstMoves(room.board, myColor, jj).length) return '没有合规的首步';
+    if (card.id === 'sukuna' && !shrineCenters(room.board, myColor, jj).size) return '没有可斩除的区域';
     if (card.id === 'mai') {
       const pawnCount = (room.board || []).filter(p => p && p.color === myColor && p.type === 'p').length;
       if (pawnCount >= 5) return '盘面兵/卒已满 5 枚';
@@ -839,17 +843,16 @@ export function createJujutsuController({
     const countReady = hand => hand.filter(entry => entry.state === 'ready').length;
     const selfCount = countReady(selfHand);
     const oppCount = countReady(oppHand);
-    const coins = Number(getUser()?.economy?.coins ?? 0);
     const isReview = reviewPly !== null;
     const interactive = Boolean(myColor && !isReview && room.status === 'playing' && !room.winner);
 
     const meta = $('jujutsu-picker-meta');
     if (meta) {
+      const rounds = room.jujutsu.unlockRounds || CARD_UNLOCK_ROUNDS;
       meta.textContent = isReview
         ? `回放第 ${reviewPly} 步 · 双方当时手牌（只读）`
-        : room.status === 'setup'
-          ? `选牌阶段对方看不到 · 开局后牌组公开 · 每完成第 5、10、20、30 个回合，各随机解锁 1 张已选牌 · 偷偷币 ${coins}`
-          : '双方牌组已公开（锁牌仅不能发动）· 每完成第 5、10、20、30 个回合，各随机解锁 1 张已选牌';
+        : room.status === 'finished' ? '双方手牌 · 对局已结束'
+        : `第 ${rounds.join('、')} 回合结束时各随机解锁 1 张 · 特级只在第 ${FIRST_SSR_ROUND} 或 ${rounds.at(-1)} 回合解锁`;
     }
     const titles = [
       ['jujutsu-opp-title', myColor ? `对方手牌（${side(oppColor)}）` : `${side(oppColor)}手牌`],
@@ -921,7 +924,22 @@ export function createJujutsuController({
       return true;
     }
     if (!valid.has(index)) {
+      if (targeting.shrine) {
+        targeting = { card, source, starterSlot, step: 1, firstIndex: null };
+        renderTargetBar();
+        renderBoard();
+      }
       showToast('请选择高亮标出的合法目标，或点取消退出选定');
+      return true;
+    }
+    if (card.id === 'sukuna') {
+      const room = getRoom();
+      const shrine = resolveSukunaShrine(room.board, room.myColor, index, room.jujutsu);
+      if (shrine) {
+        targeting = { ...targeting, firstIndex: index, shrine, version: room.version };
+        renderTargetBar();
+        renderBoard();
+      }
       return true;
     }
     if (card.targetType === 'own_non_king' || card.targetType === 'enemy_non_king'
@@ -1052,14 +1070,14 @@ export function createJujutsuController({
     const activeTurn = isReview ? (nextMove?.color || (step ? other(step.color) : 'red')) : room.turn;
     const chips = [];
     if ((jj.extraMovesRemaining || 0) > 0) {
-      chips.push({ cls: 'tier-ssr', text: `${side(activeTurn)} 无量空处 · 连走第一步（禁将军）` });
+      chips.push({ cls: 'tier-ssr', text: `${side(activeTurn)} 无量空处 · 首步不能吃子或将军` });
     }
     for (const owner of makiEffectOwners(jj.effects?.maki)) {
       chips.push({ cls: 'tier-sr', text: `${side(owner)} 天与咒缚（本局：马不蹩腿·相不塞眼）` });
     }
     for (const effects of [jj.effects, jj.effects?.next]) {
       if (!effects) continue;
-      if (effects.gojo) chips.push({ cls: 'tier-ssr', text: `${side(effects.gojo.owner)} 无下限护体` });
+      if (effects.gojo && (isReview || room.winner)) chips.push({ cls: 'tier-ssr', text: `${side(effects.gojo.owner)} 无下限护体` });
       if (effects.miwa) chips.push({ cls: 'tier-rare', text: `${side(effects.miwa.owner)} 简易领域（反斩）` });
       const freeze = effects.freeze || effects.nobara;
       if (freeze) chips.push({ cls: 'tier-rare', text: `${side(freeze.targetColor)} 1 子被定身` });
@@ -1087,10 +1105,14 @@ export function createJujutsuController({
     const jj = isReview ? room.history?.[reviewPly - 1]?.jjSnap : room.jujutsu;
     if (!jj) return null;
     const eff = jj.effects || {};
+    const shrine = !isReview && targeting?.shrine;
     return {
+      shrineSelecting: !isReview && targeting?.card.id === 'sukuna',
+      shrineArea: shrine ? new Set(shrine.area) : null,
+      shrineHits: shrine ? new Set(shrine.captures.map(hit => hit.index)) : null,
       effects: [eff, eff.next].filter(Boolean),
       targeting: !isReview && Boolean(targeting && targeting.card.targetType !== 'none'),
-      validTargets: !isReview && targeting && targeting.card.targetType !== 'none' ? computeValidTargetSet() : null,
+      validTargets: !isReview && !shrine && targeting ? computeValidTargetSet() : null,
       pickedTarget: !isReview ? (targeting?.firstIndex ?? -1) : -1
     };
   }
@@ -1128,7 +1150,8 @@ export function createJujutsuController({
     }
 
     if (reviewPly !== null || !isJJ || room.status !== 'playing' || room.winner || room.turn !== room.myColor
-        || room.jujutsu?.pendingPromotion || room.jujutsu?.cardUsedThisTurn) {
+        || room.jujutsu?.pendingPromotion || room.jujutsu?.cardUsedThisTurn
+        || (targeting?.shrine && targeting.version !== room.version)) {
       if (targeting) clearTargeting();
     }
     if (!canSeeBtn && $('jujutsu-dialog')?.open) {
@@ -1176,7 +1199,8 @@ export function createJujutsuController({
       lastEventSeq = room.jujutsu?.lastEvent?.seq || 0;
       return;
     }
-    if (room.status === 'playing' && room.myColor && unlockRound > (lastUnlockRound ?? unlockRound)) {
+    // A round-20 save from the old schedule can gain a fourth slot at the same milestone.
+    if (room.status === 'playing' && room.myColor && unlockRound > 0 && unlockRound >= lastUnlockRound) {
       const deck = room.jujutsu?.decks?.[room.myColor] || [];
       const previousSlots = lastStarterSlots || [];
       const unlocked = currentSlots
@@ -1214,6 +1238,11 @@ export function createJujutsuController({
     $('setup-deck-shop')?.addEventListener('click', () => {
       closeDialog($('start-confirm-dialog'));
       onOpenGachaShop();
+    });
+    $('jujutsu-shrine-confirm')?.addEventListener('click', () => {
+      if (!targeting?.shrine || targeting.version !== getRoom()?.version) return;
+      const { source, starterSlot, firstIndex } = targeting;
+      void activateCard({ cardId: 'sukuna', source, starterSlot, shrineCenter: firstIndex });
     });
     $('jujutsu-target-cancel')?.addEventListener('click', () => clearTargeting());
     for (const btn of document.querySelectorAll('[data-promote-type]')) {

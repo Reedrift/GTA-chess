@@ -269,7 +269,7 @@ function renderStatus(game = boardView()) {
       detail = `${side(game.turn)}被将军`;
     } else if (game.mode === 'jujutsu' && (game.jujutsu?.extraMovesRemaining || 0) > 0) {
       detail = game.myColor === game.turn
-        ? '无量空处 · 连续走棋第 1 步（禁将军）'
+        ? '无量空处 · 首步不能吃子或将军'
         : `${playerName(game.turn)} 无量空处连走第 1 步…`;
     } else if (game.myColor === game.turn) {
       detail = '轮到你了';
