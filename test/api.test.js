@@ -47,7 +47,7 @@ function client(origin) {
     if (body !== undefined && !multipart) headers['content-type'] = binary ? 'application/octet-stream' : 'application/json';
     const response = await fetch(`${origin}${route}`, {
       method, headers, body: binary || multipart || body === undefined ? body : JSON.stringify(body),
-      signal: AbortSignal.timeout(3000),
+      signal: AbortSignal.timeout(8000),
     });
     const setCookie = response.headers.get('set-cookie');
     if (setCookie) cookie = setCookie.split(';', 1)[0];

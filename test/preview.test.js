@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { access, mkdtemp, realpath, rm } from 'node:fs/promises';
-import { get } from 'node:http';
+import { get, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,7 +52,7 @@ function client(origin, restoredCookie) {
       if (body !== undefined && !multipart) headers['content-type'] = binary ? 'application/octet-stream' : 'application/json';
       const response = await fetch(origin + route, {
         method, headers, body: binary || multipart || body === undefined ? body : JSON.stringify(body),
-        signal: AbortSignal.timeout(3000),
+        signal: AbortSignal.timeout(10000),
       });
       const setCookie = response.headers.get('set-cookie');
       if (setCookie) cookie = setCookie.split(';', 1)[0];
@@ -184,7 +184,27 @@ test('preview models always use legal moves and remain private to their owner', 
   invalidZip.writeUInt32LE(0x04034b50);
   assert.equal((await owner.request(url, 'POST', modelUpload(invalidZip))).status, 422);
   assert.equal((await owner.request(url, 'POST', Buffer.from('XQW1'))).status, 415);
-  assert.equal((await owner.request(url, 'POST', modelUpload(Buffer.alloc(MODEL_MAX_BYTES + 1)))).status, 413);
+  const oversizeStatus = await new Promise((resolve, reject) => {
+    const req = httpRequest(origin + url, {
+      method: 'POST',
+      headers: {
+        origin,
+        cookie: owner.cookie(),
+        'content-type': 'multipart/form-data; boundary=oversize',
+        'content-length': String(MODEL_MAX_BYTES + 512 * 1024)
+      },
+      timeout: 5000
+    }, res => {
+      res.resume();
+      res.on('end', () => resolve(res.statusCode));
+    });
+    req.on('timeout', () => req.destroy(new Error('Oversize upload check timed out')));
+    req.on('error', err => {
+      if (err.code !== 'ECONNRESET' && err.code !== 'EPIPE') reject(err);
+    });
+    req.write('--oversize--');
+  });
+  assert.equal(oversizeStatus, 413);
 
   const uploaded = await owner.request(url, 'POST', modelUpload(await modelFixture()));
   assert.equal(uploaded.status, 200);

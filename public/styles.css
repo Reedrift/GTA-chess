@@ -3482,6 +3482,8 @@ select:disabled { opacity: .6; cursor: not-allowed; background: var(--surface-su
 #shop-card-detail-meta { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
 #shop-card-detail-skill { color: var(--ink); font-size: 19px; margin: 0 0 8px; }
 #shop-card-detail-description { color: var(--ink); font-size: 15px; line-height: 1.7; margin: 0; }
+.shop-card-detail-actions { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px; }
+.shop-card-tutorial-link { text-decoration: none; min-height: 38px; padding: 0 14px; font-size: 13.5px; }
 
 @media (max-width: 540px) {
   .shop-card-detail-dialog .dialog-content { padding: 16px; }

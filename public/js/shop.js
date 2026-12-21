@@ -385,6 +385,11 @@ export function createShopController({
     $('shop-card-detail-meta').textContent = [tier.label, card.cost + ' 币', statusText,
       card.consumesTurn ? '占用走棋权' : '不占走棋权'].filter(Boolean).join(' · ');
     description.textContent = card.description;
+    const tutorialLink = $('shop-card-detail-tutorial');
+    if (tutorialLink) {
+      tutorialLink.href = `/card-tutorial.html?card=${encodeURIComponent(card.id)}`;
+      tutorialLink.setAttribute('aria-label', `进入${card.character} · ${card.skill}的交互使用教学`);
+    }
     const preview = createFoilCardElement(card, { owned, showEmblem, trialCount, freeCost, showDescription: false });
     preview.classList.add('is-shop-card');
     $('shop-card-detail-art').replaceChildren(preview);

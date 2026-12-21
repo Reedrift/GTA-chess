@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f8f5">
+  <meta name="description" content="臭棋篓子杯 · 娱乐卡牌交互使用教学">
+  <title>卡牌使用教学 · 臭棋篓子杯</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/card-tutorial.css">
+  <script type="module" src="/js/card-tutorial.js"></script>
+</head>
+<body class="tutorial-page">
+  <header class="tutorial-topbar">
+    <button class="tool-button" id="tutorial-exit-top" type="button">← 退出教学</button>
+    <div class="tutorial-topbar-title">
+      <h1 id="tutorial-heading">卡牌使用教学</h1>
+      <span class="tutorial-static-pill">静态交互演示</span>
+    </div>
+    <label class="tutorial-switcher">
+      <span class="sr-only">切换教学卡牌</span>
+      <select id="tutorial-card-select" aria-label="切换教学卡牌"></select>
+    </label>
+  </header>
+
+  <main class="tutorial-shell" aria-labelledby="tutorial-heading">
+    <section class="tutorial-board-col" aria-label="教学棋盘">
+      <div class="tutorial-side-strip" id="tut-black-strip">
+        <div class="tutorial-side-id">
+          <span class="tutorial-side-dot black" aria-hidden="true"></span>
+          <strong>黑方</strong>
+          <span>演示对手</span>
+        </div>
+        <div class="captured" id="tut-captured-black" aria-label="黑方吃子"></div>
+      </div>
+
+      <div class="jj-effects-bar" id="tut-effects-bar" hidden></div>
+
+      <div class="jj-target-bar tutorial-target-bar" id="tut-target-bar" role="status" hidden>
+        <span id="tut-target-text"></span>
+        <button class="button button-primary" id="tut-shrine-confirm" type="button" hidden>确认斩除</button>
+      </div>
+
+      <div class="board-frame tutorial-board-frame">
+        <div class="board" id="tut-board">
+          <svg class="board-grid" viewBox="0 0 540 600" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+            <path class="board-border" d="M30 30H510V570H30Z"/>
+            <path class="board-lines" d="M30 90H510M30 150H510M30 210H510M30 270H510M30 330H510M30 390H510M30 450H510M30 510H510M90 30V270M150 30V270M210 30V270M270 30V270M330 30V270M390 30V270M450 30V270M90 330V570M150 330V570M210 330V570M270 330V570M330 330V570M390 330V570M450 330V570M210 30l120 120m0-120L210 150m0 300 120 120m0-120L210 570"/>
+          </svg>
+          <div class="river-label red">楚河</div>
+          <div class="river-label black">汉界</div>
+          <div class="board-targets" id="tut-board-targets"></div>
+          <div class="board-jujutsu-flash" id="tut-board-flash" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <div class="tutorial-side-strip is-active" id="tut-red-strip">
+        <div class="tutorial-side-id">
+          <span class="tutorial-side-dot red" aria-hidden="true"></span>
+          <strong>红方</strong>
+          <span>你（按提示操作）</span>
+        </div>
+        <div class="captured" id="tut-captured-red" aria-label="红方吃子"></div>
+      </div>
+    </section>
+
+    <aside class="tutorial-guide-col" aria-label="步骤引导">
+      <section class="tutorial-panel tutorial-card-summary">
+        <div class="tutorial-card-art" id="tut-card-art"></div>
+        <div class="tutorial-card-info">
+          <div class="tutorial-card-badges" id="tut-card-badges"></div>
+          <h2 id="tut-card-name">—</h2>
+          <p class="tutorial-card-skill" id="tut-card-skill">—</p>
+          <p class="tutorial-card-sub" id="tut-card-sub"></p>
+        </div>
+      </section>
+
+      <section class="tutorial-panel tutorial-step-panel" id="tut-step-panel" aria-live="polite">
+        <div class="tutorial-step-head">
+          <span class="tutorial-step-counter" id="tut-step-counter">第 1 / 1 步</span>
+          <div class="tutorial-step-dots" id="tut-step-dots" aria-hidden="true"></div>
+        </div>
+        <h3 class="tutorial-step-title" id="tut-step-title">准备就绪</h3>
+        <p class="tutorial-step-prompt" id="tut-step-prompt"></p>
+        <p class="tutorial-event-note" id="tut-event-note" hidden></p>
+        <p class="tutorial-wrong-hint" id="tut-wrong-hint" role="alert" hidden></p>
+        <div class="tutorial-step-actions">
+          <button class="button button-primary" id="tut-step-action" type="button" hidden></button>
+        </div>
+      </section>
+
+      <section class="tutorial-panel tutorial-complete-panel" id="tut-complete-panel" hidden>
+        <span class="tutorial-complete-badge">教学完成</span>
+        <h3>已掌握「<span id="tut-complete-skill"></span>」</h3>
+        <p class="tutorial-event-note" id="tut-complete-note" hidden></p>
+        <p class="tutorial-complete-takeaway" id="tut-complete-takeaway"></p>
+        <p class="tutorial-complete-footnote">本演示为本地静态教学，完成即结束，不继续对局也不占用服务器资源。</p>
+        <div class="tutorial-complete-actions">
+          <button class="button button-primary" id="tut-finish-exit" type="button">完成并退出</button>
+          <button class="button button-secondary" id="tut-replay" type="button">重演一遍</button>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <dialog class="dialog promote-dialog" id="tut-promote-dialog" aria-labelledby="tut-promote-heading">
+    <div class="dialog-content">
+      <header class="dialog-header">
+        <h2 id="tut-promote-heading">夏油杰 · 咒灵操术</h2>
+      </header>
+      <p class="promote-desc">红兵已过河！请按教学指引选择升变目标：</p>
+      <div class="promote-choices" id="tut-promote-choices">
+        <button class="button button-primary" type="button" data-promote-type="r">变身为 车</button>
+        <button class="button button-secondary" type="button" data-promote-type="n" disabled>变身为 马（本演示暂锁）</button>
+        <button class="button button-secondary" type="button" data-promote-type="c" disabled>变身为 炮（本演示暂锁）</button>
+        <button class="button button-secondary" type="button" data-promote-type="skip" disabled>暂不变身（本演示暂锁）</button>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>
