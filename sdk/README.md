@@ -50,6 +50,6 @@ python xiangqi_model.py export state.pt my-model.npz
 python xiangqi_model.py check my-model.npz
 ```
 
-导出命令检查红黑样例在重新加载前后的输出。上传时选择 `my-model.npz`。通过检查表示文件符合模型接口，棋力需要另外评测。
+导出命令检查红黑样例在重新加载前后的输出。上传时同时选择 `xiaozu-m-config.json` 和 `my-model.npz`。架构文件也可在网站的模型接口文档下载。通过检查表示文件符合模型接口，棋力需要另外评测。
 
 离线规则来自[小卒](https://github.com/jamesliuai/xiaozu-xiangqi/tree/6c507e0087ac4449ca6ee995a366b49a5d525e81)，许可证随附在 `vendor/xiaozu/LICENSE`。

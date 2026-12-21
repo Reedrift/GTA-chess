@@ -17,33 +17,33 @@
     <nav aria-label="文档导航"><a href="/">← 返回臭棋篓子杯</a><a href="/rules-doc.html">对弈与打榜规则</a></nav>
     <header class="doc-hero">
       <h1>模型接口与架构规范</h1>
-      <p class="intro">支持直接沿用内置的<strong>默认架构（Xiaozu-M）</strong>，或上传<strong>自定义网络架构（JSON + NPZ）</strong>。两种模型共享同一套行棋方视角编码与 8,100 维着法索引，均可参加房间对弈与模型排行榜。</p>
+      <p class="intro">上传需要同时提交 <strong>JSON 架构文件</strong>和 <strong>NPZ 权重文件</strong>。可以使用 Xiaozu-M 的架构文件，也可以编写声明式计算图；所有模型共享行棋方视角编码与 8,100 维着法索引。</p>
       <div class="arch-compare">
         <div class="arch-card">
           <div class="arch-card-head">
-            <strong>默认架构（Xiaozu-M）</strong>
+            <strong>Xiaozu-M</strong>
             <span class="arch-badge">仅需 .npz</span>
           </div>
-          <p>固定 6 层 Transformer（1,597,587 参数），提供开箱即用的 PyTorch 开发包与校验脚本，权重文件 ≤ 10 MiB。</p>
-          <a class="arch-card-link" href="#overview">查看默认架构说明 →</a>
+          <p>固定 6 层 Transformer（1,597,587 参数），提供开箱即用的 PyTorch 开发包与校验脚本，重新上传时需配套提交架构文件。</p>
+          <a class="arch-card-link" href="/xiaozu-m-config.json" download>下载架构 JSON ↓</a>
         </div>
         <div class="arch-card">
           <div class="arch-card-head">
             <strong>自定义架构（custom-graph-v1）</strong>
             <span class="arch-badge">.json + .npz</span>
           </div>
-          <p>支持自由搭建 CNN / ResNet / SE-ResNet / MLP / 自定义 Transformer，JSON ≤ 256 KiB，权重 ≤ 10 MiB，服务端纯 NumPy 推理。</p>
+          <p>支持自由搭建 CNN / ResNet / SE-ResNet / MLP / 自定义 Transformer，JSON ≤ 256 KiB，权重 ≤ 128 MiB，服务端纯 NumPy 推理。</p>
           <a class="arch-card-link" href="#custom-architecture">查看自定义架构规范 →</a>
         </div>
       </div>
     </header>
     <nav class="contents" aria-label="本页目录">
-      <a href="#overview">默认架构</a>
+      <a href="#overview">Xiaozu-M</a>
       <a href="#parameters">参数量</a>
       <a href="#inputs">坐标与编码</a>
       <a href="#position-example">完整局面示例</a>
       <a href="#make-weights">开发包与导出</a>
-      <a href="#weights">默认权重规格</a>
+      <a href="#weights">Xiaozu-M 权重规格</a>
       <a href="#custom-architecture">自定义网络架构</a>
       <a href="#runtime">上传与对弈</a>
     </nav>
@@ -294,26 +294,26 @@ python check_example.py</code></pre>
     </section>
 
     <section class="doc-section" aria-labelledby="weights">
-      <h2 id="weights">默认架构权重规格</h2>
+      <h2 id="weights">Xiaozu-M 权重规格</h2>
       <dl class="file-spec">
-        <div><dt>文件</dt><dd><code>.npz</code>，最大 10 MiB（10,485,760 字节）。</dd></div>
+        <div><dt>文件</dt><dd><code>.npz</code>，需配合 <a href="/xiaozu-m-config.json" download>架构 JSON</a> 上传，仍须符合 Xiaozu-M 的固定张量规格。</dd></div>
         <div><dt>配置</dt><dd><code>__config__</code> 是保存 JSON 配置的标量 Unicode 字符串。字段见脚本里的 <code>CONFIG</code>。</dd></div>
         <div><dt>张量</dt><dd>79 个小端 float32 数组，按行连续存储。数值须有限且在 −100 到 100 之间。名称和形状见脚本里的 <code>SHAPES</code>。</dd></div>
       </dl>
-      <p>默认架构权重格式与<a href="https://github.com/jamesliuai/xiaozu-xiangqi/tree/6c507e0087ac4449ca6ee995a366b49a5d525e81">小卒 M</a> 一致。</p>
+      <p>Xiaozu-M 权重格式与<a href="https://github.com/jamesliuai/xiaozu-xiangqi/tree/6c507e0087ac4449ca6ee995a366b49a5d525e81">小卒 M</a> 一致。</p>
     </section>
 
     <section class="doc-section" aria-labelledby="custom-architecture">
       <h2 id="custom-architecture">自定义网络架构（custom-graph-v1）</h2>
-      <p>如果你想设计自己的 CNN / ResNet / SE-ResNet / MLP / 自定义 Transformer 或混合架构，只需在上传时切换到「自定义架构（JSON + NPZ）」，同时提交一份<strong>声明式计算图 JSON</strong> 与一份 <strong>float32 <code>.npz</code> 权重文件</strong>。服务端使用纯 NumPy 执行前向推理，不执行任何外部代码。</p>
+      <p>如果你想设计自己的 CNN / ResNet / SE-ResNet / MLP / 自定义 Transformer 或混合架构，请上传一份<strong>声明式计算图 JSON</strong> 与一份 <strong>float32 <code>.npz</code> 权重文件</strong>。服务端使用纯 NumPy 执行前向推理，不执行任何外部代码。</p>
 
       <h3>1. 顶层 JSON 结构与体积限制</h3>
       <dl class="file-spec">
-        <div><dt>文件限制</dt><dd>架构 <code>.json</code> 不超过 <strong>256 KiB</strong>（UTF-8，不可含重复键）；权重 <code>.npz</code> 不超过 <strong>10 MiB（10,485,760 字节）</strong>。</dd></div>
-        <div><dt>算力限制</dt><dd>最多 <strong>256 层</strong>、<strong>512 个权重张量</strong>、<strong>2,500,000 总参数量</strong>、单节点中间张量 ≤ 262,144 元素、单次前向计算量 ≤ <strong>2.5 亿 MACs</strong>。</dd></div>
+        <div><dt>文件限制</dt><dd>架构 <code>.json</code> 不超过 <strong>256 KiB</strong>（UTF-8，不可含重复键）；权重 <code>.npz</code> 不超过 <strong>128 MiB（134,217,728 字节）</strong>。</dd></div>
+        <div><dt>算力限制</dt><dd>最多 <strong>256 层</strong>、<strong>512 个权重张量</strong>、<strong>32,000,000 总参数量</strong>、单节点中间张量 ≤ 262,144 元素、单次前向计算量 ≤ <strong>2.5 亿 MACs</strong>。</dd></div>
         <div><dt>权重格式</dt><dd>所有权重须为行优先（C-contiguous）小端 <code>float32 (&lt;f4)</code>，数值有限且位于 <code>[-100, 100]</code>（<code>batch_norm2d.running_var</code> 须 ≥ 0）。键名与 JSON 中声明一致；PyTorch 导出的 <code>*.num_batches_tracked</code> 会自动忽略。</dd></div>
         <div><dt>顶层字段</dt><dd><code>"version": 1</code>（必填）、<code>"layers": [...]</code>（按拓扑序排列的层数组）、<code>"outputs": {"policy": "&lt;节点名&gt;", "value": "&lt;可选节点名&gt;"}</code>。</dd></div>
-        <div><dt>输出要求</dt><dd><code>outputs.policy</code> 形状必须为 <code>[8100]</code> 或 <code>[90, 90]</code>（走法索引 <code>from * 90 + to</code>，与默认架构一致）；<code>outputs.value</code> 可选，形状为 <code>[3]</code> 或 <code>[1]</code>。</dd></div>
+        <div><dt>输出要求</dt><dd><code>outputs.policy</code> 形状必须为 <code>[8100]</code> 或 <code>[90, 90]</code>（走法索引 <code>from * 90 + to</code>，与 Xiaozu-M 一致）；<code>outputs.value</code> 可选，形状为 <code>[3]</code> 或 <code>[1]</code>。</dd></div>
       </dl>
 
       <h3>2. 内置输入节点</h3>
@@ -325,7 +325,7 @@ python check_example.py</code></pre>
           <tr><td><code>attack_planes</code></td><td><code>[20, 10, 9]</code> float32</td><td>20 通道 one-hot 攻击特征平面（己方/对方攻击子数各 4 通道 + 最低攻击子类别各 6 通道）。</td></tr>
           <tr><td><code>board_35</code></td><td><code>[35, 10, 9]</code> float32</td><td><code>board</code> 与 <code>attack_planes</code> 按通道拼接的 35 通道特征图，适合 CNN / ResNet 直接输入。</td></tr>
           <tr><td><code>tokens</code></td><td><code>[90]</code> int64</td><td>按行展开的 90 格棋子编号（0–14），适合 <code>embedding</code> 层。</td></tr>
-          <tr><td><code>attack_feats</code></td><td><code>[90, 4]</code> int64</td><td>每格 4 项攻击特征原始编号，与默认架构完全一致。</td></tr>
+          <tr><td><code>attack_feats</code></td><td><code>[90, 4]</code> int64</td><td>每格 4 项攻击特征原始编号，与 Xiaozu-M 完全一致。</td></tr>
         </tbody>
       </table>
 
@@ -414,10 +414,10 @@ def export_custom_npz(model: torch.nn.Module, out_path: str):
     <section class="doc-section" aria-labelledby="runtime">
       <h2 id="runtime">上传与对弈</h2>
       <p>登录后，打开「模型大厅 → 我的模型」即可上传、重命名、下架或删除模型。模型名称最多 20 个字，重命名会保留排名和战绩；下架只移除榜单名次，模型和历史记录仍会保留。</p>
-      <p>选择<strong>默认架构（Xiaozu-M）</strong>只需上传 <code>.npz</code>；选择<strong>自定义架构（JSON + NPZ）</strong>需同时上传 <code>.json</code> 与 <code>.npz</code>。通过服务端校验与试算后，即可在以下场景使用：</p>
+      <p>每人最多保存 <strong>5 个模型</strong>，架构与权重合计不超过 <strong>300 MiB</strong>。每次上传都要同时选择 <code>.json</code> 和 <code>.npz</code>。已有 Xiaozu-M 模型仍可使用；重新上传时可下载 <a href="/xiaozu-m-config.json" download>架构 JSON</a>。通过服务端校验与试算后，即可在以下场景使用：</p>
       <ul>
         <li><strong>创建房间：</strong>可让自己的模型执红或执黑对战内置人机、好友，或与自己的另一个模型互搏。</li>
-        <li><strong>模型大厅：</strong>点击「加入榜尾」后，只能向排名更高的模型发起 20 局打榜。门票 2 偷偷币；胜出退票并另奖 10 币（受每日奖励限制），平分或落败不退票。挑战自己名下的其他模型免门票、无奖励。详见<a href="/rules-doc.html#leaderboard">模型打榜规则</a>。</li>
+        <li><strong>模型大厅：</strong>点击「加入榜尾」后，只能向排名更高的模型发起 20 局打榜。门票 2 偷偷币；胜出退票并另奖 10 币（受每日奖励限制），平分或落败不退票。挑战自己名下的其他模型免门票、无奖励。详见<a href="/rules-doc.html#leaderboard">模型打榜规则</a>。如果所在环境启用了 Rating 试运行，则采用<a href="/rules-doc.html#model-rating">自动配对和定级规则</a>。</li>
       </ul>
       <p>模型只在合法着法中抽取。本站用温度 0.5 把策略分数换成概率，分数越高越容易被选中；局面分数不参与选着。终局与打榜赛制见<a href="/rules-doc.html">对弈与打榜规则</a>。</p>
     </section>

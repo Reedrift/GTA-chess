@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { modelFixture } from './xiaozu-fixture.js';
+import { modelFixture, modelUpload } from './xiaozu-fixture.js';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 
@@ -17,11 +17,12 @@ function client(origin) {
     const headers = { origin };
     if (cookie) headers.cookie = cookie;
     const binary = Buffer.isBuffer(body);
-    if (body !== undefined) headers['content-type'] = binary ? 'application/octet-stream' : 'application/json';
+    const multipart = body instanceof FormData;
+    if (body !== undefined && !multipart) headers['content-type'] = binary ? 'application/octet-stream' : 'application/json';
     const response = await fetch(origin + route, {
       method,
       headers,
-      body: binary || body === undefined ? body : JSON.stringify(body),
+      body: binary || multipart || body === undefined ? body : JSON.stringify(body),
       signal: AbortSignal.timeout(8000)
     });
     const setCookie = response.headers.get('set-cookie');
@@ -130,7 +131,7 @@ test('achievements auto-unlock, enforce pin rules, and appear on public profile 
   assert.deepEqual(afterHumanCard.data.card.stats, { wins: 0, draws: 0, losses: 1 }, 'only human-vs-human games count toward profile card stats');
 
   // Upload a Xiaozu-M model -> unlocks first_model
-  assert.equal((await req('/api/models?name=AchModel', 'POST', await modelFixture())).status, 200);
+  assert.equal((await req('/api/models?name=AchModel', 'POST', modelUpload(await modelFixture()))).status, 200);
 
   const after = await req('/api/achievements');
   assert.equal(after.status, 200);

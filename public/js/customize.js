@@ -1,5 +1,5 @@
 import { audioEffects } from '../audio.js';
-import { api, friendly, validCode } from './api.js';
+import { api, friendly, uploadForm, validCode } from './api.js';
 import { defaultSlotLabel } from './audio-labels.js';
 import { $, audioElement, dialog, glyphCount, notify, setText, side, svgNS } from './dom.js';
 import { BLANK_FACE, FONT_BY_ID, FONT_PRESETS, makePiece, normalizeFace, ROLE_NAMES, ROLES, TIAN, TOU, TRAD } from './pieces.js';
@@ -8,8 +8,14 @@ const EFFECTS = { capture: '吃子声', captured: '被吃声' };
 const RESULTS = { win: '胜利声', loss: '落败声' };
 const MUSIC = { background: '背景音乐' };
 const MODEL_NAME_LIMIT = 20;
-const MAX_MODEL_BYTES = 10 * 1024 * 1024;
-const MAX_SPEC_BYTES = 256 * 1024;
+const MiB = 1024 * 1024;
+const storageFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
+const formatStorage = (bytes) => bytes > 0 && bytes < MiB / 10 ? '<0.1' : storageFormat.format(bytes / MiB);
+function formatUploadSpeed(rate) {
+  if (rate >= MiB) return storageFormat.format(rate / MiB) + ' MB/s';
+  if (rate >= 1024) return storageFormat.format(rate / 1024) + ' KB/s';
+  return Math.round(rate) + ' B/s';
+}
 const rateFormat = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 });
 const matchDate = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' });
 const matchOutcomes = { win: '胜', draw: '和', loss: '负' };
@@ -26,27 +32,12 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
   let modelLibrary = null;
   let modelLibraryRequest = null;
   let modelSaving = false;
-  let modelArchMode = 'default';
+  let uploadController = null;
   let matchHistory = null;
   let achievementsData = null;
   let achievementsLoading = false;
   let achievementsSaving = false;
   let achFilter = 'daily';
-
-  function setModelArchMode(mode) {
-    modelArchMode = mode === 'custom' ? 'custom' : 'default';
-    const isCustom = modelArchMode === 'custom';
-    $('model-arch-default')?.setAttribute('aria-checked', String(!isCustom));
-    $('model-arch-default')?.setAttribute('aria-selected', String(!isCustom));
-    $('model-arch-custom')?.setAttribute('aria-checked', String(isCustom));
-    $('model-arch-custom')?.setAttribute('aria-selected', String(isCustom));
-    $('model-form')?.classList.toggle('model-custom-architecture', isCustom);
-    const specField = $('model-spec-field');
-    const specInput = $('model-spec-file');
-    if (specField) specField.hidden = !isCustom;
-    if (specInput) specInput.required = isCustom;
-    setText('models-error', '');
-  }
 
   const availableModels = () => (modelLibrary?.models ?? []).filter((model) => !model.archived);
 
@@ -434,8 +425,15 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
   function renderModelLibrary() {
     const panel = $('models-list');
     const items = modelLibrary?.models ?? [];
-    setText('models-count', modelLibrary ? `${items.length} / ${modelLibrary.limit}` : '');
-    $('model-upload').disabled = modelSaving || !!modelLibraryRequest || (modelLibrary && items.length >= modelLibrary.limit);
+    const { limit = 5, usedBytes = 0, maxStorageBytes = 300 * MiB } = modelLibrary || {};
+    setText('models-count', modelLibrary ? items.length + ' / ' + limit : '—');
+    setText('models-storage', modelLibrary ? formatStorage(usedBytes) + ' / ' + formatStorage(maxStorageBytes) + ' MB' : '—');
+    const countBar = $('model-count-progress'), storageBar = $('model-storage-progress');
+    countBar.max = limit;
+    countBar.value = items.length;
+    storageBar.max = maxStorageBytes;
+    storageBar.value = usedBytes;
+    $('model-upload').disabled = modelSaving || !!modelLibraryRequest || !modelLibrary || items.length >= limit || usedBytes >= maxStorageBytes;
     if (!items.length) {
       const status = modelLibraryRequest ? '正在读取模型…' : modelLibrary ? '还没有上传模型。' : '';
       panel.replaceChildren(...(status ? [audioElement('p', 'settings-note model-empty', status)] : []));
@@ -455,18 +453,19 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
         rename.dataset.modelId = model.id;
         rename.setAttribute('aria-label', `重命名模型 ${model.name}`);
         rename.addEventListener('click', () => editModelName(model, item, title, actions));
-        const isListed = model.rank != null;
+        const isListed = model.rating ? model.rating.enrolled : model.rank != null;
         const listingAction = audioElement(
           'button',
           `button button-secondary model-${isListed ? 'unlist' : 'enroll'}`,
-          isListed ? '下架' : '加入榜尾'
+          isListed ? '下架' : model.rating ? '报名' : '加入榜尾'
         );
         listingAction.type = 'button';
-        listingAction.disabled = modelSaving || !!modelLibraryRequest;
+        listingAction.disabled = modelSaving || !!modelLibraryRequest || model.rating?.eligible === false;
+        if (model.rating?.eligible === false) listingAction.title = '重新上传架构与权重后可报名';
         listingAction.dataset.modelId = model.id;
         listingAction.setAttribute('aria-label', isListed
           ? `将模型 ${model.name} 从排行榜下架`
-          : `将模型 ${model.name} 加入排行榜榜尾`);
+          : model.rating ? `为模型 ${model.name} 报名` : `将模型 ${model.name} 加入排行榜榜尾`);
         listingAction.addEventListener('click', () => void (isListed ? unlistModel(model) : enrollModel(model)));
         actions.append(rename, listingAction);
         const remove = audioElement('button', 'button button-secondary model-remove', '删除');
@@ -528,7 +527,7 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
       onModelsChanged();
       setText('models-message', message);
     } catch (error) {
-      if (getState().user?.id === id && !onSessionError(error)) setText('models-error', friendly(error));
+      if (error?.name !== 'AbortError' && getState().user?.id === id && !onSessionError(error)) setText('models-error', friendly(error));
     } finally {
       modelSaving = false;
       renderModelLibrary();
@@ -539,54 +538,111 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     }
   }
 
+  async function uploadWithProgress(path, form) {
+    const modal = $('model-upload-dialog');
+    const progress = $('model-upload-progress');
+    const cancel = $('model-upload-cancel');
+    const controller = uploadController = new AbortController();
+    let loaded = 0, sampled = 0, lastSample = performance.now(), sent = false;
+    const sample = () => {
+      if (sent) return;
+      const now = performance.now();
+      const elapsed = (now - lastSample) / 1000;
+      if (elapsed < 0.2) return;
+      setText('model-upload-speed', formatUploadSpeed((loaded - sampled) / elapsed));
+      sampled = loaded;
+      lastSample = now;
+    };
+    progress.max = 1;
+    progress.value = 0;
+    cancel.disabled = false;
+    setText('model-upload-percent', '0%');
+    setText('model-upload-phase', '正在上传文件');
+    setText('model-upload-speed', '0 B/s');
+    modal.showModal();
+    const timer = setInterval(sample, 600);
+    const requestCancel = (event) => {
+      event.preventDefault();
+      if (!sent) controller.abort();
+    };
+    modal.addEventListener('cancel', requestCancel);
+    cancel.addEventListener('click', requestCancel);
+    try {
+      return await uploadForm(path, form, {
+        signal: controller.signal,
+        onProgress: (event) => {
+          loaded = event.loaded;
+          if (event.lengthComputable && event.total) {
+            const received = event.loaded / event.total;
+            progress.value = received;
+            setText('model-upload-percent', Math.floor(received * 100) + '%');
+          }
+        },
+        onSent: () => {
+          sent = true;
+          progress.value = 1;
+          cancel.disabled = true;
+          setText('model-upload-percent', '100%');
+          setText('model-upload-phase', '正在校验模型');
+          setText('model-upload-speed', '—');
+        }
+      });
+    } finally {
+      clearInterval(timer);
+      uploadController = null;
+      modal.removeEventListener('cancel', requestCancel);
+      cancel.removeEventListener('click', requestCancel);
+      modal.close();
+    }
+  }
+
   async function uploadModel(event) {
     event.preventDefault();
+    if (!modelLibrary || modelSaving) return;
     const name = $('model-name').value.trim();
-    const file = $('model-file').files[0];
-    const isCustom = modelArchMode === 'custom';
+    const spec = $('model-spec-file').files[0];
+    const weights = $('model-file').files[0];
+    const { maxSpecBytes, maxBytes, usedBytes, maxStorageBytes, limit } = modelLibrary;
     if (!name || glyphCount(name) > MODEL_NAME_LIMIT) {
-      setText('models-error', `请输入模型名称，最多 ${MODEL_NAME_LIMIT} 个字。`);
+      setText('models-error', '请输入模型名称，最多 ' + MODEL_NAME_LIMIT + ' 个字。');
       $('model-name').focus();
       return;
     }
-    if (isCustom) {
-      const specFile = $('model-spec-file').files[0];
-      if (!specFile || !specFile.name.toLowerCase().endsWith('.json') || !specFile.size || specFile.size > MAX_SPEC_BYTES) {
-        setText('models-error', '请选择不超过 256 KB 的网络架构 .json 文件。');
-        $('model-spec-file').focus();
-        return;
-      }
-      if (!file || !file.name.toLowerCase().endsWith('.npz') || !file.size || file.size > MAX_MODEL_BYTES) {
-        setText('models-error', '请选择不超过 10 MB 的 .npz 权重文件。');
-        $('model-file').focus();
-        return;
-      }
-      const query = new URLSearchParams({ name, architecture: 'custom' });
-      const form = new FormData();
-      form.append('spec', specFile);
-      form.append('weights', file);
-      await saveModelChange(() => api(`/models?${query}`, 'POST', form), '自定义架构模型已上传。');
+    if (!spec?.size || !spec.name.toLowerCase().endsWith('.json') || spec.size > maxSpecBytes) {
+      setText('models-error', '请选择不超过 256 KB 的 .json 架构文件。');
+      $('model-spec-file').focus();
       return;
     }
-    if (!file || !file.name.toLowerCase().endsWith('.npz') || !file.size || file.size > MAX_MODEL_BYTES) {
-      setText('models-error', '请选择不超过 10 MB 的 Xiaozu-M .npz 权重文件。');
+    if (!weights?.size || !weights.name.toLowerCase().endsWith('.npz') || weights.size > maxBytes) {
+      setText('models-error', '请选择不超过 ' + formatStorage(maxBytes) + ' MB 的 .npz 权重文件。');
       $('model-file').focus();
       return;
     }
+    if (modelLibrary.models.length >= limit || usedBytes + spec.size + weights.size > maxStorageBytes) {
+      setText('models-error', '模型名额或存储空间不足，请先删除不用的模型。');
+      return;
+    }
+    const form = new FormData();
+    form.append('spec', spec);
+    form.append('weights', weights);
     const query = new URLSearchParams({ name });
-    await saveModelChange(() => api(`/models?${query}`, 'POST', file, 'application/octet-stream'), '模型已上传。');
+    await saveModelChange(() => uploadWithProgress('/models?' + query, form), '模型已上传。');
   }
 
   async function deleteModel(model) {
-    if (!window.confirm(`删除模型「${model.name}」？\n\n该模型会从模型大厅移除；已结束对局的历史记录和回放会保留。`)) return;
+    const extra = model.rating
+      ? '该模型会从排行榜和模型大厅移除；重新上传相同权重会作为新模型重新定级，历史对局记录和回放会保留。'
+      : '该模型会从模型大厅移除；历史记录和回放会保留。';
+    if (!window.confirm(`删除模型「${model.name}」？\n\n${extra}`)) return;
     await saveModelChange(() => api(`/models/${model.id}`, 'DELETE'), '模型已删除，历史对局记录和回放已保留。', { modelId: model.id, removing: true });
   }
 
   async function unlistModel(model) {
-    if (!window.confirm(`将模型「${model.name}」从排行榜下架？\n\n模型及历史战绩会保留；重新加入榜单时将排到榜尾。`)) return;
+    const listingNote = model.rating ? '该模型将从排行榜消失，保留模型文件与已有记录，重新报名后可恢复上榜。' : '模型及历史战绩会保留；重新加入榜单时将排到榜尾。';
+    if (!window.confirm(`将模型「${model.name}」从排行榜下架？\n\n${listingNote}`)) return;
     await saveModelChange(
       () => api('/leaderboard/withdraw', 'POST', { modelId: model.id }),
-      '模型已从排行榜下架，模型和历史战绩已保留。',
+      '模型已从排行榜下架。',
       { modelId: model.id }
     );
   }
@@ -595,7 +651,7 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     await saveModelChange(async () => {
       await api('/leaderboard/enroll', 'POST', { modelId: model.id });
       return api('/models');
-    }, '模型已加入排行榜榜尾。', { modelId: model.id });
+    }, model.rating ? '模型已报名。' : '模型已加入排行榜榜尾。', { modelId: model.id });
   }
 
   function openModels() {
@@ -899,8 +955,6 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
   function bind() {
     $('customize-form').addEventListener('submit', saveSkin);
     $('model-form').addEventListener('submit', uploadModel);
-    $('model-arch-default')?.addEventListener('click', () => setModelArchMode('default'));
-    $('model-arch-custom')?.addEventListener('click', () => setModelArchMode('custom'));
     $('history-settings').addEventListener('toggle', (event) => {
       if (event.currentTarget.open) openMatchHistory();
     });
@@ -981,10 +1035,10 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     hasModelLibrary: () => !!modelLibrary,
     isBusy: () => profileSaving || modelSaving,
     resetSession: () => {
+      uploadController?.abort();
       modelLibrary = null;
       modelLibraryRequest = null;
       $('model-form').reset();
-      setModelArchMode('default');
       matchHistory = null;
       achievementsData = null;
       achFilter = 'daily';

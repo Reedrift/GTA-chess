@@ -6,6 +6,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 SITE = Path(__file__).resolve().parents[1]
 FILES = {
     "README.md": "sdk/README.md",
+    "xiaozu-m-config.json": "public/xiaozu-m-config.json",
     "requirements.txt": "sdk/requirements.txt",
     "xiangqi_model.py": "public/train-model.py",
     "prepare_data.py": "sdk/prepare_data.py",

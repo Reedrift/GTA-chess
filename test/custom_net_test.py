@@ -172,12 +172,13 @@ class CustomNetTest(unittest.TestCase):
             "layers": [
                 {"name": "bn", "type": "batch_norm2d", "in": "board", "num_features": 15},
                 {"name": "f", "type": "flatten", "in": "bn"},
-                {"name": "p", "type": "linear", "in": "f", "in_features": 1350, "out_features": 8100, "bias": False},
+                {"name": "w", "type": "linear", "in": "f", "in_features": 1350, "out_features": 4096, "bias": False},
+                {"name": "p", "type": "linear", "in": "w", "in_features": 4096, "out_features": 8100, "bias": False},
             ],
             "outputs": {"policy": "p"},
         }).encode("utf-8")
         with self.assertRaises(CustomModelError):
-            # Exceeds MAX_PARAMETERS (1350 * 8100 = 10.9M > 2.5M)
+            # Exceeds MAX_PARAMETERS (4096 * 8100 alone exceeds 32M)
             validate_spec(bad_spec)
 
         # Negative running_var with valid parameter count

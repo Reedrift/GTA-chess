@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { createEngine } from '../engine.mjs';
 import { openDatabase } from '../lib/db.mjs';
 import { createEconomyService } from '../lib/economy.mjs';
-import { modelFixture } from './xiaozu-fixture.js';
+import { modelFixture, modelUpload } from './xiaozu-fixture.js';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const password = 'leaderboard-test-pass-17';
@@ -21,11 +21,12 @@ function client(origin) {
     const headers = { origin };
     if (cookie) headers.cookie = cookie;
     const binary = Buffer.isBuffer(body);
-    if (body !== undefined) headers['content-type'] = binary ? 'application/octet-stream' : 'application/json';
+    const multipart = body instanceof FormData;
+    if (body !== undefined && !multipart) headers['content-type'] = binary ? 'application/octet-stream' : 'application/json';
     const response = await fetch(origin + route, {
       method,
       headers,
-      body: binary || body === undefined ? body : JSON.stringify(body),
+      body: binary || multipart || body === undefined ? body : JSON.stringify(body),
       signal: AbortSignal.timeout(8000)
     });
     const setCookie = response.headers.get('set-cookie');
@@ -102,9 +103,9 @@ test('model leaderboard enrolls, runs red/black challenges, promotes on higher s
   const bobUser = await register(bob, 'bob-lb@example.test', '棋手乙');
 
   const weights = await modelFixture();
-  const m1 = (await alice('/api/models?name=ModelA', 'POST', weights)).data.models[0].id;
-  const m2 = (await bob('/api/models?name=ModelB', 'POST', weights)).data.models[0].id;
-  const m3 = (await bob('/api/models?name=ModelC', 'POST', weights)).data.models.find((m) => m.name === 'ModelC').id;
+  const m1 = (await alice('/api/models?name=ModelA', 'POST', modelUpload(weights))).data.models[0].id;
+  const m2 = (await bob('/api/models?name=ModelB', 'POST', modelUpload(weights))).data.models[0].id;
+  const m3 = (await bob('/api/models?name=ModelC', 'POST', modelUpload(weights))).data.models.find((m) => m.name === 'ModelC').id;
 
   // Built-in default AI bots are seeded at ranks 1..5 with ownerName '-'.
   const initialBoard = await alice('/api/leaderboard');
@@ -275,8 +276,8 @@ test('model leaderboard enrolls, runs red/black challenges, promotes on higher s
   // Verify insufficient coins rejects challenge with 409.
   const poor = client(origin);
   await register(poor, 'poor-lb@example.test', '穷棋手');
-  const pm = (await poor('/api/models?name=PoorM', 'POST', weights)).data.models[0].id;
-  const pm2 = (await poor('/api/models?name=PoorM2', 'POST', weights)).data.models.find((m) => m.name === 'PoorM2').id;
+  const pm = (await poor('/api/models?name=PoorM', 'POST', modelUpload(weights))).data.models[0].id;
+  const pm2 = (await poor('/api/models?name=PoorM2', 'POST', modelUpload(weights))).data.models.find((m) => m.name === 'PoorM2').id;
   assert.equal((await poor('/api/leaderboard/enroll', 'POST', { modelId: pm })).status, 200);
   assert.equal((await poor('/api/leaderboard/enroll', 'POST', { modelId: pm2 })).status, 200);
   // Sync existing rewards, then set balance below the 2-coin ticket.

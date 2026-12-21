@@ -26,7 +26,7 @@ from vendor.xiaozu.np_infer import NumpyNet
 from vendor.xiaozu.rules import Position, uci_to_move
 
 
-MAX_ARCHIVE = MAX_CUSTOM_ARCHIVE  # 10 MiB
+MAX_ARCHIVE = MAX_CUSTOM_ARCHIVE
 MAX_HEADER = 512
 MAX_CONFIG = 512  # UTF-32 code units in the NPY scalar
 MAX_WEIGHT = 100.0
@@ -212,7 +212,14 @@ class Worker:
         except (OSError, RuntimeError) as error:
             raise RuntimeError("Could not read model file") from error
 
+        manifest = None
         if spec_data is not None:
+            try:
+                manifest = json.loads(spec_data.decode("utf-8"), object_pairs_hook=no_duplicate_keys)
+            except (ValueError, RecursionError) as error:
+                raise InvalidModel("架构 JSON 格式无效") from error
+        legacy = spec_data is None or manifest == {"architecture": "Xiaozu-M"}
+        if not legacy:
             try:
                 net, stats = load_custom_model(spec_data, data, dry_run_tokens=START_TOKENS if not keep else None)
             except CustomModelError as error:
@@ -221,13 +228,15 @@ class Worker:
                 "sha256": sha256(data).hexdigest(),
                 "bytes": len(data),
                 "spec_bytes": len(spec_data),
+                "architecture": "custom-graph-v1",
                 **stats,
             }
             if not keep:
                 net = None
         else:
             weights = decode_model(data)
-            metadata = {"sha256": sha256(data).hexdigest(), "bytes": len(data)}
+            metadata = {"sha256": sha256(data).hexdigest(), "bytes": len(data), "architecture": "Xiaozu-M",
+                        "spec_bytes": len(spec_data or b"")}
             net = NumpyNet.from_weights(CONFIG, weights) if keep else None
 
         if keep:

@@ -24,3 +24,10 @@ sys.stdout.buffer.write(out.getvalue())
     env: { ...process.env, OPENBLAS_NUM_THREADS: '1', OMP_NUM_THREADS: '1', MKL_NUM_THREADS: '1' },
   }).then(({ stdout }) => stdout);
 }
+
+export function modelUpload(weights, spec = '{"architecture":"Xiaozu-M"}') {
+  const form = new FormData();
+  form.append('spec', new Blob([spec], { type: 'application/json' }), 'architecture.json');
+  form.append('weights', new Blob([weights]), 'model.npz');
+  return form;
+}

@@ -18,13 +18,17 @@ import {
   CARDS,
   createInitialJujutsuState,
   encodeBoardSnap,
+  GACHA_ROLL_RANGE,
+  GACHA_TRIAL_ROLL_START,
+  GACHA_TRIAL_ROLL_END,
   legalMovesWithJujutsu,
   playJujutsuMove,
   resolveSukunaShrine,
   rollSingleGacha,
   selectGachaTier,
   restorePersistentJujutsuEffects,
-  snapshotJujutsuEffects
+  snapshotJujutsuEffects,
+  validateDeck
 } from '../lib/jujutsu.mjs';
 import { grantJujutsuReinforcements } from '../lib/jujutsu.mjs';
 
@@ -109,10 +113,12 @@ test('card catalog exposes 15 playable cards with matching client rules and tier
   assert.equal(CARDS.find(card => card.id === 'maki').description, BROWSER_CARDS.find(card => card.id === 'maki').description);
   assert.match(CARDS.find(card => card.id === 'maki').description, /打出后本局持续生效/);
   assert.doesNotMatch(CARDS.find(card => card.id === 'maki').description, /本回合/);
-  for (const [id, cost] of [['nishimiya', 2], ['mechamaru', 2], ['choso', 3], ['higuruma', 3]]) {
+  for (const [id, cost] of [['nishimiya', 1], ['mechamaru', 1], ['choso', 2], ['higuruma', 2], ['gojo', 3], ['sukuna', 3]]) {
     const card = CARDS.find(card => card.id === id);
     assert.equal(card.cost, cost);
-    assert.equal(card.consumesTurn, true);
+    if (['nishimiya', 'mechamaru', 'choso', 'higuruma'].includes(id)) {
+      assert.equal(card.consumesTurn, true);
+    }
     assert.equal(card.freeDefault, false);
   }
 });
@@ -1111,11 +1117,11 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   const notInDeck = await red(`/api/rooms/${code}/card`, 'POST', { cardId: 'panda', target: 54, version: c2.data.room.version });
   assert.equal(notInDeck.status, 403);
 
-  // Red activates Gojo (5 coins, two moves)
+  // Red activates Gojo (3 coins, two moves)
   const cast = await red(`/api/rooms/${code}/card`, 'POST', { cardId: 'gojo', version: c2.data.room.version });
   assert.equal(cast.status, 200);
   assert.equal(cast.data.room.jujutsu.extraMovesRemaining, 1);
-  assert.equal(cast.data.economy.coins, coinsAfterGacha - 5);
+  assert.equal(cast.data.economy.coins, coinsAfterGacha - 3);
   // Instant card activations are recorded in history with board + jujutsu effect snapshots for 棋谱 replay
   assert.equal(cast.data.room.history.length, 1);
   assert.equal(cast.data.room.history[0].cardId, 'gojo');
@@ -1151,7 +1157,7 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
     cardId: 'nobara', target: 45, version: mv2.data.room.version
   });
   assert.equal(knockback.status, 200);
-  assert.equal(knockback.data.economy.coins, blackCoins - 2);
+  assert.equal(knockback.data.economy.coins, blackCoins - 1);
   assert.equal(knockback.data.room.turn, 'black');
   assert.equal(knockback.data.room.board[45], null);
   assert.deepEqual(knockback.data.room.board[54], { type: 'p', color: 'red' });
@@ -1180,7 +1186,7 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
     cardId: 'mechamaru', target: 45, version: bMv1.data.room.version
   });
   assert.equal(barrier.status, 200);
-  assert.equal(barrier.data.economy.coins, cast.data.economy.coins - 2);
+  assert.equal(barrier.data.economy.coins, cast.data.economy.coins - 1);
   assert.equal(barrier.data.room.turn, 'black');
   assert.deepEqual(barrier.data.room.jujutsu.sealed.black, []);
   assert.deepEqual(barrier.data.room.board[45], { type: 'x', color: 'red' });
@@ -1302,7 +1308,7 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   assert.equal((await black('/api/economy')).data.economy.coins, beforeShrine);
   const shrine = await castShrine(73);
   assert.equal(shrine.status, 200);
-  assert.equal(shrine.data.economy.coins, beforeShrine - 5);
+  assert.equal(shrine.data.economy.coins, beforeShrine - 3);
   const struck = shrine.data.room;
   assert.equal(struck.turn, 'red');
   assert.equal(struck.jujutsu.starterSlots.black[0], 'played');
@@ -1311,7 +1317,7 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   assert.equal(struck.history.at(-1).shrineCenter, 73);
   assert.deepEqual(decodeBoardSnap(struck.history.at(-1).snap), struck.board);
   assert.equal((await castShrine(73)).status, 409);
-  assert.equal((await black('/api/economy')).data.economy.coins, beforeShrine - 5);
+  assert.equal((await black('/api/economy')).data.economy.coins, beforeShrine - 3);
 
   // On an unlock boundary, Black's promotion finishes the round, not the pawn advance.
   const pending = structuredClone(nearRound20);
@@ -1335,4 +1341,209 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   assert.equal(final.history.at(-1).jjSnap.unlockedRound, 20);
   assert.equal(jujutsuHandForSide(final, 'black', 40).filter(e => e.state === 'ready').length, 1);
   lateDb.close();
+});
+
+test('trial cards: exact 400-slot gacha odds, deck counts, in-place ledger refund, and unlock refund', () => {
+  // Verify exact probability partition across all 400 roll slots (pity = 0, empty collection):
+  // Permanent SSR = 5/400 (1/80), SR = 16/400 (1/25), Rare = 50/400 (1/8), Trial = 40/400 (1/10), Prop = 289/400
+  const counts = { ssr: 0, sr: 0, rare: 0, trial: 0, prop: 0 };
+  for (let roll = 0; roll < GACHA_ROLL_RANGE; roll++) {
+    let first = true;
+    const res = rollSingleGacha({
+      ownedCardSet: new Set(),
+      pitySr: 0,
+      pitySsr: 0,
+      randomIntFn: () => {
+        if (first) { first = false; return roll; }
+        return 0;
+      }
+    });
+    if (res.kind === 'card') counts[res.tier] += 1;
+    else if (res.kind === 'trial') counts.trial += 1;
+    else counts.prop += 1;
+  }
+  assert.deepEqual(counts, { ssr: 5, sr: 16, rare: 50, trial: 40, prop: 289 });
+
+  // Deterministic trial drop on roll inside [71, 111) preserves SR/SSR pity
+  const seq = [GACHA_TRIAL_ROLL_START, 5, 0];
+  let idx = 0;
+  const trialPull = rollSingleGacha({ ownedCardSet: new Set(['miwa']), pitySr: 12, pitySsr: 45, randomIntFn: () => seq[idx++] ?? 0 });
+  assert.equal(trialPull.kind, 'trial');
+  assert.equal(trialPull.trialCount, 1);
+  assert.equal(trialPull.tier, 'ssr');
+  assert.equal(trialPull.nextSr, 13, 'trial drop must not reset SR pity');
+  assert.equal(trialPull.nextSsr, 46, 'trial drop must not reset SSR pity');
+
+  // Full collection falls back to prop instead of dropping a trial card
+  const seqFull = [GACHA_TRIAL_ROLL_END - 1, 50, 0];
+  let idxFull = 0;
+  const fullPull = rollSingleGacha({ ownedCardSet: ALL_CARDS, pitySr: 0, pitySsr: 0, randomIntFn: () => seqFull[idxFull++] ?? 0 });
+  assert.equal(fullPull.kind, 'prop');
+
+  // Deck validation allows unowned cards up to trial card count
+  const owned = new Set(['miwa']);
+  const trials = { gojo: 1, panda: 2 };
+  assert.ok(validateDeck(owned, ['gojo', 'panda', 'panda', 'miwa'], trials).deck);
+  assert.match(validateDeck(owned, ['panda', 'panda', 'panda', 'miwa'], trials).error, /体验卡数量不足/);
+  assert.match(validateDeck(owned, ['todo', 'miwa', 'miwa', 'miwa'], trials).error, /只能携带已解锁或持有体验卡/);
+
+  // Casting with trial card succeeds and flags usesTrial = true
+  const state = makeState();
+  state.jujutsu.decks.red = ['gojo', 'panda', 'panda', 'miwa'];
+  state.jujutsu.starterSlots.red = ['ready', 'ready', 'ready', 'ready'];
+  const okTrial = applyJujutsuCard(state, 'red', { cardId: 'gojo', starterSlot: 0, ownedCardSet: owned, trialCards: trials });
+  assert.equal(okTrial.ok, true);
+  assert.equal(okTrial.usesTrial, true);
+
+  const noTrial = applyJujutsuCard(makeState(), 'red', { cardId: 'gojo', ownedCardSet: owned, trialCards: {} });
+  assert.equal(noTrial.ok, false);
+  assert.equal(noTrial.status, 403);
+});
+
+test('openDatabase reconciles historical card_use costs in place without adding ledger rows', async (t) => {
+  const { openDatabase } = await import('../lib/db.mjs');
+  const temporaryRoot = await realpath(tmpdir());
+  const directory = await mkdtemp(path.join(temporaryRoot, 'chess-card-refund-'));
+  const dbPath = path.join(directory, 'chess.sqlite');
+  t.after(() => rm(directory, { force: true, recursive: true }));
+
+  const first = openDatabase(dbPath);
+  first.db.prepare("INSERT INTO users (id, email, password, display_name, coins, coins_init) VALUES ('u1', 'u1@t.test', '', 'U1', 10, 1)").run();
+  // Seed legacy overcharged card_use ledger rows: miwa (-2 -> -1, +1), todo (-3 -> -2, +1), gojo (-5 -> -3, +2) => total +4
+  first.db.prepare("INSERT INTO coin_ledger (user_id, delta, kind, ref_id, note, created_at) VALUES ('u1', -2, 'card_use', 'room1:1:miwa', '咒术发动：三轮霞·简易领域', 1)").run();
+  first.db.prepare("INSERT INTO coin_ledger (user_id, delta, kind, ref_id, note, created_at) VALUES ('u1', -3, 'card_use', 'room1:2:todo', '咒术发动：东堂葵·不义游戏', 2)").run();
+  first.db.prepare("INSERT INTO coin_ledger (user_id, delta, kind, ref_id, note, created_at) VALUES ('u1', -5, 'card_use', 'room1:3:gojo', '咒术发动：五条悟·无量空处', 3)").run();
+  first.db.close();
+
+  const second = openDatabase(dbPath);
+  assert.equal(second.db.prepare("SELECT coins FROM users WHERE id='u1'").get().coins, 14);
+  const rows = second.db.prepare("SELECT delta, ref_id FROM coin_ledger WHERE user_id='u1' ORDER BY id").all();
+  assert.equal(rows.length, 3, 'no extra ledger entries added');
+  assert.deepEqual(rows.map(r => r.delta), [-1, -2, -3]);
+  second.db.close();
+
+  // Idempotent on subsequent restart
+  const third = openDatabase(dbPath);
+  assert.equal(third.db.prepare("SELECT coins FROM users WHERE id='u1'").get().coins, 14);
+  third.db.close();
+});
+
+test('trial cards end-to-end: free cast with 0 coins and automatic coin refund on permanent unlock', { timeout: 25000 }, async (t) => {
+  const temporaryRoot = await realpath(tmpdir());
+  const directory = await mkdtemp(path.join(temporaryRoot, 'chess-jj-trial-'));
+  const mailPath = path.join(directory, 'mail.log');
+  const dbPath = path.join(directory, 'chess.sqlite');
+  let server;
+  t.after(async () => {
+    if (server?.pid && server.exitCode === null && server.signalCode === null) {
+      const closed = once(server, 'close');
+      server.kill();
+      await closed;
+    }
+    await rm(directory, { force: true, recursive: true });
+  });
+
+  let stdout = '';
+  server = spawn(process.execPath, ['server.mjs'], {
+    cwd: project,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      HOST: '127.0.0.1',
+      PORT: '0',
+      CHESS_DB: dbPath,
+      CHESS_MAIL_LOG: mailPath,
+      CHESS_PUBLIC_ORIGIN: '',
+      CHESS_SMTP_URL: '',
+      CHESS_PIKAFISH: ''
+    }
+  });
+  server.stdout.setEncoding('utf8').on('data', (c) => { stdout += c; });
+
+  let origin;
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    const match = stdout.match(/http:\/\/127\.0\.0\.1:\d+/);
+    if (match) { origin = match[0]; break; }
+    await delay(40);
+  }
+  assert.ok(origin, 'server failed to start');
+
+  const red = client(origin);
+  const black = client(origin);
+  const redUser = await registerUser(red, mailPath, 'trialred@example.com', '体验红');
+  const blackUser = await registerUser(black, mailPath, 'trialblack@example.com', '体验黑');
+
+  // Seed Red with 0 coins, permanent miwa/geto/sukuna, and trial cards: gojo x3 (SSR=3), todo x1 (SR=2)
+  const db = new DatabaseSync(dbPath);
+  db.prepare('UPDATE users SET coins = 0, coins_init = 1 WHERE id = ?').run(redUser.id);
+  for (const cid of ['miwa', 'geto', 'sukuna']) {
+    db.prepare('INSERT OR IGNORE INTO user_cards (user_id, card_id, acquired_at) VALUES (?, ?, ?)').run(redUser.id, cid, Date.now());
+  }
+  db.prepare('INSERT INTO user_card_trials (user_id, card_id, count) VALUES (?, ?, ?)').run(redUser.id, 'gojo', 3);
+  db.prepare('INSERT INTO user_card_trials (user_id, card_id, count) VALUES (?, ?, ?)').run(redUser.id, 'todo', 1);
+  for (const cid of ['miwa', 'panda', 'nobara', 'inumaki']) {
+    db.prepare('INSERT OR IGNORE INTO user_cards (user_id, card_id, acquired_at) VALUES (?, ?, ?)').run(blackUser.id, cid, Date.now());
+  }
+  db.close();
+
+  const econ0 = await red('/api/economy');
+  assert.equal(econ0.status, 200);
+  assert.equal(econ0.data.economy.coins, 0);
+  assert.deepEqual(econ0.data.economy.trialCards, { gojo: 3, todo: 1 });
+  assert.equal(econ0.data.economy.cards.find(c => c.id === 'gojo').trialCount, 3);
+
+  const created = await red('/api/rooms', 'POST', { color: 'red', mode: 'jujutsu' });
+  const code = created.data.room.code;
+  const joined = await black(`/api/rooms/${code}/join`, 'POST', {});
+
+  // Exceeding trial card count (2 todo when only 1 trial) is rejected
+  const overTrial = await red(`/api/rooms/${code}/controller`, 'POST', {
+    kind: 'human', confirm: true, deck: ['gojo', 'todo', 'todo', 'miwa'], version: joined.data.room.version
+  });
+  assert.equal(overTrial.status, 400);
+  assert.match(overTrial.data.error, /体验卡数量不足/);
+
+  const c1 = await red(`/api/rooms/${code}/controller`, 'POST', {
+    kind: 'human', confirm: true, deck: ['gojo', 'todo', 'miwa', 'miwa'], version: joined.data.room.version
+  });
+  assert.equal(c1.status, 200);
+  const c2 = await black(`/api/rooms/${code}/controller`, 'POST', {
+    kind: 'human', confirm: true, deck: ['miwa', 'panda', 'nobara', 'inumaki'], version: c1.data.room.version
+  });
+  assert.equal(c2.data.room.status, 'playing');
+
+  // Unlock starter slots and cast Gojo via trial card while holding 0 coins!
+  const unlockDb = new DatabaseSync(dbPath);
+  const st = JSON.parse(unlockDb.prepare('SELECT state FROM rooms WHERE code=?').get(code).state);
+  st.jujutsu.starterSlots.red = ['ready', 'ready', 'ready', 'ready'];
+  unlockDb.prepare('UPDATE rooms SET state=? WHERE code=?').run(JSON.stringify(st), code);
+  unlockDb.close();
+
+  const freeCast = await red(`/api/rooms/${code}/card`, 'POST', {
+    cardId: 'gojo', starterSlot: 0, version: c2.data.room.version
+  });
+  assert.equal(freeCast.status, 200);
+  assert.equal(freeCast.data.economy.coins, 0, 'casting with trial card must cost 0 coins');
+  assert.equal(freeCast.data.economy.trialCards.gojo, 2, '1 trial card consumed (3 -> 2)');
+
+  // Now trigger guaranteed SSR pull (geto & sukuna already owned -> MUST unlock gojo!)
+  const pityDb = new DatabaseSync(dbPath);
+  pityDb.prepare('UPDATE users SET coins = 10, gacha_pity_ssr = 99 WHERE id = ?').run(redUser.id);
+  pityDb.close();
+
+  const unlockPull = await red('/api/economy/gacha', 'POST', { count: 1 });
+  assert.equal(unlockPull.status, 200);
+  assert.equal(unlockPull.data.pulls.length, 1);
+  assert.equal(unlockPull.data.pulls[0].kind, 'card');
+  assert.equal(unlockPull.data.pulls[0].cardId, 'gojo');
+  assert.equal(unlockPull.data.pulls[0].trialRefundCount, 2);
+  assert.equal(unlockPull.data.pulls[0].trialRefundCoins, 6, '2 remaining Gojo trials * 3 coins = 6 coins');
+  assert.equal(unlockPull.data.economy.trialCards.gojo, undefined, 'refunded trial cards are cleared');
+  assert.equal(unlockPull.data.economy.trialCards.todo, 1, 'other trial cards remain untouched');
+  const refundEntry = unlockPull.data.economy.ledger.find(r => r.kind === 'trial_refund');
+  assert.ok(refundEntry, 'expected trial_refund ledger entry');
+  assert.equal(refundEntry.delta, 6);
+  assert.match(refundEntry.note, /五条悟.*2 张体验卡返还/);
 });

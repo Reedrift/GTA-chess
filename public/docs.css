@@ -157,7 +157,29 @@ pre code { padding: 0; background: none; }
 dt { font-weight: 700; color: var(--ink); }
 dd { margin: 0; }
 .piece-moves p, .file-spec p, .rulings p { margin: 0; }
-.piece-moves p + p, .rulings p + p, .file-spec p + p { margin-top: 4px; color: var(--muted); }
+.piece-moves p + p, .file-spec p + p { margin-top: 4px; color: var(--muted); }
+.rulings p + p { margin-top: 7px; }
+.rulings ul { margin: 6px 0 0; }
+.rulings li + li { margin-top: 4px; }
+.doc-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 14px 0 16px;
+  align-items: start;
+}
+.doc-grid-2 table { margin-block: 0; }
+.doc-subcard {
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: #fbfbf7;
+}
+.doc-subcard h3 { margin: 0 0 8px; font-size: .94rem; }
+.compact-table { font-size: .88rem; line-height: 1.5; }
+.compact-table th, .compact-table td { padding: 6px 8px; }
+.compact-table th:first-child { width: auto; }
+.compact-table td:last-child, .compact-table th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 
 .rulings { margin: 14px 0; border-top: 1px solid var(--rule); }
 .rulings > div {
@@ -243,7 +265,7 @@ th:first-child { width: 6.5rem; }
 td code { white-space: nowrap; }
 
 @media (max-width: 720px) {
-  .arch-compare { grid-template-columns: minmax(0, 1fr); }
+  .arch-compare, .doc-grid-2 { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
   .doc { width: 100%; margin: 0; padding: 16px 18px 28px; border: 0; border-radius: 0; box-shadow: none; }

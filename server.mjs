@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, resolve } from 'node:path';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AI_LEVELS, createEngine } from './engine.mjs';
 import { createAchievementService } from './lib/achievements.mjs';
@@ -20,6 +22,8 @@ import {
   sendStaticAsset,
   shortText
 } from './lib/http.mjs';
+import { modelVersionDigest } from './lib/rating.mjs';
+import { readModelUpload } from './lib/model-upload.mjs';
 import { createRoomService } from './lib/rooms.mjs';
 import { createLeaderboardService } from './lib/leaderboard.mjs';
 import { RULES_VERSION } from './public/rules.js';
@@ -28,25 +32,28 @@ import {
   createModelRuntime,
   CUSTOM_MODEL_ARCHITECTURE,
   MODEL_ARCHITECTURE,
-  MODEL_MAX_BYTES,
-  MODEL_PARAMETERS,
-  MODEL_SPEC_MAX_BYTES
+  MODEL_MAX_COUNT,
+  MODEL_MAX_STORAGE_BYTES,
+  MODEL_PARAMETERS
 } from './xiaozu-model.mjs';
 
 const MODEL_NAME_LIMIT = 20;
+const MAX_ACTIVE_MODEL_UPLOADS = 2;
+let activeModelUploads = 0;
 
 const base = dirname(fileURLToPath(import.meta.url));
 const config = loadConfig(base);
 const smtp = config.smtpUrl && (await import('nodemailer')).default.createTransport(config.smtpUrl);
 const modelRuntime = createModelRuntime();
-const store = openDatabase(config.dbPath, { maxModels: config.maxModels });
+const store = openDatabase(config.dbPath, { ratingEnabled: config.ratingEnabled });
 const sounds = openSoundStore(store.db);
 const engine = createEngine(config.pikafish);
 const auth = createAuthService({ config, store, sounds, smtp });
 const achievements = createAchievementService({ store });
 const economy = createEconomyService({ store, achievements, emotesDir: config.emotesDir });
 const rooms = createRoomService({ config, store, sounds, auth, engine, modelRuntime, economy });
-const leaderboard = createLeaderboardService({ store, auth, modelRuntime, engine, economy, achievements });
+const leaderboard = createLeaderboardService({ store, auth, modelRuntime, engine, economy, achievements,
+  ratingEnabled: config.ratingEnabled });
 const staticPaths = buildStaticPaths(config.production);
 
 async function handleModelRoute(req, url, user) {
@@ -57,82 +64,56 @@ async function handleModelRoute(req, url, user) {
     if (method === 'GET') return store.modelList(user.id);
     auth.limit('model-upload:' + user.id, 30, 15 * 60_000);
     const name = shortText(url.searchParams.get('name'), MODEL_NAME_LIMIT, '模型名');
-    if (store.stmts.modelCount.get(user.id).n >= config.maxModels) fail(409, '最多同时保存 10 个模型。');
-
-    const archParam = (url.searchParams.get('architecture') || '').trim();
-    const isCustom = archParam === 'custom' || archParam === CUSTOM_MODEL_ARCHITECTURE;
-    if (archParam && !isCustom && archParam !== 'default' && archParam !== MODEL_ARCHITECTURE) {
-      fail(400, '不支持的网络架构类型。');
-    }
-
-    let weights;
-    let specText = null;
-    let targetArchitecture = MODEL_ARCHITECTURE;
-    const contentType = req.headers['content-type'] || '';
-
-    if (isCustom) {
-      if (!/^multipart\/form-data(?:;|$)/i.test(contentType)) {
-        fail(415, '自定义架构需要同时上传 .json 结构文件与 .npz 权重文件。');
-      }
-      const raw = await rawBody(req, MODEL_MAX_BYTES + MODEL_SPEC_MAX_BYTES + 64 * 1024);
-      let form;
-      try {
-        form = await new Response(raw, { headers: { 'content-type': contentType } }).formData();
-      } catch {
-        fail(400, '上传表单解析失败，请重新选择 JSON 与权重文件。');
-      }
-      const specPart = form.get('spec');
-      const weightsPart = form.get('weights');
-      if (!specPart || typeof specPart === 'string' && !specPart.trim()) {
-        fail(400, '请上传网络架构 JSON 文件。');
-      }
-      if (!weightsPart || typeof weightsPart === 'string') {
-        fail(400, '请上传 .npz 权重文件。');
-      }
-      const specBuf = typeof specPart === 'string'
-        ? Buffer.from(specPart, 'utf8')
-        : Buffer.from(await specPart.arrayBuffer());
-      if (!specBuf.length || specBuf.length > MODEL_SPEC_MAX_BYTES) {
-        fail(413, '架构 JSON 文件不能为空且不能超过 256 KB。');
-      }
-      specText = specBuf.toString('utf8');
-      weights = Buffer.from(await weightsPart.arrayBuffer());
-      if (!weights.length || weights.length > MODEL_MAX_BYTES) {
-        fail(413, '权重文件不能为空且不能超过 10 MB。');
-      }
-      if (weights.length < 4 || weights.readUInt32LE(0) !== 0x04034b50) {
-        fail(422, '权重文件必须是有效的 .npz 格式。');
-      }
-      targetArchitecture = CUSTOM_MODEL_ARCHITECTURE;
-    } else {
-      if (!/^application\/octet-stream(?:;|$)/i.test(contentType)) {
-        fail(415, '请上传 Xiaozu-M .npz 权重文件。');
-      }
-      weights = await rawBody(req, MODEL_MAX_BYTES);
-      if (weights.length < 4 || weights.readUInt32LE(0) !== 0x04034b50) {
-        fail(422, '权重文件与 Xiaozu-M 格式不符。');
-      }
-    }
-
-    const id = rand(16);
-    let checkMeta;
+    const checkQuota = (bytes = 1) => {
+      const usage = store.stmts.modelUsage.get(user.id);
+      if (usage.count >= MODEL_MAX_COUNT) fail(409, '最多同时保存 5 个模型。');
+      const remaining = MODEL_MAX_STORAGE_BYTES - usage.usedBytes;
+      if (bytes > remaining) fail(409, '模型总容量不足，请先删除不用的模型。');
+      return remaining;
+    };
+    let directory;
+    let admitted = false;
     try {
-      checkMeta = await modelRuntime.check(id, weights, specText);
-    } catch (error) {
-      if (error.code === 'invalid_weights') {
-        const detail = typeof error.message === 'string' && error.message ? error.message.slice(0, 240) : '';
-        fail(422, isCustom && detail ? `自定义架构或权重校验失败：${detail}` : '权重文件与 Xiaozu-M 格式不符。');
+      const remaining = checkQuota();
+      if (activeModelUploads >= MAX_ACTIVE_MODEL_UPLOADS) fail(503, '当前上传较多，请稍后重试。');
+      activeModelUploads++;
+      admitted = true;
+      directory = await mkdtemp(join(tmpdir(), 'chess-upload-'));
+      const files = await readModelUpload(req, directory, remaining);
+      const id = rand(16);
+      let metadata;
+      try {
+        metadata = await modelRuntime.checkFiles(files.weights.path, files.spec.path);
+      } catch (error) {
+        if (error.code === 'invalid_weights') {
+          const detail = typeof error.message === 'string' ? error.message.slice(0, 240) : '';
+          fail(422, detail ? `架构或权重校验失败：${detail}` : '架构或权重校验失败。');
+        }
+        console.error('模型校验服务不可用：', error);
+        fail(503, '暂时无法校验权重，请稍后重试。');
       }
-      console.error('模型校验服务不可用：', error);
-      fail(503, '暂时无法校验权重，请稍后重试。');
+      const architecture = metadata.architecture;
+      if (architecture !== MODEL_ARCHITECTURE && architecture !== CUSTOM_MODEL_ARCHITECTURE) fail(422, '不支持的模型架构。');
+      const spec = await readFile(files.spec.path, 'utf8');
+      const weights = await readFile(files.weights.path);
+      const count = architecture === MODEL_ARCHITECTURE ? MODEL_PARAMETERS : metadata.parameters;
+      const ratingDigest = modelVersionDigest(architecture, spec, weights);
+      store.db.exec('BEGIN IMMEDIATE');
+      try {
+        checkQuota(weights.length + Buffer.byteLength(spec));
+        store.db.prepare('INSERT INTO models (id,owner,name,weights,created_at,architecture,spec,param_count,rating_digest) VALUES (?,?,?,?,?,?,?,?,?)')
+          .run(id, user.id, name, weights, Date.now(), architecture, spec, count, ratingDigest);
+        store.db.exec('COMMIT');
+      } catch (error) {
+        store.db.exec('ROLLBACK');
+        throw error;
+      }
+      return store.modelList(user.id);
+    } finally {
+      if (!req.complete) req.resume();
+      if (admitted) activeModelUploads--;
+      if (directory) await rm(directory, { recursive: true, force: true }).catch(error => console.error('清理临时上传失败：', error));
     }
-    const paramCount = isCustom
-      ? (Number.isInteger(checkMeta?.parameters) ? checkMeta.parameters : null)
-      : MODEL_PARAMETERS;
-    if (store.stmts.modelCount.get(user.id).n >= config.maxModels) fail(409, '最多同时保存 10 个模型。');
-    store.db.prepare('INSERT INTO models (id,owner,name,weights,created_at,architecture,spec,param_count) VALUES (?,?,?,?,?,?,?,?)')
-      .run(id, user.id, name, weights, Date.now(), targetArchitecture, specText, paramCount);
-    return store.modelList(user.id);
   }
 
   const modelId = path.match(/^\/api\/models\/([a-f0-9]{32})$/)?.[1];

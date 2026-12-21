@@ -88,7 +88,7 @@ export function createProfileCardController({ onSessionError }) {
         const rank = audioElement('span', 'pcard-model-rank', String(m.rank));
         const name = audioElement('strong', 'pcard-model-name', m.name);
         name.title = m.name;
-        const params = audioElement('span', 'pcard-model-param', formatParams(m.parameters));
+        const params = audioElement('span', 'pcard-model-param', Number.isFinite(m.rating) ? `Rating ${m.rating}` : formatParams(m.parameters));
         const rec = audioElement('span', 'pcard-model-rec', `${m.wins}胜 ${m.draws}和 ${m.losses}负`);
         li.append(rank, name, params, rec);
         return li;

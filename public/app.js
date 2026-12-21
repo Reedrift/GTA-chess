@@ -642,6 +642,7 @@ function showView(next) {
     if (el) el.hidden = next !== section;
   }
   if (next !== 'arena') leaderboard.stop();
+  if (next !== 'leaderboard') leaderboard.stopLobbyRefresh();
   if (next !== 'game') {
     room = null;
     connectionLost = false;
@@ -1280,6 +1281,8 @@ async function enterAuthenticated() {
   } else if (query.get('settings') === 'models') {
     void leaderboard.openLeaderboard();
     customize.openModels();
+  } else if (query.get('queue') === '1') {
+    await leaderboard.openLeaderboard({ queue: true });
   }
 }
 

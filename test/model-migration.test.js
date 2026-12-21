@@ -83,8 +83,7 @@ test('old model schemas migrate and unversioned weights cannot enter new games',
   } finally { db.close(); }
 
   const list = await ok(owner, '/api/models');
-  assert.equal(list.architecture, 'Xiaozu-M');
-  assert.deepEqual(list.formats.map(({ extension }) => extension), ['.npz']);
+  assert.deepEqual(list.formats, ['.json', '.npz']);
   assert.equal(list.models[0].id, oldModel);
   assert.equal(list.models[0].archived, true);
   assert.deepEqual((await ok(other, '/api/models')).models, []);

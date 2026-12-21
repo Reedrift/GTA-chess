@@ -9,7 +9,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { allLegalMoves } from '../public/rules.js';
-import { modelFixture } from './xiaozu-fixture.js';
+import { modelFixture, modelUpload } from './xiaozu-fixture.js';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const historyRoute = '/api/history';
@@ -48,10 +48,11 @@ function client(origin) {
     const headers = { origin };
     if (cookie) headers.cookie = cookie;
     const binary = Buffer.isBuffer(body);
-    if (body !== undefined) headers['content-type'] = binary ? 'application/octet-stream' : 'application/json';
+    const multipart = body instanceof FormData;
+    if (body !== undefined && !multipart) headers['content-type'] = binary ? 'application/octet-stream' : 'application/json';
     const response = await fetch(origin + route, {
       headers, method, signal: AbortSignal.timeout(6000),
-      body: body === undefined || binary ? body : JSON.stringify(body),
+      body: body === undefined || binary || multipart ? body : JSON.stringify(body),
     });
     const setCookie = response.headers.get('set-cookie');
     if (setCookie) cookie = setCookie.split(';', 1)[0];
@@ -141,7 +142,7 @@ test('history and replays survive model deletion while model ranking and data ar
   const weights = process.env.CHESS_XIAOZU_TEST_WEIGHTS
     ? await readFile(process.env.CHESS_XIAOZU_TEST_WEIGHTS) : await modelFixture();
   const modelName = 'Replay Model';
-  const { models: [{ id: modelId }] } = await ok(alice, `/api/models?name=${encodeURIComponent(modelName)}`, weights);
+  const { models: [{ id: modelId }] } = await ok(alice, `/api/models?name=${encodeURIComponent(modelName)}`, modelUpload(weights));
   const { room: modelSetup } = await ok(alice, '/api/rooms', { color: 'red', aiLevel: 'rookie', modelId });
   const { room: model } = await ok(alice, `${roomRoute(modelSetup.code)}/controller`, { kind: 'model', modelId, version: modelSetup.version });
   await ok(alice, `${roomRoute(model.code)}/resign`, {});

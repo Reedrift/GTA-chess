@@ -16,11 +16,11 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 640m
+    mem_limit: 2g
     cpus: "1.0"
     pids_limit: 128
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m,uid=1000,gid=1000
+      - /tmp:rw,noexec,nosuid,size=640m,uid=1000,gid=1000
     env_file:
       - .env
     volumes:

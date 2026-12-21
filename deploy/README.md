@@ -21,6 +21,7 @@
 - `CHESS_PUBLIC_ORIGIN`：站点的 HTTPS 域名（生产模式必填）。
 - `CHESS_SMTP_URL` 与 `CHESS_MAIL_FROM`：用于发送注册验证码邮件（URL 中的特殊字符需先做 URL 编码）。
 - `CHESS_MODEL_PYTHON`：已安装 `requirements-xiaozu.txt`（NumPy）的 Python 3.12+ 路径。
+- `CHESS_MODEL_RATING=1`：启用 Rating 试运行。需配置 Pikafish；默认关闭并使用现有打榜。试算样本只在本地预览展示。
 - `CHESS_PIKAFISH`、`CHESS_PIKAFISH_NNUE`、`CHESS_PIKAFISH_THREADS`、`CHESS_PIKAFISH_HASH`：可选 Pikafish 引擎路径及资源上限。
 - 默认音效路径（`CHESS_DEFAULT_*_AUDIO`）与展示名（`CHESS_DEFAULT_*_LABEL`）：
   - 未配置对应 `*_AUDIO` 环境变量时，服务会自动查找 `data/default-audio/` 下的同名文件。
@@ -74,9 +75,11 @@ chmod +x /srv/chess/auto-deploy.sh
 
 ## 4. 反向代理、HTTPS 与可选内网穿透
 
-- **Nginx 反向代理**：参考 [`chess.nginx.conf`](chess.nginx.conf)，将 `chess.example.com` 和 `$chess_origin` 改为你的域名与后端地址。模板将 `/api/models` 的请求体放宽至 10,000,000 字节（对应应用层 8 MiB 限制），将 `/api/sounds` 放宽至 `12m`。
+- **Nginx 反向代理**：参考 [`chess.nginx.conf`](chess.nginx.conf)，将 `chess.example.com` 和 `$chess_origin` 改为你的域名与后端地址。模板将 `/api/models` 的请求体放宽至 129 MiB（权重 128 MiB、架构 256 KiB，另留 multipart 开销），将 `/api/sounds` 放宽至 `12m`。
 - **可选 FRP 隧道**：若应用部署在内网机器、由公网 VPS 做 HTTPS 反向代理，可参考 [`frpc.chess.toml`](frpc.chess.toml) 暴露本地 `4317` 端口到反代私网（勿直接向公网暴露该端口），让 Nginx 统一覆写 `X-Real-IP` 并终止 TLS。
 - **裸机 systemd 部署**：若不使用 Docker，可将项目放在 `/opt/chess`，执行 `npm ci --omit=dev`，创建系统用户 `chess`，配置 `/etc/chess/chess.env` 后安装 [`chess.service`](chess.service) 并执行 `systemctl enable --now chess`。
+
+已有部署需要同步实际使用的 Compose 与反代配置：上传路由的请求体上限至少为 129 MiB，容器临时目录须容纳并行上传和推理缓存。仅拉取仓库不会覆盖部署目录外的这些配置。
 
 ## 5. 数据备份
 

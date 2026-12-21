@@ -246,6 +246,9 @@ export function jujutsuHandForSide(room, color, reviewPly = null) {
  */
 export function createFoilCardElement(card, {
   owned = true,
+  showEmblem = !owned,
+  trialCount = 0,
+  freeCost = false,
   statusText = '',
   compact = false,
   hero = false,
@@ -261,10 +264,11 @@ export function createFoilCardElement(card, {
     root.type = 'button';
     root.disabled = disabled;
   }
-  root.className = `jj-card tier-${card.tier}${owned ? ' is-owned' : ' is-locked'}${compact ? ' is-compact' : ''}${hero ? ' is-hero' : ''}${disabled ? ' is-disabled' : ''}`;
+  const showTrialCorner = trialCount > 0;
+  root.className = `jj-card tier-${card.tier}${owned ? ' is-owned' : ' is-locked'}${showTrialCorner ? ' has-trial' : ''}${compact ? ' is-compact' : ''}${hero ? ' is-hero' : ''}${disabled ? ' is-disabled' : ''}`;
   root.classList.toggle('is-hand-locked', locked);
   root.dataset.cardId = card.id;
-  root.title = `${card.character} · ${card.skill}（${tier.label} · ${card.cost} 币）— ${card.description}`;
+  root.title = `${card.character} · ${card.skill}（${tier.label} · ${showTrialCorner ? `体验×${trialCount}` : `${card.cost} 币`}）— ${card.description}`;
 
   const frame = document.createElement('div');
   frame.className = 'jj-card-frame';
@@ -273,7 +277,7 @@ export function createFoilCardElement(card, {
   artWrap.className = 'jj-card-art';
 
   const img = document.createElement('img');
-  img.src = cardImageUrl(card.id, { emblem: !owned });
+  img.src = cardImageUrl(card.id, { emblem: showEmblem });
   img.alt = '';
   img.loading = 'lazy';
   img.decoding = 'async';
@@ -298,8 +302,8 @@ export function createFoilCardElement(card, {
   topBar.append(tierPill);
 
   const costPill = document.createElement('span');
-  costPill.className = 'jj-cost-pill';
-  costPill.textContent = `${card.cost} 币`;
+  costPill.className = `jj-cost-pill${showTrialCorner ? ' is-trial-cost' : ''}`;
+  costPill.textContent = showTrialCorner ? `体验×${trialCount}` : `${card.cost} 币`;
   topBar.append(costPill);
 
   artWrap.append(topBar);
@@ -484,6 +488,33 @@ export function createJujutsuController({
     return new Set(list);
   }
 
+  function trialCardMap() {
+    return getUser()?.economy?.trialCards || {};
+  }
+
+  function trialCountFor(cardId) {
+    if (ownedCardSet().has(cardId)) return 0;
+    return Number(trialCardMap()[cardId] || 0);
+  }
+
+  function maxCopiesForCard(cardId) {
+    if (ownedCardSet().has(cardId)) return Infinity;
+    return trialCountFor(cardId);
+  }
+
+  function sanitizeSetupDeck(list) {
+    const counts = Object.create(null);
+    const out = [];
+    for (const id of list) {
+      if (!CARD_MAP.has(id)) continue;
+      const limit = maxCopiesForCard(id);
+      if (limit <= 0) continue;
+      counts[id] = (counts[id] || 0) + 1;
+      if (counts[id] <= limit) out.push(id);
+    }
+    return out;
+  }
+
   function validSwapPartners(board, color, firstIdx, jj) {
     const out = new Set();
     for (let i = 0; i < 90; i++) {
@@ -619,9 +650,10 @@ export function createJujutsuController({
     else if (card.id === 'todo') prompt = step === 1 ? '点击第 1 枚要换位的己方棋子' : '点击第 2 枚要互换位置的己方棋子';
     else if (card.id === 'megumi') prompt = step === 1 ? '点击 1 枚要瞬移的己方非将帅棋子' : '点击己方半场一处高亮空位完成影遁';
     const textEl = $('jujutsu-target-text');
+    const costLabel = ownedCardSet().has(card.id) ? `${card.cost} 币` : '体验卡';
     if (textEl) textEl.textContent = targeting.shrine
-      ? `${card.skill} · ${card.cost} 币　${prompt}`
-      : `${card.character} · ${card.skill}（${card.cost} 币）：${prompt}`;
+      ? `${card.skill} · ${costLabel}　${prompt}`
+      : `${card.character} · ${card.skill}（${costLabel}）：${prompt}`;
     bar.hidden = false;
   }
 
@@ -646,6 +678,10 @@ export function createJujutsuController({
       if (pawnCount >= 5) return '盘面兵/卒已满 5 枚';
     }
     if (isExpansionCard(card.id) && !expansionPlays(card.id, room.board, myColor, jj).length) return '当前无合法目标';
+    if (!ownedCardSet().has(card.id)) {
+      if (trialCountFor(card.id) <= 0) return '体验卡已用完';
+      return '';
+    }
     const coins = Number(getUser()?.economy?.coins ?? 0);
     if (coins < card.cost) return `偷偷币不足 (${coins}/${card.cost})`;
     return '';
@@ -653,24 +689,23 @@ export function createJujutsuController({
 
   function syncSetupDeck(room) {
     if (!room || room.mode !== 'jujutsu' || !room.myColor) return;
-    const owned = ownedCardSet();
     if (room.code !== setupRoomCode) {
       setupRoomCode = room.code;
       const serverDeck = room.jujutsu?.decks?.[room.myColor] || [];
-      setupDeck = serverDeck.filter(id => owned.has(id) && CARD_MAP.has(id));
+      setupDeck = sanitizeSetupDeck(serverDeck);
     } else {
-      setupDeck = setupDeck.filter(id => owned.has(id) && CARD_MAP.has(id));
+      setupDeck = sanitizeSetupDeck(setupDeck);
     }
   }
 
   function getSelectedDeck() {
-    const owned = ownedCardSet();
-    return setupDeck.filter(id => owned.has(id) && CARD_MAP.has(id));
+    return sanitizeSetupDeck(setupDeck);
   }
 
   function changeSetupCardCount(card, delta) {
     const room = getRoom();
-    if (!room || room.status !== 'setup' || room.ready?.[room.myColor] || !ownedCardSet().has(card.id)) return;
+    const limit = maxCopiesForCard(card.id);
+    if (!room || room.status !== 'setup' || room.ready?.[room.myColor] || limit <= 0) return;
     if (delta < 0) {
       const idx = setupDeck.lastIndexOf(card.id);
       if (idx >= 0) setupDeck.splice(idx, 1);
@@ -682,6 +717,11 @@ export function createJujutsuController({
     const maxSsr = room.jujutsu?.maxSsrPerMatch || 1;
     if (setupDeck.length >= maxDeck) {
       showToast(`每局最多携带 ${maxDeck} 张卡牌，请先取消一张再选`);
+      return;
+    }
+    const currentCount = setupDeck.filter(id => id === card.id).length;
+    if (currentCount >= limit) {
+      showToast(`「${card.character}」当前仅有 ${limit} 张体验卡`);
       return;
     }
     if (card.tier === 'ssr') {
@@ -719,26 +759,31 @@ export function createJujutsuController({
     }
 
     const owned = ownedCardSet();
-    // Sort: owned cards first, unowned (locked) cards after
+    // Sort: owned cards first, then unowned with trial cards, then locked cards
     const orderedCards = [
       ...CARDS.filter(c => owned.has(c.id)),
-      ...CARDS.filter(c => !owned.has(c.id))
+      ...CARDS.filter(c => !owned.has(c.id) && trialCountFor(c.id) > 0),
+      ...CARDS.filter(c => !owned.has(c.id) && trialCountFor(c.id) <= 0)
     ];
-    const layoutKey = orderedCards.map(c => `${c.id}:${owned.has(c.id) ? 1 : 0}`).join(',');
+    const layoutKey = orderedCards.map(c => `${c.id}:${owned.has(c.id) ? 'o' : 't' + trialCountFor(c.id)}`).join(',');
     if (grid.dataset.layoutKey !== layoutKey) {
       grid.dataset.layoutKey = layoutKey;
       grid.textContent = '';
       for (const card of orderedCards) {
         const isOwned = owned.has(card.id);
+        const trials = isOwned ? 0 : trialCountFor(card.id);
+        const usable = isOwned || trials > 0;
         const tile = document.createElement('div');
         tile.className = 'setup-deck-tile';
         tile.dataset.cardId = card.id;
         const el = createFoilCardElement(card, {
-          owned: isOwned,
-          statusText: isOwned ? '未携带' : ''
+          owned: usable,
+          showEmblem: !usable,
+          trialCount: trials,
+          statusText: isOwned ? '未携带' : trials > 0 ? `体验 ×${trials}` : ''
         });
         tile.append(el);
-        if (isOwned) {
+        if (usable) {
           const controls = document.createElement('div');
           controls.className = 'setup-deck-quantity';
           const adjust = (delta, label, action) => {
@@ -763,14 +808,19 @@ export function createJujutsuController({
     for (const tile of grid.children) {
       const cid = tile.dataset.cardId;
       const card = CARD_MAP.get(cid);
-      if (!card || !owned.has(cid)) continue;
+      const isOwned = owned.has(cid);
+      const trials = isOwned ? 0 : trialCountFor(cid);
+      if (!card || (!isOwned && trials <= 0)) continue;
       const count = activeDeck.filter(id => id === cid).length;
       const el = tile.firstElementChild;
       el.classList.toggle('is-deck-picked', count > 0);
-      el.querySelector('.jj-card-status').textContent = count ? `已携带 ×${count}` : '未携带';
+      el.querySelector('.jj-card-status').textContent = isOwned
+        ? (count ? `已携带 ×${count}` : '未携带')
+        : (count ? `体验携带 ${count}/${trials}` : `体验 ×${trials}`);
       tile.querySelector('.setup-deck-quantity-value').textContent = String(count);
       tile.querySelector('[data-adjust="remove"]').disabled = myReady || count === 0;
       tile.querySelector('[data-adjust="add"]').disabled = myReady || activeDeck.length >= maxDeck
+        || (!isOwned && count >= trials)
         || (card.tier === 'ssr' && ssrCount >= maxSsr);
     }
   }
@@ -802,8 +852,12 @@ export function createJujutsuController({
   }
 
   function renderHandRow(grid, entries, room, color, interactive, isReview) {
+    const owned = interactive ? ownedCardSet() : null;
     const key = JSON.stringify([room.code, color, interactive, isReview,
-      entries.map(({ card, source, starterSlot, state }) => [card.id, source, starterSlot, state])]);
+      entries.map(({ card, source, starterSlot, state }) => [
+        card.id, source, starterSlot, state,
+        interactive ? (owned.has(card.id) ? 'o' : `t${trialCountFor(card.id)}`) : ''
+      ])]);
     const status = ({ card, source, state }) => {
       const prefix = source === 'reinforcement' ? '补充牌 · ' : '';
       if (state === 'played') return prefix + '已打出';
@@ -811,7 +865,8 @@ export function createJujutsuController({
       if (state === 'locked') return '';
       if (state === 'limit') return prefix + '特级额度已用';
       if (!interactive) return prefix + (isReview ? '回放只读' : '未打出');
-      return prefix + (cardDisabledReason({ card, source, state }, room) || (card.consumesTurn ? '占回合 · 点击打出' : '瞬发 · 点击打出'));
+      const trialPrefix = !owned.has(card.id) && trialCountFor(card.id) > 0 ? '体验 · ' : '';
+      return prefix + (cardDisabledReason({ card, source, state }, room) || (trialPrefix + (card.consumesTurn ? '占回合 · 点击打出' : '瞬发 · 点击打出')));
     };
 
     if (grid.dataset.layoutKey !== key) {
@@ -826,10 +881,14 @@ export function createJujutsuController({
       }
       for (const entry of entries) {
         const playable = interactive && entry.state === 'ready';
+        const isTrialCard = interactive && !owned.has(entry.card.id);
+        const trials = isTrialCard ? trialCountFor(entry.card.id) : 0;
         const el = createFoilCardElement(entry.card, {
           statusText: status(entry),
           interactive: playable,
           locked: entry.state === 'locked',
+          freeCost: isTrialCard,
+          trialCount: trials,
           onClick: playable ? () => handlePickCardFromModal(entry) : null
         });
         el.classList.toggle('is-spent', ['played', 'sealed', 'limit'].includes(entry.state));

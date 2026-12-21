@@ -3,11 +3,11 @@ import { existsSync } from 'node:fs';
 import { allLegalMoves, fromUci, playMove, toUci } from './public/rules.js';
 
 export const AI_LEVELS = [
-  { id: 'rookie', name: '三轮霞', subtitle: '有用的三轮 · 入门练手，偶尔漏招', multiPv: 5, depth: 3, movetime: 80, weights: [0.35, 0.25, 0.18, 0.12, 0.1], minDelayMs: 360, pieceFont: 'yuanti' },
-  { id: 'park', name: '东堂葵', subtitle: '53 万智商 · 不义游戏，攻防有章法', multiPv: 2, depth: 6, movetime: 160, weights: [0.72, 0.28], maxDropCp: 75, minDelayMs: 420, pieceFont: 'fangsong' },
-  { id: 'dorm', name: '夏油杰', subtitle: '咒灵操术 · 子力调度老辣', multiPv: 2, depth: 9, movetime: 300, weights: [0.85, 0.15], maxDropCp: 35, minDelayMs: 450, pieceFont: 'kaiti' },
-  { id: 'provincial', name: '五条悟', subtitle: '会赢的 · 六眼算透十二步', multiPv: 1, depth: 13, movetime: 650, weights: [1], minDelayMs: 480, pieceFont: 'lishu' },
-  { id: 'master', name: '魔虚罗', subtitle: '已适应你的臭棋 · 全力算杀', multiPv: 1, depth: 0, movetime: 1200, weights: [1], minDelayMs: 500, pieceFont: 'xingkai' }
+  { id: 'rookie', name: '三轮霞', subtitle: '正常对弈', multiPv: 5, depth: 2, movetime: 50, weights: [0.28, 0.24, 0.20, 0.16, 0.12], fallbackNoiseCp: 560, minDelayMs: 360, pieceFont: 'yuanti' },
+  { id: 'park', name: '东堂葵', subtitle: '略有难度', multiPv: 4, depth: 3, movetime: 75, weights: [0.42, 0.28, 0.18, 0.12], maxDropCp: 220, fallbackNoiseCp: 280, minDelayMs: 420, pieceFont: 'fangsong' },
+  { id: 'dorm', name: '夏油杰', subtitle: '很难战胜', multiPv: 3, depth: 4, movetime: 100, weights: [0.55, 0.30, 0.15], maxDropCp: 170, fallbackNoiseCp: 90, minDelayMs: 450, pieceFont: 'kaiti' },
+  { id: 'provincial', name: '五条悟', subtitle: '真人高难挑战', multiPv: 2, depth: 4, movetime: 120, weights: [0.72, 0.28], maxDropCp: 100, fallbackNoiseCp: 45, minDelayMs: 480, pieceFont: 'lishu' },
+  { id: 'master', name: '魔虚罗', subtitle: '模型终极挑战', multiPv: 1, depth: 4, movetime: 120, weights: [1], fallbackNoiseCp: 24, minDelayMs: 500, pieceFont: 'xingkai' }
 ];
 
 const LEVEL_MAP = Object.fromEntries(AI_LEVELS.map(level => [level.id, level]));
@@ -68,9 +68,7 @@ function fallbackMove(board, turn, history, tier) {
     if (!next) continue;
     let score = next.winner === turn ? 99999 : next.winner === 'draw' ? 0 : next.winner ? -99999 : evaluateBoard(next.board, turn);
     if (next.check) score += 25;
-    if (tier.id === 'rookie') score += (Math.random() - 0.5) * 420;
-    else if (tier.id === 'park') score += (Math.random() - 0.5) * 140;
-    else score += (Math.random() - 0.5) * 18;
+    score += (Math.random() - 0.5) * tier.fallbackNoiseCp;
     scored.push({ from: move.from, to: move.to, score });
   }
   scored.sort((a, b) => b.score - a.score);
@@ -270,12 +268,12 @@ export function createEngine({ binaryPath = '', nnuePath = '', threads = 1, maxC
             task.resolve(move);
             return;
           }
-          if (strictPikafish) {
+          if (strictPikafish || task.requirePikafish) {
             task.reject(new Error('Pikafish did not return a legal move'));
             return;
           }
         } catch (error) {
-          if (strictPikafish) {
+          if (strictPikafish || task.requirePikafish) {
             task.reject(error);
             return;
           }
@@ -290,7 +288,7 @@ export function createEngine({ binaryPath = '', nnuePath = '', threads = 1, maxC
     }
   }
 
-  async function chooseMove(board, turn, history, levelId, { priority = 'high' } = {}) {
+  async function chooseMove(board, turn, history, levelId, { priority = 'high', requirePikafish = false } = {}) {
     const tier = getAiLevel(levelId);
     if (!tier) return null;
     const isLow = priority === 'low';
@@ -298,11 +296,11 @@ export function createEngine({ binaryPath = '', nnuePath = '', threads = 1, maxC
       ? lowQueue.length >= Math.max(8, Math.floor(maxQueue / 2))
       : highQueue.length >= maxQueue;
     if (!enabled || closed || queueFull) {
-      if (strictPikafish) throw new Error('Pikafish engine unavailable');
+      if (strictPikafish || requirePikafish) throw new Error('Pikafish engine unavailable');
       return fallbackMove(board, turn, history, tier);
     }
     return new Promise((resolve, reject) => {
-      const task = { board, turn, history, tier, priority: isLow ? 'low' : 'high', resolve, reject };
+      const task = { board, turn, history, tier, requirePikafish, priority: isLow ? 'low' : 'high', resolve, reject };
       if (isLow) lowQueue.push(task);
       else highQueue.push(task);
       pump();

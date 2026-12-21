@@ -10,7 +10,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MODEL_ARCHITECTURE, MODEL_MAX_BYTES } from '../xiaozu-model.mjs';
 import { initialBoard, playMove } from '../public/rules.js';
-import { modelFixture } from './xiaozu-fixture.js';
+import { modelFixture, modelUpload } from './xiaozu-fixture.js';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 
@@ -48,9 +48,10 @@ function client(origin, restoredCookie) {
       const headers = { origin };
       if (cookie) headers.cookie = cookie;
       const binary = Buffer.isBuffer(body);
-      if (body !== undefined) headers['content-type'] = binary ? 'application/octet-stream' : 'application/json';
+      const multipart = body instanceof FormData;
+      if (body !== undefined && !multipart) headers['content-type'] = binary ? 'application/octet-stream' : 'application/json';
       const response = await fetch(origin + route, {
-        method, headers, body: binary || body === undefined ? body : JSON.stringify(body),
+        method, headers, body: binary || multipart || body === undefined ? body : JSON.stringify(body),
         signal: AbortSignal.timeout(3000),
       });
       const setCookie = response.headers.get('set-cookie');
@@ -116,7 +117,7 @@ test('loopback preview guests stay separate, persist settings, and leave the reg
   assert.equal(updated.data.user.pieces.r, 'R');
   assert.notEqual((await second.request('/api/me')).data.user.displayName, profile.displayName);
 
-  const upload = await first.request('/api/models?name=Guest-model', 'POST', await modelFixture());
+  const upload = await first.request('/api/models?name=Guest-model', 'POST', modelUpload(await modelFixture()));
   assert.equal(upload.status, 200);
   const [model] = upload.data.models;
   assert.ok(model?.id);
@@ -181,13 +182,13 @@ test('preview models always use legal moves and remain private to their owner', 
   const url = '/api/models?name=Open-check';
   const invalidZip = Buffer.alloc(64);
   invalidZip.writeUInt32LE(0x04034b50);
-  assert.equal((await owner.request(url, 'POST', invalidZip)).status, 422);
-  assert.equal((await owner.request(url, 'POST', Buffer.from('XQW1'))).status, 422);
-  assert.equal((await owner.request(url, 'POST', Buffer.alloc(MODEL_MAX_BYTES + 1))).status, 413);
+  assert.equal((await owner.request(url, 'POST', modelUpload(invalidZip))).status, 422);
+  assert.equal((await owner.request(url, 'POST', Buffer.from('XQW1'))).status, 415);
+  assert.equal((await owner.request(url, 'POST', modelUpload(Buffer.alloc(MODEL_MAX_BYTES + 1)))).status, 413);
 
-  const uploaded = await owner.request(url, 'POST', await modelFixture());
+  const uploaded = await owner.request(url, 'POST', modelUpload(await modelFixture()));
   assert.equal(uploaded.status, 200);
-  assert.equal(uploaded.data.architecture, MODEL_ARCHITECTURE);
+  assert.equal(uploaded.data.models[0].architecture, MODEL_ARCHITECTURE);
   const input = { color: 'red', aiLevel: 'rookie', modelId: uploaded.data.models[0].id };
   assert.equal((await other.request('/api/rooms', 'POST', input)).status, 404);
   assert.equal((await other.request(`/api/models/${input.modelId}`, 'DELETE')).status, 404);

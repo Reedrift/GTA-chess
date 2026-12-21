@@ -193,20 +193,52 @@
         <button class="tool-button" id="lb-back" type="button"><svg class="icon back-arrow" aria-hidden="true"><use href="#i-arrow"/></svg><span>返回大厅</span></button>
         <h1 class="lb-title" id="leaderboard-heading" tabindex="-1">模型大厅</h1>
         <div class="lb-header-actions">
-          <a class="tool-button lb-doc-link" href="/rules-doc.html#leaderboard" target="_blank" rel="noopener">规则文档</a>
+          <a class="tool-button lb-doc-link" id="lb-rules-link" href="/rules-doc.html#leaderboard" target="_blank" rel="noopener">规则文档</a>
+          <button class="tool-button lb-queue-toggle" id="lb-queue-open" type="button" aria-controls="lb-queue-panel" aria-pressed="false">评测队列</button>
           <button class="tool-button" id="lb-refresh" type="button">刷新</button>
         </div>
       </header>
 
       <div class="lb-active-banner" id="lb-active-banner" hidden>
-        <span>打榜进行中</span>
+        <span id="lb-active-label">打榜进行中</span>
         <button class="button button-primary" id="lb-resume-challenge" type="button">进入观战</button>
       </div>
 
       <p class="form-error" id="lb-error" role="alert" hidden></p>
 
-      <div class="lb-grid">
-        <section class="lb-panel lb-table-panel" aria-label="排行榜列表">
+      <section class="lb-panel lb-queue-panel" id="lb-queue-panel" aria-labelledby="lb-queue-heading" hidden>
+        <header class="lb-section-header">
+          <h2 id="lb-queue-heading" tabindex="-1">评测队列</h2>
+          <div class="lb-queue-usage" aria-label="队列状态">
+            <span class="lb-queue-count" id="lb-queue-usage">名额 — / 5</span>
+            <span class="lb-queue-count" id="lb-queue-running">对弈中 —</span>
+            <span class="lb-queue-count" id="lb-queue-waiting">排队中 —</span>
+          </div>
+        </header>
+        <div class="lb-queue-head" id="lb-queue-head" aria-hidden="true">
+          <span>评测对阵</span><span>比分</span><span>状态</span><span></span>
+        </div>
+        <ul class="lb-list" id="lb-queue-list" role="list"></ul>
+        <p class="lb-empty" id="lb-queue-empty" hidden>暂无评测记录</p>
+          <nav class="lb-pagination" id="lb-queue-pages" aria-label="评测队列分页" hidden>
+            <span class="lb-page-info" id="lb-queue-page-info"></span>
+            <div class="lb-page-buttons">
+              <button class="button button-secondary" id="lb-queue-prev" type="button">上一页</button>
+              <span id="lb-queue-page" aria-live="polite">1 / 1</span>
+              <button class="button button-secondary" id="lb-queue-next" type="button">下一页</button>
+            </div>
+          </nav>
+      </section>
+
+      <div class="lb-grid" id="lb-board-content">
+        <section class="lb-panel lb-table-panel" id="lb-table-panel" aria-labelledby="lb-table-heading">
+          <header class="lb-section-header">
+            <h2 id="lb-table-heading" tabindex="-1">排行榜</h2>
+            <div class="lb-scope-switch" id="lb-scope-switch" role="group" aria-label="榜单展示范围" hidden>
+              <button type="button" class="lb-scope-btn" data-scope="best" aria-pressed="true">按作者</button>
+              <button type="button" class="lb-scope-btn" data-scope="all" aria-pressed="false">全部版本</button>
+            </div>
+          </header>
           <div class="lb-head" id="lb-head" aria-hidden="true">
             <span class="lb-col-num">排名</span>
             <span>模型</span>
@@ -215,10 +247,18 @@
             <span class="lb-col-stat">胜</span>
             <span class="lb-col-stat">和</span>
             <span class="lb-col-stat">负</span>
-            <span class="lb-head-action"></span>
+            <span class="lb-head-action" id="lb-rating-column"></span>
           </div>
           <ul class="lb-list" id="lb-list" role="list"></ul>
           <p class="lb-empty" id="lb-empty" hidden>榜单暂无模型</p>
+          <nav class="lb-pagination" id="lb-board-pages" aria-label="排行榜分页" hidden>
+            <span class="lb-page-info" id="lb-board-page-info"></span>
+            <div class="lb-page-buttons">
+              <button class="button button-secondary" id="lb-board-prev" type="button">上一页</button>
+              <span id="lb-board-page" aria-live="polite">1 / 1</span>
+              <button class="button button-secondary" id="lb-board-next" type="button">下一页</button>
+            </div>
+          </nav>
         </section>
 
         <aside class="lb-sidebar">
@@ -237,19 +277,12 @@
             </div>
             <nav class="lb-doc-links" aria-label="相关文档">
               <a href="/model-doc.html" target="_blank" rel="noopener">模型接口文档</a>
-              <a class="lb-doc-mobile-rule" href="/rules-doc.html#leaderboard" target="_blank" rel="noopener">打榜规则</a>
             </nav>
           </section>
 
-          <section class="lb-panel lb-recent-panel" id="lb-recent-section" aria-label="近期打榜">
-            <h2 class="lb-sub-heading">近期打榜</h2>
-            <ul class="lb-recent-list" id="lb-recent-list" role="list"></ul>
-            <p class="lb-recent-empty" id="lb-recent-empty" hidden>暂无打榜记录</p>
-            <div class="lb-recent-pages" id="lb-recent-pages" hidden>
-              <button class="button button-secondary" id="lb-recent-prev" type="button">上一页</button>
-              <span id="lb-recent-page">1 / 1</span>
-              <button class="button button-secondary" id="lb-recent-next" type="button">下一页</button>
-            </div>
+          <section class="lb-panel lb-rating-panel lb-anchors-panel" id="lb-anchors" aria-labelledby="lb-anchors-heading" hidden>
+            <h2 class="lb-sub-heading" id="lb-anchors-heading">人机标尺</h2>
+            <ul class="lb-rating-list" id="lb-anchor-list"></ul>
           </section>
         </aside>
       </div>
@@ -279,9 +312,10 @@
         <span class="arena-status-pill" id="arena-status">准备中</span>
       </header>
 
+      <p class="arena-rating-detail" id="arena-rating-detail" hidden></p>
       <p class="form-error" id="arena-error" role="alert" hidden></p>
 
-      <section class="lb-panel arena-matrix-panel" aria-label="20 局战况">
+      <section class="lb-panel arena-matrix-panel" id="arena-matrix-panel" aria-label="系列赛战况">
         <div class="arena-matrix-row">
           <span class="arena-matrix-label red" id="arena-red-label">执红</span>
           <div class="arena-matrix-cells" id="arena-games-red"></div>
@@ -426,27 +460,40 @@
 
   <dialog class="dialog models-dialog" id="models-dialog" aria-labelledby="models-heading">
     <div class="dialog-content">
-      <header class="dialog-header"><h2 id="models-heading">我的模型 <span class="settings-count" id="models-count"></span></h2><button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <header class="dialog-header"><h2 id="models-heading">我的模型</h2><div class="model-header-actions"><a class="button button-secondary" href="/model-doc.html" target="_blank" rel="noopener">接口文档</a><button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div></header>
       <form class="model-library" id="model-form">
-        <p class="settings-note" id="model-file-hint">权重文件不超过 10 MB · <a href="/model-doc.html" target="_blank" rel="noopener">模型接口与规范</a></p>
-        <div class="dialog-tabs model-arch-tabs" role="radiogroup" aria-label="选择网络架构">
-          <button id="model-arch-default" type="button" role="radio" aria-checked="true" aria-selected="true">默认架构<span>（Xiaozu-M）</span></button>
-          <button id="model-arch-custom" type="button" role="radio" aria-checked="false" aria-selected="false">自定义架构<span>（JSON + NPZ）</span></button>
-        </div>
         <div class="model-fields">
-          <label class="field">模型名称<input id="model-name" required autocomplete="off" placeholder="最多 20 字"></label>
-          <label class="field" id="model-spec-field" hidden>架构文件（.json）<input id="model-spec-file" type="file" accept=".json,application/json" aria-describedby="model-file-hint"></label>
-          <label class="field">权重文件（.npz）<input id="model-file" type="file" required accept=".npz" aria-describedby="model-file-hint"></label>
-          <div class="model-form-actions">
-            <div class="model-form-status">
-              <p class="form-error" id="models-error" role="alert" hidden></p>
-              <p class="form-message" id="models-message" role="status" hidden></p>
-            </div>
-            <button class="button button-primary" id="model-upload" type="submit">上传模型</button>
+          <div class="model-quota">
+            <div class="model-quota-label"><label for="model-count-progress">模型数量</label><span id="models-count">—</span></div>
+            <progress id="model-count-progress" max="5" value="0"></progress>
           </div>
+          <div class="model-quota">
+            <div class="model-quota-label"><label for="model-storage-progress">存储总量</label><span id="models-storage">—</span></div>
+            <progress id="model-storage-progress" max="1" value="0"></progress>
+          </div>
+          <label class="field">架构文件（.json）<input id="model-spec-file" type="file" accept=".json,application/json" required></label>
+          <label class="field">权重文件（.npz）<input id="model-file" type="file" accept=".npz" required></label>
+          <label class="field">模型名称<input id="model-name" required autocomplete="off" placeholder="最多 20 字"></label>
+          <button class="button button-primary" id="model-upload" type="submit" disabled>上传模型</button>
+        </div>
+        <div class="model-form-status">
+          <p class="form-error" id="models-error" role="alert" hidden></p>
+          <p class="form-message" id="models-message" role="status" hidden></p>
         </div>
       </form>
       <div id="models-list"></div>
+    </div>
+  </dialog>
+
+  <dialog class="dialog" id="model-upload-dialog" aria-labelledby="model-upload-heading">
+    <div class="dialog-content">
+      <header class="dialog-header"><h2 id="model-upload-heading">上传模型</h2></header>
+      <div class="model-upload-body">
+        <p id="model-upload-phase" role="status">正在上传文件</p>
+        <progress id="model-upload-progress" aria-label="上传进度" max="1" value="0"></progress>
+        <div class="model-quota-label"><span id="model-upload-percent">0%</span><span id="model-upload-speed">0 B/s</span></div>
+        <button class="button button-secondary" id="model-upload-cancel" type="button">取消上传</button>
+      </div>
     </div>
   </dialog>
 
@@ -577,11 +624,56 @@
           <strong id="lb-confirm-defender">—</strong>
         </div>
         <p class="lb-confirm-desc" id="lb-confirm-desc"></p>
-        <p class="lb-confirm-note" id="lb-confirm-note" hidden></p>
       </div>
       <div class="lb-confirm-actions">
         <button class="button button-secondary" type="button" data-close-dialog>取消</button>
         <button class="button button-primary" id="lb-confirm-submit" type="button">开始挑战</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="dialog model-detail-dialog" id="model-detail-dialog" aria-labelledby="model-detail-heading">
+    <div class="dialog-content">
+      <header class="dialog-header">
+        <div class="model-detail-title">
+          <h2 id="model-detail-heading">模型详情</h2>
+          <span class="model-detail-sub" id="model-detail-sub"></span>
+        </div>
+        <button class="icon-button close-button" type="button" data-close-dialog aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      </header>
+      <p class="form-error" id="model-detail-error" role="alert" hidden></p>
+      <div class="model-detail-body" id="model-detail-body" hidden>
+        <div class="model-detail-stats">
+          <div class="model-detail-stat">
+            <span>当前 Rating</span>
+            <strong id="model-detail-rating">—</strong>
+          </div>
+          <div class="model-detail-stat">
+            <span>对局战绩</span>
+            <strong id="model-detail-wdl">0胜 0和 0负</strong>
+          </div>
+          <div class="model-detail-stat">
+            <span>参数量</span>
+            <strong id="model-detail-params">—</strong>
+          </div>
+        </div>
+
+        <section class="model-detail-section" aria-label="Rating 变化曲线">
+          <div class="model-detail-section-head">
+            <h3>Rating 曲线</h3>
+            <span class="model-detail-chart-tip" id="model-detail-chart-tip"></span>
+          </div>
+          <div class="model-detail-chart-wrap" id="model-detail-chart"></div>
+        </section>
+
+        <section class="model-detail-section" aria-label="历史评测战绩">
+          <div class="model-detail-section-head">
+            <h3>历史战绩</h3>
+            <span class="model-detail-history-count" id="model-detail-history-count"></span>
+          </div>
+          <ul class="model-detail-history" id="model-detail-history" role="list"></ul>
+          <p class="lb-empty" id="model-detail-empty" hidden>暂无已结算的评测记录</p>
+        </section>
       </div>
     </div>
   </dialog>

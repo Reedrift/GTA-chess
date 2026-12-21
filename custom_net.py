@@ -1,7 +1,7 @@
 """Safe, declarative custom neural network graph validator and NumPy inference engine.
 
 Supports custom Xiangqi policy/value networks defined by a JSON specification
-(`custom-graph-v1`) paired with a float32 `.npz` weight archive (<= 10 MiB).
+(`custom-graph-v1`) paired with a float32 `.npz` weight archive (<= 128 MiB).
 No arbitrary code execution or pickle deserialization is permitted.
 """
 
@@ -21,13 +21,13 @@ from vendor.xiaozu.geometry import NFEAT_CLASSES, NSQ, NTOKENS
 from vendor.xiaozu.np_infer import NumpyAttackFeatures, _gelu
 
 
-MAX_CUSTOM_ARCHIVE = 10 * 1024 * 1024  # 10 MiB
+MAX_CUSTOM_ARCHIVE = 128 * 1024 * 1024
 MAX_SPEC_BYTES = 256 * 1024            # 256 KiB
 MAX_HEADER = 512
 MAX_WEIGHT = 100.0
 MAX_LAYERS = 256
 MAX_TENSORS = 512
-MAX_PARAMETERS = 2_500_000
+MAX_PARAMETERS = 32_000_000
 MAX_ACTIVATION_ELEMENTS = 262_144
 MAX_MACS = 250_000_000
 

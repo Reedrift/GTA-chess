@@ -1,0 +1,343 @@
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { openDatabase } from '../lib/db.mjs';
+import { fail } from '../lib/http.mjs';
+import { createLeaderboardService } from '../lib/leaderboard.mjs';
+import {
+  ANCHORS,
+  createRatingRepository,
+  estimatePlacementRating,
+  initRatingSchema,
+  modelVersionDigest,
+  PLACEMENT_GAMES,
+  placementAnchor,
+  presentRatingSeries,
+  RANKED_GAMES,
+  rankedK,
+  ratingDelta
+} from '../lib/rating.mjs';
+import { allLegalMoves } from '../public/rules.js';
+
+const id = n => n.toString(16).padStart(32, '0');
+const cfg = '{"architecture":"Xiaozu-M"}';
+
+function setup(t) {
+  const store = openDatabase(':memory:', { ratingEnabled: true });
+  const { db } = store;
+  const addUser = db.prepare("INSERT INTO users(id,email,password,display_name) VALUES (?,?,'',?)");
+  const addModel = db.prepare("INSERT INTO models (id,owner,name,weights,created_at,architecture,spec,rating_digest) VALUES (?,?,?,?,0,'Xiaozu-M',?,?)");
+  const makeModel = (user, n, bytes, verified = true) => {
+    const weights = Buffer.from(bytes);
+    const digest = verified ? modelVersionDigest('Xiaozu-M', cfg, weights) : null;
+    addModel.run(id(n), user.id, 'Model ' + n, weights, cfg, digest);
+    return id(n);
+  };
+  const makeUser = (n) => {
+    const user = { id: id(n) };
+    addUser.run(user.id, n + '@example.test', 'Player ' + n);
+    user.model = makeModel(user, n + 100, [n]);
+    return user;
+  };
+  let gate;
+  let invalid = false;
+  const service = createLeaderboardService({
+    store,
+    ratingEnabled: true,
+    auth: { requireUser(user) { if (!user) fail(401, 'Login required'); }, limit() {} },
+    modelRuntime: { async predict(id, load, fen, legal) { if (gate) await gate.promise; return invalid ? 'a0a0' : legal[0]; } },
+    engine: { async chooseMove(board, turn, h, level, options) {
+      assert.equal(options.requirePikafish, true); return allLegalMoves(board, turn)[0];
+    } }
+  });
+  t.after(async () => { service.close(); gate?.resolve(); await delay(30); db.close(); });
+  const request = (user, path = '', body) => {
+    const req = Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []);
+    req.headers = { 'content-type': 'application/json' };
+    req.method = body ? 'POST' : 'GET';
+    return service.handleLeaderboardRoute(req, new URL('/api/leaderboard' + path, 'http://localhost'), user);
+  };
+  const start = async (user, model = user.model) => (await request(user, '/challenges', { challengerModelId: model })).challenge;
+  const enroll = (user, model = user.model) => request(user, '/enroll', { modelId: model });
+  const read = async (user, id) => (await request(user, '/challenges/' + id)).challenge;
+  const finish = async (user, id) => {
+    for (let i = 0; i < 300; i++) {
+      const round = await read(user, id);
+      if (['completed', 'failed'].includes(round.status)) return round;
+      await delay(5);
+    }
+    assert.fail('round did not finish');
+  };
+  return { store, db, makeModel, makeUser, service, request, start, enroll, read, finish,
+    pause() { gate = Promise.withResolvers(); return gate.resolve; },
+    forceInvalid() { invalid = true; }
+  };
+}
+
+function shortSeries(fn) {
+  return async (t) => {
+    const keys = { NODE_ENV: 'test', CHESS_LEADERBOARD_GAMES: '2', CHESS_LEADERBOARD_MAX_PLIES: '6' };
+    const previous = Object.fromEntries(Object.keys(keys).map(key => [key, process.env[key]]));
+    Object.assign(process.env, keys);
+    let context;
+    try { context = setup(t); }
+    finally { for (const [k, v] of Object.entries(previous)) { if (v == null) delete process.env[k]; else process.env[k] = v; } }
+    await fn(context);
+  };
+}
+
+test('rating placement, peer selection, detail curve, withdraw/delete removal, and independent re-uploads', shortSeries(async s => {
+  const a = s.makeUser(1), b = s.makeUser(2);
+  await assert.rejects(s.enroll(a, b.model), { status: 404 });
+  await assert.rejects(s.start(a), { code: 'rating_enrollment_required' });
+  await s.enroll(a); await s.enroll(b);
+  await assert.rejects(s.request(a, '/challenges', { challengerModelId: a.model, defenderModelId: 'ai:park' }), { code: 'rating_automatic_only' });
+
+  // Uploading identical weights counts as a brand-new independent model (allowed to enroll separately, starts at 0/3!)
+  const copy = s.makeModel(a, 201, [1]);
+  await s.enroll(a, copy);
+  assert.equal(s.store.modelList(a.id).models.find(m => m.id === copy).rating.placements, 0);
+
+  const pred = await s.request(a);
+  assert.equal(pred.pagination.total, 0);
+  assert.equal(pred.anchors.length, 5);
+  assert.equal(pred.myModels.find(m => m.id === a.model).rating.placements, 0);
+
+  for (const user of [a, b]) {
+    for (const [idx, opponent] of ['ai:park', 'ai:dorm', 'ai:provincial'].entries()) {
+      const started = await s.start(user);
+      assert.equal(started.defenderId, opponent);
+      assert.equal(started.rating.placement, true);
+      assert.equal(started.rating.challengerChange, null);
+      const result = await s.finish(user, started.id);
+      assert.equal(result.status, 'completed');
+      assert.equal(result.rating.actual, 0.5);
+      assert.equal(result.rating.defenderChange, null);
+      assert.deepEqual(result.games.map(g => g.challengerColor), ['red', 'black']);
+      assert.equal((await s.request(user)).myModels.find(m => m.id === user.model).rating.placements, idx + 1);
+    }
+  }
+  assert.deepEqual((await s.request(a)).entries.map(row => row.modelId).sort(), [a.model, b.model]);
+  assert.equal(s.store.userCard(a.id).rankedCount, 1);
+
+  // Unequal ratings draw -> equal & opposite change since both are in calibration phase
+  s.db.prepare('UPDATE rating_versions SET points = points + 50 WHERE model_id=?').run(b.model);
+  const unblock = s.pause();
+  const live = await s.start(a);
+  assert.equal(live.defenderId, b.model);
+  assert.equal(live.rating.placement, false);
+  assert.equal(s.service.isModelBusy(a.model), true);
+  assert.equal(s.service.isModelBusy(b.model), true);
+  await assert.rejects(s.start(b), { code: 'challenge_in_progress' });
+  await assert.rejects(s.request(b, '/withdraw', { modelId: b.model }), { status: 409 });
+  unblock();
+  const result = await s.finish(a, live.id);
+  assert.equal(result.status, 'completed');
+  assert.ok(result.rating.challengerChange > 0);
+  assert.equal(result.rating.defenderChange, -result.rating.challengerChange);
+
+  // Model Rating detail endpoint returns full curve (3 placement + 1 ranked) & reverse-chronological history
+  const detail = (await s.request(b, `/models/${a.model}/rating`)).model;
+  assert.equal(detail.modelId, a.model);
+  assert.equal(detail.curve.length, 4);
+  assert.equal(detail.history.length, 4);
+  assert.equal(detail.history[0].challengeId, live.id);
+  assert.equal(detail.history[0].placement, false);
+
+  // No 24h peer cooldown: b can immediately rematch a when a is the only eligible peer
+  const repository = createRatingRepository(s.db);
+  assert.equal(repository.match(b.model, b.id).defender.id, a.model);
+  assert.throws(() => repository.settle(live.id, { wins: 0, draws: 2, losses: 0, totalGames: 2, now: Date.now() }), /Invalid Rating settlement/);
+
+  // Withdraw removes model from leaderboard & detail returns 404; re-enrolling same modelId restores it
+  const rated = s.store.modelList(a.id).models.find(row => row.id === a.model).rating;
+  await s.request(a, '/withdraw', { modelId: a.model });
+  assert.equal((await s.request(a)).pagination.total, 1);
+  await assert.rejects(s.request(b, `/models/${a.model}/rating`), { status: 404 });
+  await s.enroll(a);
+  assert.deepEqual(s.store.modelList(a.id).models.find(row => row.id === a.model).rating, rated);
+
+  // Delete removes model from leaderboard while preserving replays; re-uploading identical weights starts fresh at 0/3!
+  s.db.exec('BEGIN IMMEDIATE');
+  s.service.removeModelInTx(a.model);
+  s.store.stmts.deleteModel.run(a.model, a.id);
+  s.db.exec('COMMIT');
+  assert.equal((await s.request(b)).pagination.total, 1);
+  assert.ok(s.store.modelList(a.id).models.every(row => row.id !== a.model));
+  assert.ok(s.store.matchHistory(a.id, null).matches.some(row => row.challengeId === live.id));
+  assert.deepEqual((await s.read(a, live.id)).games, result.games);
+  assert.equal((await s.request(b)).entries[0].rating, Math.round(result.rating.defenderBefore + result.rating.defenderChange));
+
+  const reuploaded = s.makeModel(a, 202, [1]); // Exact same bytes as deleted a.model!
+  await s.enroll(a, reuploaded);
+  assert.equal(s.store.modelList(a.id).models.find(row => row.id === reuploaded).rating.placements, 0);
+  assert.equal(s.store.modelList(a.id).models.find(row => row.id === reuploaded).rating.points, 1500);
+
+  assert.ok(Math.abs(ratingDelta(1500, 1650, 0.45, false) - 3.068) < 0.02);
+  assert.equal(ANCHORS[1].rating, 1500);
+  assert.equal(modelVersionDigest('test', '{"b":2,"a":1}', Buffer.from('x')), modelVersionDigest('test', '{"a":1, "b":2}', Buffer.from('x')));
+}));
+
+test('v2 MLE placement avoids compression and wasted mismatches, and ranked K scales by phase and opponent', () => {
+  const weakR1 = [{ opponent: 'ai:park', opponentRating: 1500, score: 0, games: 16 }];
+  assert.equal(placementAnchor(weakR1).id, 'ai:rookie');
+  const weakR2 = [...weakR1, { opponent: 'ai:rookie', opponentRating: 1100, score: 0.5, games: 16 }];
+  assert.equal(placementAnchor(weakR2).id, 'ai:rookie');
+  const weakFinal = estimatePlacementRating([...weakR2, { opponent: 'ai:rookie', opponentRating: 1100, score: 0.5, games: 16 }]);
+  assert.ok(weakFinal > 1050 && weakFinal < 1160, `expected weak model near ~1100, got ${weakFinal}`);
+
+  const strongFinal = estimatePlacementRating([
+    { opponent: 'ai:park', opponentRating: 1500, score: 14 / 16, games: 16 },
+    { opponent: 'ai:dorm', opponentRating: 1690, score: 7 / 16, games: 16 },
+    { opponent: 'ai:provincial', opponentRating: 1800, score: 6 / 16, games: 16 }
+  ]);
+  assert.ok(strongFinal > 1660 && strongFinal < 1750, `expected strong model near ~1700, got ${strongFinal}`);
+
+  assert.equal(rankedK({ ratedMatches: 0, isAi: false }), 32);
+  assert.equal(rankedK({ ratedMatches: 4, isAi: false }), 32);
+  assert.equal(rankedK({ ratedMatches: 5, isAi: false }), 20);
+  assert.equal(rankedK({ ratedMatches: 0, isAi: true }), 16);
+  assert.equal(rankedK({ ratedMatches: 5, isAi: true }), 12);
+});
+
+test('v2 elastic window, peer variety, AI non-lockout, scopes, and v1 presentation compatibility', shortSeries(async s => {
+  const a = s.makeUser(10), b = s.makeUser(11), c = s.makeUser(12);
+  const a2 = s.makeModel(a, 301, [10, 99]);
+  await s.enroll(a); await s.enroll(a, a2); await s.enroll(b); await s.enroll(c);
+
+  const now = Date.now();
+  const markPlaced = (modelId, points, ratedMatches = 0) => {
+    s.db.prepare('UPDATE rating_versions SET points = ?, placements = 3, rated_matches = ? WHERE model_id = ?')
+      .run(points, ratedMatches, modelId);
+  };
+  markPlaced(a.model, 1500, 0);
+  markPlaced(a2, 1620, 0);
+  markPlaced(b.model, 1750, 5); // gap 250 from a.model -> outside 180, inside extended 320
+  markPlaced(c.model, 2100, 5); // gap 600 -> outside 320
+
+  // Scope 'best' deduplicates user a's two models; scope 'all' shows all 4
+  const bestBoard = await s.request(a, '?scope=best');
+  assert.equal(bestBoard.ratingScope, 'best');
+  assert.equal(bestBoard.entries.length, 3);
+  assert.equal(bestBoard.entries.filter(e => e.ownerId === a.id).length, 1);
+  assert.equal(bestBoard.entries.find(e => e.ownerId === a.id).modelId, a2);
+  const allBoard = await s.request(a, '?scope=all');
+  assert.equal(allBoard.ratingScope, 'all');
+  assert.equal(allBoard.entries.length, 4);
+
+  const repo = createRatingRepository(s.db, { chooseIndex: () => 0 });
+  const m1 = repo.match(a.model, a.id);
+  assert.equal(m1.defender.id, b.model);
+  assert.equal(m1.games, RANKED_GAMES);
+
+  // Settle a (calibrating K=32) vs b (mature K=20)
+  s.db.prepare(`INSERT INTO leaderboard_challenges
+    (id, challenger_id, defender_id, challenger_name, defender_name, challenger_owner, defender_owner,
+     challenger_rank_before, defender_rank_before, total_games, status, seed, created_at, finished_at)
+    VALUES ('000000000000000000000001', ?, ?, 'A', 'B', ?, ?, 0, 0, 20, 'completed', 's', ?, ?)`)
+    .run(a.model, b.model, a.id, b.id, now, now);
+  repo.createSeries('000000000000000000000001', m1);
+  repo.settle('000000000000000000000001', { wins: 10, draws: 0, losses: 10, totalGames: 20, now });
+  const settled = presentRatingSeries(repo.getSeries.get('000000000000000000000001'));
+  assert.ok(settled.challengerChange > 0);
+  assert.ok(Math.abs(settled.defenderChange / settled.challengerChange + 20 / 32) < 1e-6);
+
+  // When a second peer c enters range, avoid back-to-back repeat against b
+  markPlaced(c.model, 1760, 5);
+  const mVar = repo.match(a.model, a.id);
+  assert.equal(mVar.defender.id, c.model, 'avoids immediate rematch when another peer is available');
+
+  // When no peer is in range, AI anchors alternate without locking out
+  markPlaced(c.model, 2400, 5);
+  const ai1 = repo.match(c.model, c.id);
+  assert.equal(ai1.defender.owner, 'system:ai');
+  s.db.prepare(`INSERT INTO leaderboard_challenges
+    (id, challenger_id, defender_id, challenger_name, defender_name, challenger_owner, defender_owner,
+     challenger_rank_before, defender_rank_before, total_games, status, seed, created_at, finished_at)
+    VALUES ('000000000000000000000002', ?, ?, 'C', 'AI', ?, 'system:ai', 0, 0, 20, 'completed', 's', ?, ?)`)
+    .run(c.model, ai1.defender.id, c.id, now + 2000, now + 2000);
+  repo.createSeries('000000000000000000000002', ai1);
+  repo.settle('000000000000000000000002', { wins: 10, draws: 0, losses: 10, totalGames: 20, now: now + 2000 });
+  const ai2 = repo.match(c.model, c.id);
+  assert.equal(ai2.defender.owner, 'system:ai');
+  assert.notEqual(ai2.defender.id, ai1.defender.id);
+
+  // New version starts placement with PLACEMENT_GAMES (16)
+  const d = s.makeUser(13);
+  await s.enroll(d);
+  assert.equal(repo.match(d.model, d.id).games, PLACEMENT_GAMES);
+
+  // Legacy v1 presentation compatibility
+  const legacyPres = presentRatingSeries({
+    rule: 'elo-series-trial-v1',
+    placement: 0,
+    games: null,
+    challenger_before: 1500,
+    defender_before: 1550,
+    defender_version: 'some-version',
+    actual: 0.5,
+    delta: 1.72,
+    defender_delta: null
+  });
+  assert.equal(legacyPres.defenderChange, -1.72);
+}));
+
+test('initRatingSchema safely upgrades a legacy v1 rating database', () => {
+  const store = openDatabase(':memory:', { ratingEnabled: false });
+  const { db } = store;
+  db.exec(`
+    DROP VIEW IF EXISTS rating_board;
+    DROP VIEW IF EXISTS rating_board_unique;
+    DROP TABLE IF EXISTS rating_series;
+    DROP TABLE IF EXISTS rating_versions;
+    INSERT INTO users (id, email, password, display_name) VALUES ('u1', 'u1@t.test', '', 'U1');
+    INSERT INTO models (id, owner, name, weights, created_at, architecture) VALUES ('m1', 'u1', 'M1', X'01', 0, 'Xiaozu-M');
+    CREATE TABLE rating_versions (
+      id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, digest TEXT NOT NULL, model_id TEXT UNIQUE,
+      listed INTEGER NOT NULL DEFAULT 0, points REAL NOT NULL DEFAULT 1500,
+      placements INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0,
+      draws INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0, joined_at INTEGER NOT NULL
+    );
+    CREATE VIEW rating_board AS SELECT 1 AS rank, model_id, points AS rating, wins, draws, losses, owner_id FROM rating_versions;
+    CREATE TABLE rating_series (
+      challenge_id TEXT PRIMARY KEY, rule TEXT NOT NULL, challenger_version TEXT NOT NULL,
+      defender_version TEXT NOT NULL, placement INTEGER NOT NULL,
+      challenger_before REAL NOT NULL, defender_before REAL NOT NULL,
+      actual REAL, delta REAL, settled_at INTEGER
+    );
+    INSERT INTO leaderboard_challenges
+      (id, challenger_id, defender_id, challenger_name, defender_name, challenger_owner, defender_owner,
+       challenger_rank_before, defender_rank_before, total_games, status, seed, created_at, finished_at)
+      VALUES ('legacy000000000000000001', 'm1', 'ai:park', 'M1', 'Park', 'u1', 'system:ai', 0, 0, 20, 'completed', 's', 100, 200);
+    INSERT INTO rating_versions VALUES ('v1', 'u1', 'dig1', 'm1', 1, 1520, 3, 10, 0, 10, 100);
+    INSERT INTO rating_series VALUES ('legacy000000000000000001', 'elo-series-trial-v1', 'v1', 'ai:park', 0, 1500, 1500, 0.5, 0, 200);
+  `);
+  initRatingSchema(db);
+  const ver = db.prepare('SELECT rated_matches FROM rating_versions WHERE id=?').get('v1');
+  assert.equal(ver.rated_matches, 1);
+  const ser = db.prepare('SELECT games, challenger_owner, defender_owner FROM rating_series WHERE challenge_id=?').get('legacy000000000000000001');
+  assert.equal(ser.games, 20);
+  assert.equal(ser.challenger_owner, 'u1');
+  assert.equal(ser.defender_owner, 'system:ai');
+  const uniqueRow = db.prepare('SELECT rank, rating FROM rating_board_unique WHERE model_id=?').get('m1');
+  assert.equal(uniqueRow.rank, 1);
+  assert.equal(uniqueRow.rating, 1520);
+  db.close();
+});
+
+test('failed evaluation releases the slot and changes neither Rating nor placement history', shortSeries(async s => {
+  const player = s.makeUser(3);
+  await s.enroll(player);
+  s.forceInvalid();
+  const rerun = async () => {
+    const first = await s.start(player);
+    const result = await s.finish(player, first.id);
+    assert.equal(result.status, 'failed');
+    assert.equal(first.defenderId, 'ai:park');
+    assert.equal(result.rating.challengerChange, null);
+    assert.equal((await s.request(player)).queue.used, 0);
+    assert.equal(s.store.modelList(player.id).models[0].rating.placements, 0);
+  };
+  await rerun(); await rerun();
+}));

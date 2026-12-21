@@ -9,14 +9,17 @@ import { fileURLToPath } from 'node:url';
 export const MODEL_ARCHITECTURE = 'Xiaozu-M';
 export const CUSTOM_MODEL_ARCHITECTURE = 'custom-graph-v1';
 export const MODEL_PARAMETERS = 1597587;
-export const CUSTOM_MODEL_MAX_PARAMETERS = 2500000;
-export const MODEL_MAX_BYTES = 10 * 1024 * 1024;
+export const CUSTOM_MODEL_MAX_PARAMETERS = 32_000_000;
+export const MODEL_MAX_BYTES = 128 * 1024 * 1024;
+export const MODEL_MAX_COUNT = 5;
+export const MODEL_MAX_STORAGE_BYTES = 300 * 1024 * 1024;
 export const MODEL_SPEC_MAX_BYTES = 256 * 1024;
 
 export function isSupportedArchitecture(architecture) {
   return architecture === MODEL_ARCHITECTURE || architecture === CUSTOM_MODEL_ARCHITECTURE;
 }
 
+const MODEL_CACHE_MAX_BYTES = 256 * 1024 * 1024;
 const script = fileURLToPath(new URL('./xiaozu-worker.py', import.meta.url));
 
 export function modelMoveRoll(seed, ply) {
@@ -99,7 +102,7 @@ export function createModelRuntime({ python = process.env.CHESS_MODEL_PYTHON || 
       specPath = join(dir, `${id}.json`);
       writeFileSync(specPath, spec, { mode: 0o600, flag: 'wx' });
     }
-    return { path, specPath };
+    return { path, specPath, bytes: bytes.length + (spec == null ? 0 : Buffer.byteLength(spec)) };
   }
 
   async function forget(id) {
@@ -114,6 +117,9 @@ export function createModelRuntime({ python = process.env.CHESS_MODEL_PYTHON || 
   }
 
   return {
+    checkFiles(path, specPath) {
+      return submit(() => request({ op: 'check', path, spec_path: specPath }, 8000));
+    },
     check(id, bytes, spec = null) {
       return submit(async () => {
         const entry = write(id, bytes, spec);
@@ -131,10 +137,16 @@ export function createModelRuntime({ python = process.env.CHESS_MODEL_PYTHON || 
     predict(id, load, fen, legal, roll) {
       return submit(async () => {
         if (!files.has(id)) {
-          if (files.size >= 12) await forget(files.keys().next().value);
           const loaded = load();
           const weights = Buffer.isBuffer(loaded) ? loaded : loaded.weights;
           const spec = Buffer.isBuffer(loaded) ? null : loaded.spec ?? null;
+          const size = weights.length + (spec == null ? 0 : Buffer.byteLength(spec));
+          let used = [...files.values()].reduce((sum, file) => sum + file.bytes, 0);
+          while (files.size && (files.size >= 12 || used + size > MODEL_CACHE_MAX_BYTES)) {
+            const oldest = files.keys().next().value;
+            used -= files.get(oldest).bytes;
+            await forget(oldest);
+          }
           files.set(id, write(id, weights, spec));
         }
         const entry = files.get(id);

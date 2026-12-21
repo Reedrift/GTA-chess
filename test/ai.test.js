@@ -9,7 +9,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MODEL_ARCHITECTURE, MODEL_MAX_BYTES, MODEL_PARAMETERS } from '../xiaozu-model.mjs';
 import { initialBoard, playMove } from '../public/rules.js';
-import { modelFixture } from './xiaozu-fixture.js';
+import { modelFixture, modelUpload } from './xiaozu-fixture.js';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const password = 'ai-test-password-17';
@@ -20,9 +20,10 @@ function client(origin) {
     const headers = { origin };
     if (cookie) headers.cookie = cookie;
     const binary = Buffer.isBuffer(body);
-    if (body !== undefined) headers['content-type'] = binary ? 'application/octet-stream' : 'application/json';
+    const multipart = body instanceof FormData;
+    if (body !== undefined && !multipart) headers['content-type'] = binary ? 'application/octet-stream' : 'application/json';
     const response = await fetch(origin + route, {
-      method, headers, body: binary || body === undefined ? body : JSON.stringify(body),
+      method, headers, body: binary || multipart || body === undefined ? body : JSON.stringify(body),
       signal: AbortSignal.timeout(4000)
     });
     const setCookie = response.headers.get('set-cookie');
@@ -158,14 +159,12 @@ test('AI rooms support leveled opponents, spectator view, instant undo, and piec
   assert.equal(opened.turn, 'black');
 
   await t.test('uploaded Xiaozu-M plays legal moves as either color and records results', async () => {
-    const uploaded = await player('/api/models?name=Rookie%20test', 'POST', await modelFixture());
+    const uploaded = await player('/api/models?name=Rookie%20test', 'POST', modelUpload(await modelFixture()));
     assert.equal(uploaded.status, 200);
-    assert.equal(uploaded.data.architecture, MODEL_ARCHITECTURE);
+    assert.equal(uploaded.data.models[0].architecture, MODEL_ARCHITECTURE);
     assert.equal(uploaded.data.maxBytes, MODEL_MAX_BYTES);
-    assert.equal(uploaded.data.maxParameters, MODEL_PARAMETERS);
-    assert.deepEqual(uploaded.data.formats, [
-      { architecture: MODEL_ARCHITECTURE, extension: '.npz', parameters: MODEL_PARAMETERS },
-    ]);
+    assert.equal(uploaded.data.models[0].parameters, MODEL_PARAMETERS);
+    assert.deepEqual(uploaded.data.formats, ['.json', '.npz']);
     const { id: modelId } = uploaded.data.models[0];
     assert.equal((await spectator('/api/rooms', 'POST', { color: 'red', aiLevel: 'rookie', modelId })).status, 404);
     assert.equal((await player('/api/rooms', 'POST', { color: 'red', modelId })).status, 400);

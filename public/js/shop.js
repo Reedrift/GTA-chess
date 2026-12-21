@@ -374,7 +374,7 @@ export function createShopController({
     return cardRulesRequest;
   }
 
-  function openCardDetail(card, { owned, statusText }) {
+  function openCardDetail(card, { owned, showEmblem = !owned, trialCount = 0, freeCost = false, statusText }) {
     const detail = $('shop-card-detail-dialog');
     if (!detail || detail.open) return;
     const tier = CARD_TIERS[card.tier];
@@ -385,7 +385,7 @@ export function createShopController({
     $('shop-card-detail-meta').textContent = [tier.label, card.cost + ' 币', statusText,
       card.consumesTurn ? '占用走棋权' : '不占走棋权'].filter(Boolean).join(' · ');
     description.textContent = card.description;
-    const preview = createFoilCardElement(card, { owned, showDescription: false });
+    const preview = createFoilCardElement(card, { owned, showEmblem, trialCount, freeCost, showDescription: false });
     preview.classList.add('is-shop-card');
     $('shop-card-detail-art').replaceChildren(preview);
     detail.showModal();
@@ -415,6 +415,7 @@ export function createShopController({
     const pitySr = Number(snapshot.gachaPitySr ?? 0);
     const pitySsr = Number(snapshot.gachaPitySsr ?? 0);
     const ownedSet = new Set(snapshot.ownedCards || []);
+    const trialCounts = snapshot.trialCards || {};
     const propCounts = snapshot.props || {};
 
     const srPill = $('gacha-pity-sr');
@@ -441,8 +442,17 @@ export function createShopController({
       cardGrid.textContent = '';
       for (const card of CARDS) {
         const isOwned = ownedSet.has(card.id);
+        const trialCount = isOwned ? 0 : Number(trialCounts[card.id] || 0);
+        const showArt = isOwned || trialCount > 0;
         const el = createShopCard(card, {
-          owned: isOwned
+          owned: showArt,
+          showEmblem: !showArt,
+          trialCount,
+          statusText: isOwned
+            ? '已永久解锁'
+            : trialCount > 0
+              ? `体验卡 ×${trialCount}（解锁后返还 ${trialCount * card.cost} 币）`
+              : '未解锁'
         });
         cardGrid.append(el);
       }
@@ -500,6 +510,8 @@ export function createShopController({
     grid.textContent = '';
 
     let newCards = 0;
+    let trialCardsAdded = 0;
+    let totalRefundCoins = 0;
     let totalPropsAdded = 0;
     for (const item of lastGachaPulls) {
       const wrap = document.createElement('div');
@@ -509,13 +521,29 @@ export function createShopController({
         const card = CARDS.find(c => c.id === item.cardId);
         if (!card) continue;
         newCards += 1;
+        const refundCoins = Number(item.trialRefundCoins || 0);
+        totalRefundCoins += refundCoins;
         const el = createShopCard(card, {
           owned: true,
           compact: !isSingle,
           hero: isSingle,
-          statusText: '新解锁！'
+          statusText: refundCoins > 0 ? `新解锁 · 返 +${refundCoins} 币` : '新解锁'
         });
         el.classList.add('is-new-pull');
+        wrap.append(el);
+      } else if (item.kind === 'trial') {
+        const card = CARDS.find(c => c.id === item.cardId);
+        if (!card) continue;
+        const qty = Number(item.trialCount || 1);
+        trialCardsAdded += qty;
+        const el = createShopCard(card, {
+          owned: true,
+          showEmblem: false,
+          trialCount: qty,
+          compact: !isSingle,
+          hero: isSingle,
+          statusText: ''
+        });
         wrap.append(el);
       } else {
         const prop = PROPS.find(p => p.id === (item.propId || item.prop?.id));
@@ -558,6 +586,8 @@ export function createShopController({
     if (meta) {
       const parts = [];
       if (newCards > 0) parts.push(`获得 ${newCards} 张卡牌`);
+      if (trialCardsAdded > 0) parts.push(`获得 ${trialCardsAdded} 张体验卡`);
+      if (totalRefundCoins > 0) parts.push(`体验卡返还 +${totalRefundCoins} 币`);
       if (totalPropsAdded > 0) parts.push(`获得 ${totalPropsAdded} 件互动道具`);
       parts.push(`余额 ${snapshot?.coins ?? 0} 偷偷币`);
       meta.textContent = parts.join(' · ');
@@ -634,6 +664,7 @@ export function createShopController({
       customEmotes: econ.customEmotes || [],
       emoteOverrides: econ.emoteOverrides || {},
       ownedCards: econ.ownedCards || [],
+      trialCards: econ.trialCards || {},
       props: econ.props || {},
       gachaPitySr: econ.gachaPitySr || 0,
       gachaPitySsr: econ.gachaPitySsr || 0

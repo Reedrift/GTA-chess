@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fromUci, initialBoard, playMove } from '../public/rules.js';
-import { modelFixture } from './xiaozu-fixture.js';
+import { modelFixture, modelUpload } from './xiaozu-fixture.js';
 
 const LEGACY_MODEL_MAGIC = 'XQMLP1\r\n';
 const LEGACY_MODEL_BYTES = LEGACY_MODEL_MAGIC.length + 4 * ((144 + 1) * 128 + (128 + 1) * 64 + (64 + 1) * 180);
@@ -43,9 +43,10 @@ function client(origin) {
     const headers = { origin };
     if (cookie) headers.cookie = cookie;
     const binary = Buffer.isBuffer(body);
-    if (body !== undefined) headers['content-type'] = binary ? 'application/octet-stream' : 'application/json';
+    const multipart = body instanceof FormData;
+    if (body !== undefined && !multipart) headers['content-type'] = binary ? 'application/octet-stream' : 'application/json';
     const response = await fetch(`${origin}${route}`, {
-      method, headers, body: binary || body === undefined ? body : JSON.stringify(body),
+      method, headers, body: binary || multipart || body === undefined ? body : JSON.stringify(body),
       signal: AbortSignal.timeout(3000),
     });
     const setCookie = response.headers.get('set-cookie');
@@ -275,10 +276,9 @@ test('verified accounts can play, customize their pieces, request undo and recon
   await t.test('Xiaozu models have private ownership, paced legal turns, and color-specific results', async () => {
     const url = name => `/api/models?name=${encodeURIComponent(name)}`;
     const save = async (request, name, bytes) => {
-      const response = await ok(request, url(name), post(bytes));
-      assert.equal(response.limit, 10);
-      assert.equal(response.maxBytes, 10_485_760);
-      assert.equal(response.architecture, 'Xiaozu-M');
+      const response = await ok(request, url(name), post(modelUpload(bytes)));
+      assert.equal(response.limit, 5);
+      assert.equal(response.maxBytes, 134_217_728);
       const candidate = response.models.find(model => model.name === name);
       assert.ok(candidate);
       assert.match(candidate.id, /^[a-f0-9]{32}$/);
@@ -291,10 +291,10 @@ test('verified accounts can play, customize their pieces, request undo and recon
     assert.equal((await alice(url('json'), post({}))).status, 415);
     const legacy = Buffer.alloc(LEGACY_MODEL_BYTES);
     legacy.write(LEGACY_MODEL_MAGIC, 'ascii');
-    assert.equal((await alice(url('legacy'), post(legacy))).status, 422);
-    assert.equal((await alice(url('invalid-max'), post(Buffer.alloc(10_485_760)))).status, 422);
+    assert.equal((await alice(url('legacy'), post(legacy))).status, 415);
+    assert.equal((await alice(url('invalid-max'), post(modelUpload(Buffer.alloc(64))))).status, 422);
     assert.equal((await alice(url('名'.repeat(21)), post(good))).status, 400);
-    assert.equal((await alice(url('oversize'), post(Buffer.alloc(10_485_761)))).status, 413);
+    assert.equal((await alice(url('missing-spec'), post(new FormData()))).status, 400);
     const modelId = await save(alice, '棋'.repeat(20), good);
     const modelPath = `/api/models/${modelId}`;
     const rename = name => ({ method: 'PATCH', body: { name } });
@@ -311,10 +311,10 @@ test('verified accounts can play, customize their pieces, request undo and recon
     assert.equal((await alice(modelPath, rename('已删除'))).status, 404);
     const redModel = await save(alice, 'Red opening', good);
     let spare;
-    for (let i = 1; i <= 9; i++) spare = await save(alice, `Spare ${i}`, good);
-    assert.equal((await alice(url('Eleventh'), post(good))).status, 409);
+    for (let i = 1; i <= 4; i++) spare = await save(alice, `Spare ${i}`, good);
+    assert.equal((await alice(url('Sixth'), post(modelUpload(good)))).status, 409);
     const reduced = await ok(alice, `/api/models/${spare}`, { method: 'DELETE' });
-    assert.equal(reduced.models.length, 9);
+    assert.equal(reduced.models.length, 4);
     await save(alice, 'Replacement', good);
     const blackModel = await save(bob, 'Black model', good);
     assert.deepEqual((await ok(bob, '/api/models')).models.map(model => model.id), [blackModel]);

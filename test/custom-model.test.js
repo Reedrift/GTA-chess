@@ -83,7 +83,7 @@ function client(origin) {
 }
 
 test('custom JSON + NPZ model uploads, validates, plays AI room, and challenges leaderboard', { timeout: 30000 }, async (t) => {
-  assert.equal(MODEL_MAX_BYTES, 10 * 1024 * 1024);
+  assert.equal(MODEL_MAX_BYTES, 128 * 1024 * 1024);
   const temporaryRoot = await realpath(tmpdir());
   const directory = await mkdtemp(path.join(temporaryRoot, 'chess-custom-model-'));
   const mailPath = path.join(directory, 'mail.log');
@@ -139,7 +139,7 @@ test('custom JSON + NPZ model uploads, validates, plays AI room, and challenges 
   const badForm = new FormData();
   badForm.append('spec', new Blob([JSON.stringify({ version: 99, layers: [], outputs: { policy: 'x' } })], { type: 'application/json' }), 'bad.json');
   badForm.append('weights', new Blob([weights], { type: 'application/octet-stream' }), 'custom.npz');
-  const badRes = await req('/api/models?name=BadModel&architecture=custom', 'POST', badForm);
+  const badRes = await req('/api/models?name=BadModel', 'POST', badForm);
   assert.equal(badRes.status, 422);
   assert.match(badRes.data.error, /校验失败/);
 
@@ -147,7 +147,7 @@ test('custom JSON + NPZ model uploads, validates, plays AI room, and challenges 
   const form = new FormData();
   form.append('spec', new Blob([spec], { type: 'application/json' }), 'custom.json');
   form.append('weights', new Blob([weights], { type: 'application/octet-stream' }), 'custom.npz');
-  const up = await req('/api/models?name=TinyCNN&architecture=custom', 'POST', form);
+  const up = await req('/api/models?name=TinyCNN', 'POST', form);
   assert.equal(up.status, 200, JSON.stringify(up.data));
   const model = up.data.models[0];
   assert.equal(model.name, 'TinyCNN');
