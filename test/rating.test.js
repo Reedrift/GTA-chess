@@ -107,7 +107,7 @@ test('rating placement, peer selection, detail curve, withdraw/delete removal, a
   assert.equal(pred.myModels.find(m => m.id === a.model).rating.placements, 0);
 
   for (const user of [a, b]) {
-    for (const [idx, opponent] of ['ai:park', 'ai:dorm', 'ai:provincial'].entries()) {
+    for (const [idx, opponent] of ['ai:park', 'ai:park', 'ai:park'].entries()) {
       const started = await s.start(user);
       assert.equal(started.defenderId, opponent);
       assert.equal(started.rating.placement, true);
@@ -184,17 +184,20 @@ test('rating placement, peer selection, detail curve, withdraw/delete removal, a
 test('v2 MLE placement avoids compression and wasted mismatches, and ranked K scales by phase and opponent', () => {
   const weakR1 = [{ opponent: 'ai:park', opponentRating: 1500, score: 0, games: 16 }];
   assert.equal(placementAnchor(weakR1).id, 'ai:rookie');
-  const weakR2 = [...weakR1, { opponent: 'ai:rookie', opponentRating: 1100, score: 0.5, games: 16 }];
+  const weakR2 = [...weakR1, { opponent: 'ai:rookie', opponentRating: 861, score: 0.5, games: 16 }];
   assert.equal(placementAnchor(weakR2).id, 'ai:rookie');
-  const weakFinal = estimatePlacementRating([...weakR2, { opponent: 'ai:rookie', opponentRating: 1100, score: 0.5, games: 16 }]);
-  assert.ok(weakFinal > 1050 && weakFinal < 1160, `expected weak model near ~1100, got ${weakFinal}`);
+  const weakFinal = estimatePlacementRating([...weakR2, { opponent: 'ai:rookie', opponentRating: 861, score: 0.5, games: 16 }]);
+  assert.ok(weakFinal > 830 && weakFinal < 940, `expected weak model near ~861, got ${weakFinal}`);
 
+  const strongR1 = [{ opponent: 'ai:park', opponentRating: 1500, score: 14 / 16, games: 16 }];
+  assert.equal(placementAnchor(strongR1).id, 'ai:dorm');
+  const strongR2 = [...strongR1, { opponent: 'ai:dorm', opponentRating: 1852, score: 10 / 16, games: 16 }];
+  assert.equal(placementAnchor(strongR2).id, 'ai:provincial');
   const strongFinal = estimatePlacementRating([
-    { opponent: 'ai:park', opponentRating: 1500, score: 14 / 16, games: 16 },
-    { opponent: 'ai:dorm', opponentRating: 1690, score: 7 / 16, games: 16 },
-    { opponent: 'ai:provincial', opponentRating: 1800, score: 6 / 16, games: 16 }
+    ...strongR2,
+    { opponent: 'ai:provincial', opponentRating: 2088, score: 6 / 16, games: 16 }
   ]);
-  assert.ok(strongFinal > 1660 && strongFinal < 1750, `expected strong model near ~1700, got ${strongFinal}`);
+  assert.ok(strongFinal > 1900 && strongFinal < 2010, `expected strong model near ~1955, got ${strongFinal}`);
 
   assert.equal(rankedK({ ratedMatches: 0, isAi: false }), 32);
   assert.equal(rankedK({ ratedMatches: 4, isAi: false }), 32);
