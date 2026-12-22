@@ -1,5 +1,5 @@
 import { CARD_TIERS, CARDS } from './jujutsu-catalog.js';
-import { createFoilCardElement } from './jujutsu.js';
+import { CARD_FLASH_DURATION_MS, createCardFlashStage, createFoilCardElement } from './jujutsu.js';
 import { makePiece, TRAD } from './pieces.js';
 import {
   CARD_TUTORIAL_MAP,
@@ -77,20 +77,17 @@ function playTutorialCardFlash(card) {
   if (!layer || !card) return;
   clearTimeout(flashTimer);
   layer.replaceChildren();
-  const stage = document.createElement('div');
-  stage.className = `jj-totem-stage tier-${card.tier}`;
-  const cardEl = createFoilCardElement(card, {
-    owned: true,
-    showEmblem: false,
-    showDescription: false
+  const stage = createCardFlashStage({
+    cardId: card.id,
+    color: 'red',
+    summary: `红方发动「${card.character} · ${card.skill}」`
   });
-  cardEl.classList.add('jj-totem-card');
-  stage.append(cardEl);
+  if (!stage) return;
   layer.append(stage);
   flashTimer = setTimeout(() => {
     stage.remove();
     flashTimer = null;
-  }, 1500);
+  }, CARD_FLASH_DURATION_MS);
 }
 
 function renderCardSummary() {

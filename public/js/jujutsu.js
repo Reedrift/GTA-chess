@@ -15,6 +15,77 @@ export const PROP_CATEGORIES = Object.freeze({
   aura: '气势'
 });
 
+export const CARD_FLASH_DURATION_MS = 2250;
+
+export function createCardFlashStage(event) {
+  const card = CARD_MAP.get(event.cardId);
+  if (!card) return null;
+
+  // Minecraft Totem of Undying-inspired card launch + radial burst + particle explosion
+  const stage = document.createElement('div');
+  stage.className = `jj-totem-stage tier-${card.tier}`;
+
+  const burst = document.createElement('div');
+  burst.className = 'jj-totem-burst';
+  burst.setAttribute('aria-hidden', 'true');
+
+  const rays = document.createElement('div');
+  rays.className = 'jj-totem-rays';
+  rays.setAttribute('aria-hidden', 'true');
+
+  const ring = document.createElement('div');
+  ring.className = 'jj-totem-ring';
+  ring.setAttribute('aria-hidden', 'true');
+
+  const particles = document.createElement('div');
+  particles.className = 'jj-totem-particles';
+  particles.setAttribute('aria-hidden', 'true');
+  const palettes = {
+    rare: ['#fef08a', '#38bdf8', '#7dd3fc', '#4ade80', '#ffffff'],
+    sr: ['#fef08a', '#c084fc', '#e879f9', '#4ade80', '#ffffff'],
+    ssr: ['#fde047', '#f59e0b', '#34d399', '#38bdf8', '#ffffff']
+  };
+  const colors = palettes[card.tier] || palettes.rare;
+  const count = 24;
+  for (let i = 0; i < count; i++) {
+    const p = document.createElement('span');
+    p.className = 'jj-totem-particle';
+    const deg = (360 / count) * i + ((i * 19) % 15) - 7;
+    const rad = (deg * Math.PI) / 180;
+    const dist = 92 + ((i * 37) % 86);
+    const dx = Math.cos(rad) * dist;
+    const dy = Math.sin(rad) * dist;
+    const sz = 6 + (i % 4) * 3;
+    p.style.setProperty('--dx', `${dx.toFixed(1)}px`);
+    p.style.setProperty('--dy', `${dy.toFixed(1)}px`);
+    p.style.setProperty('--sz', `${sz}px`);
+    p.style.setProperty('--delay', `${(i % 5) * 28}ms`);
+    p.style.setProperty('--pcol', colors[i % colors.length]);
+    particles.append(p);
+  }
+
+  const cardWrap = document.createElement('div');
+  cardWrap.className = 'jj-totem-card-wrap';
+  const cardEl = createFoilCardElement(card, {
+    owned: true,
+    hero: true,
+    statusText: `${side(event.color)}发动`
+  });
+  cardEl.querySelector('img').loading = 'eager';
+  const flashSheen = document.createElement('div');
+  flashSheen.className = 'jj-totem-sheen';
+  flashSheen.setAttribute('aria-hidden', 'true');
+  cardEl.append(flashSheen);
+  cardWrap.append(cardEl);
+
+  const caption = document.createElement('div');
+  caption.className = 'jj-totem-caption';
+  caption.textContent = event.summary || `${side(event.color)}发动「${card.character} · ${card.skill}」`;
+
+  stage.append(burst, rays, ring, particles, cardWrap, caption);
+  return stage;
+}
+
 export function cardImageUrl(cardId, { emblem = false } = {}) {
   return `/assets/cards/${cardId}${emblem ? '?art=emblem' : ''}`;
 }
@@ -1064,9 +1135,9 @@ export function createJujutsuController({
     }
     if (activeFlash?.timer != null) return;
     if (!activeFlash) {
-      const stage = createFlashStage(flashQueue.shift());
+      const stage = createCardFlashStage(flashQueue.shift());
       $('board-jujutsu-flash').append(stage);
-      activeFlash = { stage, remaining: 2250 };
+      activeFlash = { stage, remaining: CARD_FLASH_DURATION_MS };
     }
     activeFlash.stage.classList.remove('is-paused');
     activeFlash.started = performance.now();
@@ -1078,74 +1149,6 @@ export function createJujutsuController({
       afterFlashes = null;
       callback?.();
     }, activeFlash.remaining);
-  }
-
-  function createFlashStage(event) {
-    const card = CARD_MAP.get(event.cardId);
-
-    // Minecraft Totem of Undying-inspired card launch + radial burst + particle explosion
-    const stage = document.createElement('div');
-    stage.className = `jj-totem-stage tier-${card.tier}`;
-
-    const burst = document.createElement('div');
-    burst.className = 'jj-totem-burst';
-    burst.setAttribute('aria-hidden', 'true');
-
-    const rays = document.createElement('div');
-    rays.className = 'jj-totem-rays';
-    rays.setAttribute('aria-hidden', 'true');
-
-    const ring = document.createElement('div');
-    ring.className = 'jj-totem-ring';
-    ring.setAttribute('aria-hidden', 'true');
-
-    const particles = document.createElement('div');
-    particles.className = 'jj-totem-particles';
-    particles.setAttribute('aria-hidden', 'true');
-    const palettes = {
-      rare: ['#fef08a', '#38bdf8', '#7dd3fc', '#4ade80', '#ffffff'],
-      sr: ['#fef08a', '#c084fc', '#e879f9', '#4ade80', '#ffffff'],
-      ssr: ['#fde047', '#f59e0b', '#34d399', '#38bdf8', '#ffffff']
-    };
-    const colors = palettes[card.tier] || palettes.rare;
-    const count = 24;
-    for (let i = 0; i < count; i++) {
-      const p = document.createElement('span');
-      p.className = 'jj-totem-particle';
-      const deg = (360 / count) * i + ((i * 19) % 15) - 7;
-      const rad = (deg * Math.PI) / 180;
-      const dist = 92 + ((i * 37) % 86);
-      const dx = Math.cos(rad) * dist;
-      const dy = Math.sin(rad) * dist;
-      const sz = 6 + (i % 4) * 3;
-      p.style.setProperty('--dx', `${dx.toFixed(1)}px`);
-      p.style.setProperty('--dy', `${dy.toFixed(1)}px`);
-      p.style.setProperty('--sz', `${sz}px`);
-      p.style.setProperty('--delay', `${(i % 5) * 28}ms`);
-      p.style.setProperty('--pcol', colors[i % colors.length]);
-      particles.append(p);
-    }
-
-    const cardWrap = document.createElement('div');
-    cardWrap.className = 'jj-totem-card-wrap';
-    const cardEl = createFoilCardElement(card, {
-      owned: true,
-      hero: true,
-      statusText: `${side(event.color)}发动`
-    });
-    cardEl.querySelector('img').loading = 'eager';
-    const flashSheen = document.createElement('div');
-    flashSheen.className = 'jj-totem-sheen';
-    flashSheen.setAttribute('aria-hidden', 'true');
-    cardEl.append(flashSheen);
-    cardWrap.append(cardEl);
-
-    const caption = document.createElement('div');
-    caption.className = 'jj-totem-caption';
-    caption.textContent = event.summary || `${side(event.color)}发动「${card.character} · ${card.skill}」`;
-
-    stage.append(burst, rays, ring, particles, cardWrap, caption);
-    return stage;
   }
 
   function showUnlockNotice(round, cards) {
