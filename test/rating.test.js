@@ -133,20 +133,28 @@ test('rating placement, peer selection, detail curve, withdraw/delete removal, a
   assert.equal(live.rating.placement, false);
   assert.equal(s.service.isModelBusy(a.model), true);
   assert.equal(s.service.isModelBusy(b.model), true);
-  await assert.rejects(s.start(b), { code: 'challenge_in_progress' });
+  // Challenger a cannot queue a 2nd concurrent evaluation, and b cannot withdraw while mid-match,
+  // but b is NOT blocked by defender protection from queuing their own evaluation!
+  await assert.rejects(s.start(a), { code: 'challenge_in_progress' });
   await assert.rejects(s.request(b, '/withdraw', { modelId: b.model }), { status: 409 });
+  const bQueued = await s.request(b, '/challenges', { challengerModelId: b.model, defenderModelId: a.model });
+  assert.equal(bQueued.challenge.status, 'queued');
   unblock();
   const result = await s.finish(a, live.id);
   assert.equal(result.status, 'completed');
   assert.ok(result.rating.challengerChange > 0);
   assert.equal(result.rating.defenderChange, -result.rating.challengerChange);
+  const bResult = await s.finish(b, bQueued.challenge.id);
+  assert.equal(bResult.status, 'completed');
+  // b's queued rematch settles cleanly against live post-match ratings without optimistic-lock failure
+  assert.ok(Math.abs(bResult.rating.challengerBefore - (result.rating.defenderBefore + result.rating.defenderChange)) < 1e-6);
 
-  // Model Rating detail endpoint returns full curve (3 placement + 1 ranked) & reverse-chronological history
+  // Model Rating detail endpoint returns full curve (3 placement + 2 ranked) & reverse-chronological history
   const detail = (await s.request(b, `/models/${a.model}/rating`)).model;
   assert.equal(detail.modelId, a.model);
-  assert.equal(detail.curve.length, 4);
-  assert.equal(detail.history.length, 4);
-  assert.equal(detail.history[0].challengeId, live.id);
+  assert.equal(detail.curve.length, 5);
+  assert.equal(detail.history.length, 5);
+  assert.equal(detail.history[0].challengeId, bQueued.challenge.id);
   assert.equal(detail.history[0].placement, false);
 
   // No 24h peer cooldown: b can immediately rematch a when a is the only eligible peer
@@ -171,7 +179,7 @@ test('rating placement, peer selection, detail curve, withdraw/delete removal, a
   assert.ok(s.store.modelList(a.id).models.every(row => row.id !== a.model));
   assert.ok(s.store.matchHistory(a.id, null).matches.some(row => row.challengeId === live.id));
   assert.deepEqual((await s.read(a, live.id)).games, result.games);
-  assert.equal((await s.request(b)).entries.find(row => row.modelId === b.model).rating, Math.round(result.rating.defenderBefore + result.rating.defenderChange));
+  assert.equal((await s.request(b)).entries.find(row => row.modelId === b.model).rating, Math.round(bResult.rating.challengerBefore + bResult.rating.challengerChange));
 
   const reuploaded = s.makeModel(a, 202, [1]); // Exact same bytes as deleted a.model!
   await s.enroll(a, reuploaded);
@@ -237,10 +245,10 @@ test('v2 elastic window, peer variety, AI non-lockout, scopes, and v1 presentati
   assert.equal(allBoard.ratingScope, 'all');
   assert.equal(allBoard.entries.length, 9);
 
-  // Constrained manual opponent selection in ranked mode
+  // Free manual opponent selection in ranked mode (no rating-gap cap, no repeat ban, no defender protection)
   const repo = createRatingRepository(s.db, { chooseIndex: () => 0 });
   assert.throws(() => repo.match(a.model, a.id, { defenderModelId: a2 }), { code: 'rating_self_opponent' });
-  assert.throws(() => repo.match(a.model, a.id, { defenderModelId: c.model }), { code: 'rating_gap_too_large' });
+  assert.equal(repo.match(a.model, a.id, { defenderModelId: c.model }).defender.id, c.model);
   assert.equal(repo.match(a.model, a.id, { defenderModelId: b.model }).defender.id, b.model);
   assert.equal(repo.match(a.model, a.id, { defenderModelId: 'ai:master' }).defender.id, 'ai:master');
 
@@ -260,7 +268,8 @@ test('v2 elastic window, peer variety, AI non-lockout, scopes, and v1 presentati
   assert.ok(settled.challengerChange > 0);
   assert.ok(Math.abs(settled.defenderChange / settled.challengerChange + 150 / 240) < 1e-6);
   assert.equal(repo.lastOpponentModelId(a.model), b.model);
-  assert.throws(() => repo.match(a.model, a.id, { defenderModelId: b.model }), { code: 'rating_repeat_opponent' });
+  // Back-to-back manual rematch against the same opponent is freely allowed
+  assert.equal(repo.match(a.model, a.id, { defenderModelId: b.model }).defender.id, b.model);
 
   // When a second peer c enters range, avoid back-to-back repeat against b
   markPlaced(c.model, 1810, 5);

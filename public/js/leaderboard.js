@@ -481,11 +481,7 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
         actionCell.append(audioElement('strong', 'lb-rating-value', String(entry.rating)));
         const placed = Boolean(currentModel?.rating?.enrolled && currentModel.rating.placements >= currentModel.rating.total);
         if (placed) {
-          const maxGap = data.maxSelectGap ?? 480;
-          const isRepeat = currentModel.rating.lastOpponentId === entry.modelId;
-          const gapTooLarge = !entry.isAi && currentModel.rating.points != null
-            && Math.abs(entry.rating - currentModel.rating.points) > maxGap;
-          const canPick = !entry.isMine && !isRepeat && !gapTooLarge;
+          const canPick = !entry.isMine;
           const btn = audioElement(
             'button',
             canPick ? 'button button-secondary lb-pick-btn' : 'button button-secondary lb-pick-btn lb-challenge-disabled',
@@ -496,11 +492,7 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
           if (canPick && (active || full)) {
             btn.title = active ? '请等待当前评测结束' : '评测队列已满';
           } else if (!canPick) {
-            btn.title = entry.isMine
-              ? '不能挑战自己账号下的模型'
-              : isRepeat
-                ? '不能连续两轮重复挑战同一对手'
-                : `仅可自选分差不超过 ${maxGap} 分的玩家模型（内置人机不限）`;
+            btn.title = '不能挑战自己账号下的模型';
           } else {
             btn.title = `指定挑战 ${entry.modelName}（计入 Rating）`;
             btn.addEventListener('click', () => promptChallenge(currentModel, entry));
