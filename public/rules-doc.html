@@ -208,11 +208,11 @@
       <h3>核心算分公式</h3>
       <p>每局胜记 2 分、和记 1 分、负记 0 分，单轮共 $N$ 局（定级 $N = 16$、排位 $N = 20$，红黑各半）。排位赛结束后，根据实际得分率 $S_A$ 与赛前预期得分率 $E_A$ 更新双方 Rating：</p>
       <div class="math-block">
-        $$S_A = \frac{2W + D}{2N}, \qquad E_A = \frac{1}{1 + 10^{(R_B - R_A)/400}}, \qquad \Delta R_A = K \cdot (S_A - E_A)$$
+        $$S_A = \frac{2W + D}{2N}, \qquad E_A = \frac{1}{1 + 10^{(R_B - R_A)/600}}, \qquad \Delta R_A = K \cdot (S_A - E_A)$$
       </div>
-      <p>定级阶段不采用逐轮加减，而是每完成一轮便用全部已打定级战绩做<strong>正则化 Bradley-Terry / Elo 联合极大似然估分</strong>（叠加等价于 2 局对 1500 的虚拟和棋先验，防止全胜或全负发散），求满足下式的唯一解 $R$：</p>
+      <p>定级阶段不采用逐轮加减，而是每完成一轮便用全部已打定级战绩做<strong>正则化 Bradley-Terry / Elo 联合极大似然估分</strong>（叠加等价于 2 局对 1500 的虚拟和棋先验，防止全胜或全负发散；标尺刻度取 $S = 600$ 以便充分拉开模型分差），求满足下式的唯一解 $R$：</p>
       <div class="math-block">
-        $$\sum_{i}\!\left(s_i - n_i \cdot \frac{1}{1 + 10^{(R_i - R)/400}}\right) + 2\!\left(0.5 - \frac{1}{1 + 10^{(1500 - R)/400}}\right) = 0$$
+        $$\sum_{i}\!\left(s_i - n_i \cdot \frac{1}{1 + 10^{(R_i - R)/600}}\right) + 2\!\left(0.5 - \frac{1}{1 + 10^{(1500 - R)/600}}\right) = 0$$
       </div>
 
       <div class="doc-grid-2">
@@ -221,22 +221,22 @@
           <table class="compact-table">
             <thead><tr><th>内置人机</th><th>固定 Rating</th></tr></thead>
             <tbody>
-              <tr><td>魔虚罗</td><td>2640</td></tr>
-              <tr><td>五条悟</td><td>2148</td></tr>
-              <tr><td>夏油杰</td><td>1852</td></tr>
+              <tr><td>魔虚罗</td><td>2622</td></tr>
+              <tr><td>五条悟</td><td>2248</td></tr>
+              <tr><td>夏油杰</td><td>1863</td></tr>
               <tr><td>东堂葵</td><td>1500</td></tr>
-              <tr><td>三轮霞</td><td>1152</td></tr>
+              <tr><td>三轮霞</td><td>1146</td></tr>
             </tbody>
           </table>
-          <p class="intro" style="margin-top:8px;font-size:.82rem">以东堂葵为 1500 锚点，按约 300 分梯度由校园机 Pikafish 联合 MLE 实测标定（魔虚罗为 10 层搜索终极标尺）。</p>
+          <p class="intro" style="margin-top:8px;font-size:.82rem">以东堂葵为 1500 锚点，在 $S = 600$ 刻度下由校园机 Pikafish 实打 174,160 局联合 MLE 标定，全档标准误均 $\le 5.0$ 分。</p>
         </div>
         <div class="doc-subcard">
-          <h3>排位分段 K 值</h3>
+          <h3>排位分段 K 值（20 局系列赛）</h3>
           <table class="compact-table">
             <thead><tr><th>阶段（按已完成排位轮数）</th><th>对玩家 / 对人机</th></tr></thead>
             <tbody>
-              <tr><td>校准期（第 1–5 轮排位）</td><td>32 / 16</td></tr>
-              <tr><td>稳定期（第 6 轮排位起）</td><td>20 / 12</td></tr>
+              <tr><td>校准期（第 1–5 轮排位）</td><td>240 / 150</td></tr>
+              <tr><td>稳定期（第 6 轮排位起）</td><td>150 / 90</td></tr>
             </tbody>
           </table>
           <p class="intro" style="margin-top:8px;font-size:.82rem">玩家互打各自按所处阶段 K 值反向增减（同阶段严格零和）；人机标尺分数始终不变。</p>
@@ -249,7 +249,7 @@
           <dd>
             <ul>
               <li>新模型从 1500 起步，共打 <strong>3 轮 × 16 局</strong>（每轮 8 红 8 黑），全部完成后正式入榜。</li>
-              <li>第 1 轮固定对<strong>东堂葵（1500）</strong>；第 2、3 轮根据当前临时联合估分，优先挑选分差 <strong>≤ 350 分</strong>且未打过的最近标尺，若无则复测最接近的标尺，避免悬殊对局浪费算力。</li>
+              <li>第 1 轮固定对<strong>东堂葵（1500）</strong>；第 2、3 轮根据当前临时联合估分，优先挑选分差 <strong>≤ 420 分</strong>且未打过的最近标尺，若无则复测最接近的标尺，避免悬殊对局浪费算力。</li>
             </ul>
           </dd>
         </div>
@@ -258,8 +258,8 @@
           <dd>
             <ul>
               <li>定级后每轮 <strong>20 局</strong>（10 红 10 黑）。可点击「开始评测」由系统自动匹配，也可直接在榜单上点击目标行右侧的<strong>「挑战」</strong>指定对手。</li>
-              <li><strong>系统自动配对</strong>：优先匹配其他账号已定级且空闲的模型——先在分差 <strong>≤ 180 分</strong>内找最接近的至多 3 个不同账号随机抽 1 个；无人符合时放宽至 <strong>≤ 320 分</strong>；仍无合适玩家时由最接近的内置人机标尺兜底。</li>
-              <li><strong>受限自选对手</strong>：仅限完成 3 轮定级后的排位赛；可选<strong>分差 ≤ 320 分的其他账号已定级模型</strong>，或<strong>任意一档内置人机标尺</strong>，且<strong>不可连续两轮重复挑战同一对手</strong>（防刷分）。</li>
+              <li><strong>系统自动配对</strong>：优先匹配其他账号已定级且空闲的模型——先在分差 <strong>≤ 270 分</strong>内找最接近的至多 3 个不同账号随机抽 1 个；无人符合时放宽至 <strong>≤ 480 分</strong>；仍无合适玩家时由最接近的内置人机标尺兜底。</li>
+              <li><strong>受限自选对手</strong>：仅限完成 3 轮定级后的排位赛；可选<strong>分差 ≤ 480 分的其他账号已定级模型</strong>，或<strong>任意一档内置人机标尺</strong>，且<strong>不可连续两轮重复挑战同一对手</strong>（防刷分）。</li>
             </ul>
           </dd>
         </div>
@@ -287,7 +287,7 @@
         </div>
         <div>
           <dt>人机与模型成就</dt>
-          <dd><p>「人机试炼」允许亲自下棋，也允许派出自己上传的模型在房间或模型打榜/定级赛中击败对应档位内置人机；「模型打榜」依据模型上传与评测结果自动判定（其中「榜上有名」在 Rating 模式下完成 3 轮定级入榜即解锁，「越级飞升」在模型评测中击败赛前 Rating 高于己方至少 80 分的对手解锁，「以小博大」要求胜出方参数量严格低于对手的 $\frac{2}{3}$，登上第 1 名即刻永久记录「登峰造极」）。</p></dd>
+          <dd><p>「人机试炼」允许亲自下棋，也允许派出自己上传的模型在房间或模型打榜/定级赛中击败对应档位内置人机；「模型打榜」依据模型上传与评测结果自动判定（其中「榜上有名」在 Rating 模式下完成 3 轮定级入榜即解锁，「越级飞升」在模型评测中击败赛前 Rating 高于己方至少 120 分的对手解锁，「以小博大」要求胜出方参数量严格低于对手的 $\frac{2}{3}$，登上第 1 名即刻永久记录「登峰造极」）。</p></dd>
         </div>
         <div>
           <dt>全满贯专属印章</dt>

@@ -223,15 +223,15 @@
       <table class="example-scores" aria-labelledby="example-policy-title">
         <thead><tr><th scope="col">着法</th><th scope="col">策略编号</th><th scope="col">原始分数</th><th scope="col">落子概率</th></tr></thead>
         <tbody>
-          <tr><th scope="row"><code>a7e7</code></th><td>1642</td><td>−0.5</td><td>1.59%</td></tr>
-          <tr><th scope="row"><code>e9d9</code></th><td>363</td><td>1.5</td><td>86.68%</td></tr>
-          <tr><th scope="row"><code>e9f9</code></th><td>365</td><td>0.5</td><td>11.73%</td></tr>
+          <tr><th scope="row"><code>a7e7</code></th><td>1642</td><td>−0.5</td><td>0.12%</td></tr>
+          <tr><th scope="row"><code>e9d9</code></th><td>363</td><td>1.5</td><td>96.44%</td></tr>
+          <tr><th scope="row"><code>e9f9</code></th><td>365</td><td>0.5</td><td>3.44%</td></tr>
           <tr><th scope="row"><code>e9e8</code></th><td>373</td><td>3.0</td><td>0%（非法）</td></tr>
         </tbody>
       </table>
-      <p><code>e9e8</code> 走完仍然被将军，分数即使最高也会被排除。本站仅在合法着法集合 $\mathcal{L}$ 内按温度 $T = 0.5$ 采样，局面分数不参与选着：</p>
+      <p><code>e9e8</code> 走完仍然被将军，分数即使最高也会被排除。本站仅在合法着法集合 $\mathcal{L}$ 内按温度 $T = 0.3$ 采样，局面分数不参与选着：</p>
       <div class="math-block">
-        $$P(m) = \frac{\exp(z_m / T)}{\sum_{m' \in \mathcal{L}} \exp(z_{m'} / T)}, \qquad T = 0.5$$
+        $$P(m) = \frac{\exp(z_m / T)}{\sum_{m' \in \mathcal{L}} \exp(z_{m'} / T)}, \qquad T = 0.3$$
       </div>
 
       <details class="example-code">
@@ -261,7 +261,7 @@ print("输入形状：", tokens.shape, attacks.shape)
 print("输出形状：", policy.shape, wdl.shape)
 print("合法着法编号：", legal_ids)
 print("合法着法分数：", policy[0, legal_ids].tolist())
-print("落子概率：", (policy[0, legal_ids] / 0.5).softmax(dim=0).tolist())
+print("落子概率：", (policy[0, legal_ids] / 0.3).softmax(dim=0).tolist())
 print("胜、和、负分数：", wdl.tolist())
 # policy.tolist() 可读出全部 8100 项策略分数。</code></pre>
       </details>
@@ -419,7 +419,7 @@ def export_custom_npz(model: torch.nn.Module, out_path: str):
         <li><strong>创建房间：</strong>可让自己的模型执红或执黑对战内置人机、好友，或与自己的另一个模型互搏。</li>
         <li><strong>模型大厅：</strong>报名后由系统自动配对进行定级与排位评测（见<a href="/rules-doc.html#model-rating">模型 Rating 规则</a>）；旧版阶梯打榜见<a href="/rules-doc.html#leaderboard">模型打榜规则</a>。门票 2 偷偷币，胜出退票并另奖 10 币（受每日奖励上限限制），平分或落败不退票。</li>
       </ul>
-      <p>模型只在合法着法中抽取。本站用温度 0.5 把策略分数换成概率，分数越高越容易被选中；局面分数不参与选着。终局与打榜赛制见<a href="/rules-doc.html">对弈与打榜规则</a>。</p>
+      <p>模型只在合法着法中抽取。本站用温度 0.3 把策略分数换成概率，分数越高越容易被选中；局面分数不参与选着。终局与打榜赛制见<a href="/rules-doc.html">对弈与打榜规则</a>。</p>
     </section>
 
     <footer><a href="/">← 返回臭棋篓子杯</a><a href="/rules-doc.html">对弈与打榜规则</a></footer>

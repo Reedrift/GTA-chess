@@ -298,7 +298,7 @@ class Worker:
             return {"move": legal[int(np.argmax(scores))]}
         # Subtract before scaling, in float64, so large finite logits cannot overflow.
         scores = scores.astype(np.float64)
-        weights = np.exp((scores - scores.max()) / 0.5)
+        weights = np.exp((scores - scores.max()) / 0.3)
         cumulative = np.cumsum(weights)
         total = cumulative[-1]
         target = min(roll * total, np.nextafter(total, 0))

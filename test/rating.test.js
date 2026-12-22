@@ -178,7 +178,7 @@ test('rating placement, peer selection, detail curve, withdraw/delete removal, a
   assert.equal(s.store.modelList(a.id).models.find(row => row.id === reuploaded).rating.placements, 0);
   assert.equal(s.store.modelList(a.id).models.find(row => row.id === reuploaded).rating.points, 1500);
 
-  assert.ok(Math.abs(ratingDelta(1500, 1650, 0.45, false) - 3.068) < 0.02);
+  assert.ok(Math.abs(ratingDelta(1500, 1650, 0.45, false) - 13.499) < 0.02);
   assert.equal(ANCHORS[1].rating, 1500);
   assert.equal(modelVersionDigest('test', '{"b":2,"a":1}', Buffer.from('x')), modelVersionDigest('test', '{"a":1, "b":2}', Buffer.from('x')));
 }));
@@ -186,26 +186,26 @@ test('rating placement, peer selection, detail curve, withdraw/delete removal, a
 test('v2 MLE placement avoids compression and wasted mismatches, and ranked K scales by phase and opponent', () => {
   const weakR1 = [{ opponent: 'ai:park', opponentRating: 1500, score: 0, games: 16 }];
   assert.equal(placementAnchor(weakR1).id, 'ai:rookie');
-  const weakR2 = [...weakR1, { opponent: 'ai:rookie', opponentRating: 1152, score: 0.5, games: 16 }];
+  const weakR2 = [...weakR1, { opponent: 'ai:rookie', opponentRating: 1146, score: 0.5, games: 16 }];
   assert.equal(placementAnchor(weakR2).id, 'ai:rookie');
-  const weakFinal = estimatePlacementRating([...weakR2, { opponent: 'ai:rookie', opponentRating: 1152, score: 0.5, games: 16 }]);
-  assert.ok(weakFinal > 1100 && weakFinal < 1210, `expected weak model near ~1152, got ${weakFinal}`);
+  const weakFinal = estimatePlacementRating([...weakR2, { opponent: 'ai:rookie', opponentRating: 1146, score: 0.5, games: 16 }]);
+  assert.ok(weakFinal > 1020 && weakFinal < 1180, `expected weak model near ~1100, got ${weakFinal}`);
 
   const strongR1 = [{ opponent: 'ai:park', opponentRating: 1500, score: 14 / 16, games: 16 }];
   assert.equal(placementAnchor(strongR1).id, 'ai:dorm');
-  const strongR2 = [...strongR1, { opponent: 'ai:dorm', opponentRating: 1852, score: 12 / 16, games: 16 }];
+  const strongR2 = [...strongR1, { opponent: 'ai:dorm', opponentRating: 1863, score: 13 / 16, games: 16 }];
   assert.equal(placementAnchor(strongR2).id, 'ai:provincial');
   const strongFinal = estimatePlacementRating([
     ...strongR2,
-    { opponent: 'ai:provincial', opponentRating: 2148, score: 6 / 16, games: 16 }
+    { opponent: 'ai:provincial', opponentRating: 2248, score: 6 / 16, games: 16 }
   ]);
-  assert.ok(strongFinal > 1960 && strongFinal < 2110, `expected strong model near ~2040, got ${strongFinal}`);
+  assert.ok(strongFinal > 2050 && strongFinal < 2240, `expected strong model near ~2140, got ${strongFinal}`);
 
-  assert.equal(rankedK({ ratedMatches: 0, isAi: false }), 32);
-  assert.equal(rankedK({ ratedMatches: 4, isAi: false }), 32);
-  assert.equal(rankedK({ ratedMatches: 5, isAi: false }), 20);
-  assert.equal(rankedK({ ratedMatches: 0, isAi: true }), 16);
-  assert.equal(rankedK({ ratedMatches: 5, isAi: true }), 12);
+  assert.equal(rankedK({ ratedMatches: 0, isAi: false }), 240);
+  assert.equal(rankedK({ ratedMatches: 4, isAi: false }), 240);
+  assert.equal(rankedK({ ratedMatches: 5, isAi: false }), 150);
+  assert.equal(rankedK({ ratedMatches: 0, isAi: true }), 150);
+  assert.equal(rankedK({ ratedMatches: 5, isAi: true }), 90);
 });
 
 test('v2 elastic window, peer variety, AI non-lockout, scopes, and v1 presentation compatibility', shortSeries(async s => {
@@ -220,8 +220,8 @@ test('v2 elastic window, peer variety, AI non-lockout, scopes, and v1 presentati
   };
   markPlaced(a.model, 1500, 0);
   markPlaced(a2, 1620, 0);
-  markPlaced(b.model, 1750, 5); // gap 250 from a.model -> outside 180, inside extended 320
-  markPlaced(c.model, 2100, 5); // gap 600 -> outside 320
+  markPlaced(b.model, 1850, 5); // gap 350 from a.model -> outside 270, inside extended 480
+  markPlaced(c.model, 2300, 5); // gap 800 -> outside 480
 
   // Default scope is 'all' (all 4 player models + 5 AI anchors); scope 'best' deduplicates user a's two models while keeping all 5 AI anchors
   const defaultBoard = await s.request(a);
@@ -248,7 +248,7 @@ test('v2 elastic window, peer variety, AI non-lockout, scopes, and v1 presentati
   assert.equal(m1.defender.id, b.model);
   assert.equal(m1.games, RANKED_GAMES);
 
-  // Settle a (calibrating K=32) vs b (mature K=20)
+  // Settle a (calibrating K=240) vs b (mature K=150)
   s.db.prepare(`INSERT INTO leaderboard_challenges
     (id, challenger_id, defender_id, challenger_name, defender_name, challenger_owner, defender_owner,
      challenger_rank_before, defender_rank_before, total_games, status, seed, created_at, finished_at)
@@ -258,17 +258,17 @@ test('v2 elastic window, peer variety, AI non-lockout, scopes, and v1 presentati
   repo.settle('000000000000000000000001', { wins: 10, draws: 0, losses: 10, totalGames: 20, now });
   const settled = presentRatingSeries(repo.getSeries.get('000000000000000000000001'));
   assert.ok(settled.challengerChange > 0);
-  assert.ok(Math.abs(settled.defenderChange / settled.challengerChange + 20 / 32) < 1e-6);
+  assert.ok(Math.abs(settled.defenderChange / settled.challengerChange + 150 / 240) < 1e-6);
   assert.equal(repo.lastOpponentModelId(a.model), b.model);
   assert.throws(() => repo.match(a.model, a.id, { defenderModelId: b.model }), { code: 'rating_repeat_opponent' });
 
   // When a second peer c enters range, avoid back-to-back repeat against b
-  markPlaced(c.model, 1760, 5);
+  markPlaced(c.model, 1810, 5);
   const mVar = repo.match(a.model, a.id);
   assert.equal(mVar.defender.id, c.model, 'avoids immediate rematch when another peer is available');
 
   // When no peer is in range, AI anchors alternate without locking out
-  markPlaced(c.model, 2400, 5);
+  markPlaced(c.model, 2900, 5);
   const ai1 = repo.match(c.model, c.id);
   assert.equal(ai1.defender.owner, 'system:ai');
   s.db.prepare(`INSERT INTO leaderboard_challenges
@@ -375,7 +375,7 @@ test('achievements unlock cleanly in Rating mode (placement rank-up, rank 1, 80+
   snap = ach.snapshot('u1');
   assert.ok(snap.unlocked.rank_1, 'surpassing all AI anchors and players unlocks rank_1');
 
-  // Seed completed Rating peer upset (u1 Tiny 500k params beats u2 Huge 1.59M params rated +95 higher!) + AI win
+  // Seed completed Rating peer upset (u1 Tiny 500k params beats u2 Huge 1.59M params rated +135 higher!) + AI win
   db.prepare(`INSERT INTO leaderboard_challenges
     (id, challenger_id, defender_id, challenger_name, defender_name, challenger_owner, defender_owner,
      challenger_rank_before, defender_rank_before, challenger_params, defender_params,
@@ -385,7 +385,7 @@ test('achievements unlock cleanly in Rating mode (placement rank-up, rank 1, 80+
   db.prepare(`INSERT INTO rating_series
     (challenge_id, rule, challenger_version, defender_version, placement, games,
      challenger_owner, defender_owner, challenger_before, defender_before, actual, delta, defender_delta, settled_at)
-    VALUES ('aaaaaaaaaaaaaaaaaaaaaaaa', 'elo-mle-v2', 'v2', 'v1', 0, 20, 'u2', 'u1', 1695, 1600, 0.4, -5, 5, ?)`).run(now);
+    VALUES ('aaaaaaaaaaaaaaaaaaaaaaaa', 'elo-mle-v2', 'v2', 'v1', 0, 20, 'u2', 'u1', 1735, 1600, 0.4, -30, 30, ?)`).run(now);
   db.prepare(`INSERT INTO leaderboard_challenges
     (id, challenger_id, defender_id, challenger_name, defender_name, challenger_owner, defender_owner,
      challenger_rank_before, defender_rank_before, challenger_params, defender_params,

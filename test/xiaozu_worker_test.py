@@ -81,10 +81,10 @@ class WorkerTest(unittest.TestCase):
     def test_sampling_uses_temperature_and_canonical_legal_order(self):
         base = {"op": "predict", "path": str(self.dir / "valid.npz"), "fen": START,
                 "legal": ["b2e2", "a0a1"]}
-        # With logits 0 and 1, the first move's probability at T=0.5 is about 0.1192.
+        # With logits 0 and 1, the first move's probability at T=0.3 is about 0.03445.
         low, high, reordered, zero, edge, *invalid = self.ask(
-            dict(base, roll=0.115), dict(base, roll=0.125),
-            dict(base, legal=list(reversed(base["legal"])), roll=0.115),
+            dict(base, roll=0.030), dict(base, roll=0.040),
+            dict(base, legal=list(reversed(base["legal"])), roll=0.030),
             dict(base, roll=0), dict(base, roll=np.nextafter(1., 0.)),
             *(dict(base, roll=value) for value in (None, True, -0.1, 1, "0.5", float("nan"))),
         )

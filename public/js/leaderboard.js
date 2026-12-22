@@ -481,7 +481,7 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
         actionCell.append(audioElement('strong', 'lb-rating-value', String(entry.rating)));
         const placed = Boolean(currentModel?.rating?.enrolled && currentModel.rating.placements >= currentModel.rating.total);
         if (placed) {
-          const maxGap = data.maxSelectGap ?? 320;
+          const maxGap = data.maxSelectGap ?? 480;
           const isRepeat = currentModel.rating.lastOpponentId === entry.modelId;
           const gapTooLarge = !entry.isAi && currentModel.rating.points != null
             && Math.abs(entry.rating - currentModel.rating.points) > maxGap;
