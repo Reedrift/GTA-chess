@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { createAchievementService } from '../lib/achievements.mjs';
 import { openDatabase } from '../lib/db.mjs';
+import { openSoundStore } from '../sounds.mjs';
 import { fail } from '../lib/http.mjs';
 import { createLeaderboardService } from '../lib/leaderboard.mjs';
 import {
@@ -323,6 +325,56 @@ test('initRatingSchema safely upgrades a legacy v1 rating database', () => {
   const uniqueRow = db.prepare('SELECT rank, rating FROM rating_board_unique WHERE model_id=?').get('m1');
   assert.equal(uniqueRow.rank, 1);
   assert.equal(uniqueRow.rating, 1520);
+  db.close();
+});
+
+test('achievements unlock cleanly in Rating mode (placement rank-up, rank 1, 80+ upset, giant slayer, and AI win)', () => {
+  const store = openDatabase(':memory:', { ratingEnabled: true });
+  const { db } = store;
+  openSoundStore(db);
+  const ach = createAchievementService({ store, ratingEnabled: true });
+  const now = Date.now();
+  db.prepare("INSERT INTO users (id, email, password, display_name) VALUES ('u1', 'u1@t.test', '', 'U1')").run();
+  db.prepare("INSERT INTO users (id, email, password, display_name) VALUES ('u2', 'u2@t.test', '', 'U2')").run();
+  db.prepare("INSERT INTO models (id, owner, name, weights, created_at, architecture, param_count) VALUES ('00000000000000000000000000000001', 'u1', 'Tiny', X'01', 0, 'custom-graph-v1', 500000)").run();
+  db.prepare("INSERT INTO models (id, owner, name, weights, created_at, architecture, param_count) VALUES ('00000000000000000000000000000002', 'u2', 'Huge', X'02', 0, 'Xiaozu-M', 1597587)").run();
+
+  // Before placement completes (2/3)
+  db.prepare("INSERT INTO rating_versions (id, owner_id, digest, model_id, listed, points, placements, rated_matches, joined_at) VALUES ('v1', 'u1', 'd1', '00000000000000000000000000000001', 1, 1520, 2, 0, ?)").run(now);
+  let snap = ach.snapshot('u1');
+  assert.equal(Boolean(snap.unlocked.first_rank_up), false);
+  assert.deepEqual(snap.progress.first_rank_up, { current: 2, target: 3 });
+  assert.match(snap.catalog.find(a => a.id === 'first_rank_up').description, /3 轮定级/);
+
+  // Complete 3/3 placement and lead board -> unlocks first_rank_up & rank_1
+  db.prepare("UPDATE rating_versions SET placements = 3, points = 1650 WHERE id = 'v1'").run();
+  db.prepare("INSERT INTO rating_versions (id, owner_id, digest, model_id, listed, points, placements, rated_matches, joined_at) VALUES ('v2', 'u2', 'd2', '00000000000000000000000000000002', 1, 1600, 3, 0, ?)").run(now);
+  snap = ach.snapshot('u1');
+  assert.ok(snap.unlocked.first_rank_up, 'completing 3 placements unlocks first_rank_up');
+  assert.ok(snap.unlocked.rank_1, 'leading Rating board unlocks rank_1');
+
+  // Seed completed Rating peer upset (u1 Tiny 500k params beats u2 Huge 1.59M params rated +95 higher!) + AI win
+  db.prepare(`INSERT INTO leaderboard_challenges
+    (id, challenger_id, defender_id, challenger_name, defender_name, challenger_owner, defender_owner,
+     challenger_rank_before, defender_rank_before, challenger_params, defender_params,
+     total_games, status, challenger_points, defender_points, succeeded, seed, created_at, finished_at)
+    VALUES ('aaaaaaaaaaaaaaaaaaaaaaaa', '00000000000000000000000000000002', '00000000000000000000000000000001',
+            'Huge', 'Tiny', 'u2', 'u1', 0, 0, 1597587, 500000, 20, 'completed', 16, 24, 0, 's', ?, ?)`).run(now, now);
+  db.prepare(`INSERT INTO rating_series
+    (challenge_id, rule, challenger_version, defender_version, placement, games,
+     challenger_owner, defender_owner, challenger_before, defender_before, actual, delta, defender_delta, settled_at)
+    VALUES ('aaaaaaaaaaaaaaaaaaaaaaaa', 'elo-mle-v2', 'v2', 'v1', 0, 20, 'u2', 'u1', 1695, 1600, 0.4, -5, 5, ?)`).run(now);
+  db.prepare(`INSERT INTO leaderboard_challenges
+    (id, challenger_id, defender_id, challenger_name, defender_name, challenger_owner, defender_owner,
+     challenger_rank_before, defender_rank_before, challenger_params, defender_params,
+     total_games, status, challenger_points, defender_points, succeeded, seed, created_at, finished_at)
+    VALUES ('bbbbbbbbbbbbbbbbbbbbbbbb', '00000000000000000000000000000001', 'ai:park',
+            'Tiny', '东堂葵', 'u1', 'system:ai', 0, 0, 500000, NULL, 16, 'completed', 20, 12, 1, 's', ?, ?)`).run(now, now);
+
+  snap = ach.snapshot('u1');
+  assert.ok(snap.unlocked.giant_slayer, 'smaller defender winning peer Rating match unlocks giant_slayer');
+  assert.ok(snap.unlocked.rank_leap_3, 'winning vs +95 higher-rated opponent unlocks rank_leap_3');
+  assert.ok(snap.unlocked.ai_slayer_model, 'beating AI anchor in Rating placement unlocks ai_slayer_model');
   db.close();
 });
 
