@@ -20,7 +20,7 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
   let detailRequest = 0;
   let section = 'board';
   let boardPage = 1;
-  let boardScope = 'best';
+  let boardScope = 'all';
   let queuePage = 1;
   let queueData = null;
   let queueRequest = 0;
@@ -277,7 +277,7 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
     try {
       const { model } = await api(`/leaderboard/models/${modelId}/rating`);
       if (seq !== detailRequest || !dlg.open) return;
-      setText('model-detail-heading', model.modelName);
+      setText('model-detail-heading', model.modelNo != null ? `${model.modelName} #${model.modelNo}` : model.modelName);
       const subEl = $('model-detail-sub');
       subEl.textContent = '';
       if (model.ownerId && onOpenProfile) {
@@ -354,7 +354,7 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
     if (scopeSwitch) {
       scopeSwitch.hidden = !ratingMode;
       if (ratingMode) {
-        const activeScope = data.ratingScope === 'all' ? 'all' : 'best';
+        const activeScope = data.ratingScope === 'best' ? 'best' : 'all';
         boardScope = activeScope;
         for (const btn of scopeSwitch.querySelectorAll('[data-scope]')) {
           btn.setAttribute('aria-pressed', String(btn.dataset.scope === activeScope));
@@ -477,7 +477,36 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
 
       const actionCell = audioElement('div', 'lb-row-action');
       if (ratingMode) {
+        actionCell.classList.add('lb-row-action-rating');
         actionCell.append(audioElement('strong', 'lb-rating-value', String(entry.rating)));
+        const placed = Boolean(currentModel?.rating?.enrolled && currentModel.rating.placements >= currentModel.rating.total);
+        if (placed) {
+          const maxGap = data.maxSelectGap ?? 320;
+          const isRepeat = currentModel.rating.lastOpponentId === entry.modelId;
+          const gapTooLarge = !entry.isAi && currentModel.rating.points != null
+            && Math.abs(entry.rating - currentModel.rating.points) > maxGap;
+          const canPick = !entry.isMine && !isRepeat && !gapTooLarge;
+          const btn = audioElement(
+            'button',
+            canPick ? 'button button-secondary lb-pick-btn' : 'button button-secondary lb-pick-btn lb-challenge-disabled',
+            '挑战'
+          );
+          btn.type = 'button';
+          btn.disabled = !canPick || submitting || active || full;
+          if (canPick && (active || full)) {
+            btn.title = active ? '请等待当前评测结束' : '评测队列已满';
+          } else if (!canPick) {
+            btn.title = entry.isMine
+              ? '不能挑战自己账号下的模型'
+              : isRepeat
+                ? '不能连续两轮重复挑战同一对手'
+                : `仅可自选分差不超过 ${maxGap} 分的玩家模型（内置人机不限）`;
+          } else {
+            btn.title = `指定挑战 ${entry.modelName}（计入 Rating）`;
+            btn.addEventListener('click', () => promptChallenge(currentModel, entry));
+          }
+          actionCell.append(btn);
+        }
         row.append(rankEl, nameEl, ownerEl, paramEl, winsEl, drawsEl, lossesEl, actionCell);
         return row;
       }
@@ -601,15 +630,18 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
 
   function promptChallenge(challenger, defender) {
     if (submitting || boardData?.activeChallengeId || boardData?.queue?.full) return;
+    const isRatingMode = Boolean(boardData?.ratingRule);
     const isPlacement = !defender && Boolean(challenger.rating && challenger.rating.placements < challenger.rating.total);
-    const total = !defender
-      ? (isPlacement ? (boardData?.placementGames || 16) : (boardData?.rankedGames || boardData?.totalGames || 20))
+    const total = isRatingMode
+      ? (isPlacement ? (boardData?.placementGames || 16) : (boardData?.rankedGames || 20))
       : (boardData?.totalGames || 20);
     const half = Math.floor(total / 2);
     const fee = boardData?.challengeFee ?? 2;
     const winBonus = boardData?.challengeWinBonus ?? 10;
     const defenderBonus = boardData?.challengeDefenderBonus ?? 5;
-    setText('lb-confirm-heading', defender ? '确认挑战' : isPlacement ? `定级评测（第 ${(challenger.rating?.placements || 0) + 1} / ${challenger.rating?.total || 3} 轮）` : '开始排位评测');
+    setText('lb-confirm-heading', defender
+      ? (isRatingMode ? '确认排位挑战' : '确认挑战')
+      : isPlacement ? `定级评测（第 ${(challenger.rating?.placements || 0) + 1} / ${challenger.rating?.total || 3} 轮）` : '开始排位评测');
     if (!defender) {
       pendingChallenge = { challenger };
       setText('lb-confirm-challenger', challenger.name);
@@ -626,7 +658,14 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
     const isMine = Boolean(defender.isMine);
     pendingChallenge = { challenger, targetId, targetName, defenderRank: defender.rank };
     setText('lb-confirm-challenger', challenger.name);
-    setText('lb-confirm-defender', targetName);
+    setText('lb-confirm-defender', isRatingMode && defender.rating != null ? `${targetName}（${defender.rating}）` : targetName);
+    if (isRatingMode) {
+      setText(
+        'lb-confirm-desc',
+        `共 ${total} 局（${half} 红 ${half} 黑），按双方 Rating 差值结算分数${isAi ? '（人机标尺分数不变）' : ''}。门票 ${fee} 偷偷币，奖励按系列赛果发放。`
+      );
+      return dialog('lb-challenge-dialog');
+    }
     const coinRule = isMine
       ? '挑战自己名下的模型，不扣偷偷币，也不发奖励。'
       : `门票 ${fee} 偷偷币。胜出退回门票，另奖励 ${winBonus} 币（受每日奖励限制）；平分或落败损失全部门票${isAi ? '' : `，守擂方最多获 ${defenderBonus} 币赏金`}。`;

@@ -12,7 +12,7 @@ export const MODEL_PARAMETERS = 1597587;
 export const CUSTOM_MODEL_MAX_PARAMETERS = 32_000_000;
 export const MODEL_MAX_BYTES = 128 * 1024 * 1024;
 export const MODEL_MAX_COUNT = 5;
-export const MODEL_MAX_STORAGE_BYTES = 300 * 1024 * 1024;
+export const MODEL_MAX_STORAGE_BYTES = 200 * 1024 * 1024;
 export const MODEL_SPEC_MAX_BYTES = 256 * 1024;
 
 export function isSupportedArchitecture(architecture) {
@@ -72,7 +72,7 @@ export function createModelRuntime({ python = process.env.CHESS_MODEL_PYTHON || 
     return child;
   }
 
-  function request(payload, timeoutMs = 5000) {
+  function request(payload, timeoutMs = 10000) {
     const child = worker ?? start();
     const id = ++serial;
     return new Promise((resolve, reject) => {
@@ -118,7 +118,7 @@ export function createModelRuntime({ python = process.env.CHESS_MODEL_PYTHON || 
 
   return {
     checkFiles(path, specPath) {
-      return submit(() => request({ op: 'check', path, spec_path: specPath }, 8000));
+      return submit(() => request({ op: 'check', path, spec_path: specPath }, 20000));
     },
     check(id, bytes, spec = null) {
       return submit(async () => {
@@ -126,7 +126,7 @@ export function createModelRuntime({ python = process.env.CHESS_MODEL_PYTHON || 
         try {
           return await request(
             { op: 'check', path: entry.path, ...(entry.specPath ? { spec_path: entry.specPath } : {}) },
-            8000
+            20000
           );
         } finally {
           rmSync(entry.path, { force: true });

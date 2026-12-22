@@ -1584,16 +1584,16 @@ test('static card tutorial scenarios cover all 15 cards with legal, verified ste
     for (const step of scenario.steps) {
       if (scenario.cardId === 'inumaki' && step.type === 'opponent_demo') {
         const blackMoves = legalMovesWithJujutsu(state.board, 'black', state.jujutsu);
-        assert.equal(blackMoves.some(m => m.from === sq(4, 2)), false, 'frozen black rook must have no legal moves');
+        assert.equal(blackMoves.some(m => m.from === sq(2, 5)), false, 'frozen black rook must have no legal moves');
       }
       if (scenario.cardId === 'panda' && step.type === 'opponent_demo') {
         const blackMoves = legalMovesWithJujutsu(state.board, 'black', state.jujutsu);
-        assert.equal(blackMoves.some(m => m.to === sq(6, 6)), false, 'shielded red cannon cannot be captured');
+        assert.equal(blackMoves.some(m => m.to === sq(1, 3)), false, 'shielded red rook cannot be captured');
       }
       if (scenario.cardId === 'mechamaru' && step.type === 'opponent_demo') {
-        assert.deepEqual(state.board[sq(5, 3)], { color: 'red', type: 'x' }, 'puppet barrier must stand during black turn');
+        assert.deepEqual(state.board[sq(5, 4)], { color: 'red', type: 'x' }, 'puppet barrier must stand during black turn');
         const blackMoves = legalMovesWithJujutsu(state.board, 'black', state.jujutsu);
-        assert.equal(blackMoves.some(m => m.from === sq(2, 3) && (m.to === sq(5, 3) || m.to === sq(7, 3))), false, 'black rook cannot capture or pass puppet barrier');
+        assert.equal(blackMoves.some(m => m.from === sq(5, 1) && m.to === sq(5, 4)), false, 'black rook cannot capture puppet barrier');
       }
       executeTutorialStep(state, step);
     }
@@ -1602,45 +1602,51 @@ test('static card tutorial scenarios cover all 15 cards with legal, verified ste
     assert.equal(state.cardUsed, true, `${scenario.cardId} must spend the featured card`);
 
     if (scenario.cardId === 'miwa') {
-      assert.equal(state.board[sq(6, 2)], null, 'both rooks vanish on Miwa counter-slash');
-      assert.equal(state.board[sq(3, 2)], null);
+      assert.equal(state.board[sq(3, 4)], null, 'both rook and horse vanish on Miwa counter-slash');
+      assert.equal(state.board[sq(3, 1)], null);
+      assert.deepEqual(state.board[sq(3, 6)], { color: 'red', type: 'r' });
     } else if (scenario.cardId === 'nobara') {
-      assert.deepEqual(state.board[sq(4, 2)], { color: 'black', type: 'r' });
-      assert.deepEqual(state.board[sq(5, 5)], { color: 'red', type: 'r' });
+      assert.deepEqual(state.board[sq(2, 4)], { color: 'black', type: 'n' });
+      assert.deepEqual(state.board[sq(2, 3)], { color: 'red', type: 'n' });
+      assert.equal(legalMovesWithJujutsu(state.board, 'black', state.jujutsu).length, 0, 'nobara puzzle must deliver checkmate');
     } else if (scenario.cardId === 'mai') {
       assert.deepEqual(state.board[sq(5, 4)], { color: 'red', type: 'p' });
-      assert.deepEqual(state.board[sq(0, 5)], { color: 'black', type: 'k' });
+      assert.equal(legalMovesWithJujutsu(state.board, 'black', state.jujutsu).length, 0, 'mai puzzle must deliver checkmate');
     } else if (scenario.cardId === 'nishimiya') {
-      assert.deepEqual(state.board[sq(4, 4)], { color: 'red', type: 'p' });
-      assert.equal(state.board[sq(6, 4)], null);
+      assert.deepEqual(state.board[sq(3, 4)], { color: 'red', type: 'p' });
+      assert.equal(state.board[sq(5, 4)], null);
     } else if (scenario.cardId === 'mechamaru') {
-      assert.equal(state.board[sq(5, 3)], null, 'puppet barrier auto-expires when red turn returns');
+      assert.equal(state.board[sq(5, 4)], null, 'puppet barrier auto-expires when red turn returns');
     } else if (scenario.cardId === 'maki') {
-      assert.deepEqual(state.board[sq(4, 4)], { color: 'red', type: 'n' });
+      assert.deepEqual(state.board[sq(1, 6)], { color: 'red', type: 'n' });
+      assert.equal(legalMovesWithJujutsu(state.board, 'black', state.jujutsu).length, 0, 'maki puzzle must deliver checkmate');
     } else if (scenario.cardId === 'todo') {
       assert.deepEqual(state.board[sq(6, 2)], { color: 'red', type: 'p' });
-      assert.deepEqual(state.board[sq(3, 6)], { color: 'red', type: 'r' });
+      assert.deepEqual(state.board[sq(0, 5)], { color: 'red', type: 'r' });
+      assert.equal(legalMovesWithJujutsu(state.board, 'black', state.jujutsu).length, 0, 'todo puzzle must deliver checkmate');
     } else if (scenario.cardId === 'megumi') {
-      assert.equal(state.board[sq(3, 2)], null);
-      assert.deepEqual(state.board[sq(7, 4)], { color: 'red', type: 'r' });
+      assert.equal(state.board[sq(1, 1)], null);
+      assert.deepEqual(state.board[sq(6, 4)], { color: 'red', type: 'r' });
     } else if (scenario.cardId === 'higuruma') {
-      assert.equal(state.board[sq(4, 4)], null);
-      assert.deepEqual(state.board[sq(7, 4)], { color: 'red', type: 'r' });
-      assert.deepEqual(state.board[sq(6, 3)], { color: 'red', type: 'n' });
-    } else if (scenario.cardId === 'choso') {
-      assert.equal(state.board[sq(7, 4)], null);
-      assert.deepEqual(state.board[sq(4, 4)], { color: 'red', type: 'c' });
-    } else if (scenario.cardId === 'geto') {
-      assert.deepEqual(state.board[sq(4, 2)], { color: 'red', type: 'r' });
-      assert.equal(state.jujutsu.getoUses.red, 1);
-    } else if (scenario.cardId === 'gojo') {
-      assert.equal(state.board[sq(6, 6)], null);
-      assert.deepEqual(state.board[sq(2, 2)], { color: 'red', type: 'r' });
-    } else if (scenario.cardId === 'sukuna') {
       assert.equal(state.board[sq(2, 4)], null);
-      assert.equal(state.board[sq(3, 5)], null);
-      assert.equal(state.board[sq(4, 6)], null);
-      assert.deepEqual(state.board[sq(3, 4)], { color: 'black', type: 'r' }, 'black rook must survive Sukuna shrine');
+      assert.deepEqual(state.board[sq(6, 4)], { color: 'red', type: 'r' });
+      assert.deepEqual(state.board[sq(4, 5)], { color: 'red', type: 'n' });
+    } else if (scenario.cardId === 'choso') {
+      assert.equal(state.board[sq(5, 4)], null);
+      assert.deepEqual(state.board[sq(2, 4)], { color: 'red', type: 'c' });
+    } else if (scenario.cardId === 'geto') {
+      assert.deepEqual(state.board[sq(4, 3)], { color: 'red', type: 'r' });
+      assert.equal(state.jujutsu.getoUses.red, 1);
+      assert.equal(legalMovesWithJujutsu(state.board, 'black', state.jujutsu).length, 0, 'geto puzzle must deliver checkmate');
+    } else if (scenario.cardId === 'gojo') {
+      assert.equal(state.board[sq(5, 6)], null);
+      assert.deepEqual(state.board[sq(1, 6)], { color: 'red', type: 'n' });
+      assert.equal(legalMovesWithJujutsu(state.board, 'black', state.jujutsu).length, 0, 'gojo puzzle must deliver checkmate');
+    } else if (scenario.cardId === 'sukuna') {
+      assert.equal(state.board[sq(1, 4)], null);
+      assert.equal(state.board[sq(2, 4)], null);
+      assert.equal(state.board[sq(2, 5)], null);
+      assert.deepEqual(state.board[sq(1, 5)], { color: 'black', type: 'r' }, 'black rook must survive Sukuna shrine');
     }
   }
 });

@@ -414,7 +414,7 @@ def export_custom_npz(model: torch.nn.Module, out_path: str):
     <section class="doc-section" aria-labelledby="runtime">
       <h2 id="runtime">上传与对弈</h2>
       <p>登录后，打开「模型大厅 → 我的模型」即可上传、重命名、下架或删除模型。模型名称最多 20 个字，重命名会保留排名和战绩；下架只移除榜单名次，模型和历史记录仍会保留。</p>
-      <p>每人最多保存 <strong>5 个模型</strong>，架构与权重合计不超过 <strong>300 MiB</strong>。每次上传都要同时选择 <code>.json</code> 和 <code>.npz</code>。已有 Xiaozu-M 模型仍可使用；重新上传时可下载 <a href="/xiaozu-m-config.json" download>架构 JSON</a>。通过服务端校验与试算后，即可在以下场景使用：</p>
+      <p>每人最多保存 <strong>5 个模型</strong>，架构与权重合计不超过 <strong>200 MiB</strong>（单个模型权重 ≤ 128 MiB）。每次上传都要同时选择 <code>.json</code> 和 <code>.npz</code>。已有 Xiaozu-M 模型仍可使用；重新上传时可下载 <a href="/xiaozu-m-config.json" download>架构 JSON</a>。通过服务端校验与试算后，即可在以下场景使用：</p>
       <ul>
         <li><strong>创建房间：</strong>可让自己的模型执红或执黑对战内置人机、好友，或与自己的另一个模型互搏。</li>
         <li><strong>模型大厅：</strong>报名后由系统自动配对进行定级与排位评测（见<a href="/rules-doc.html#model-rating">模型 Rating 规则</a>）；旧版阶梯打榜见<a href="/rules-doc.html#leaderboard">模型打榜规则</a>。门票 2 偷偷币，胜出退票并另奖 10 币（受每日奖励上限限制），平分或落败不退票。</li>

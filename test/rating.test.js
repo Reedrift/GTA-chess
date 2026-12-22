@@ -94,7 +94,7 @@ test('rating placement, peer selection, detail curve, withdraw/delete removal, a
   await assert.rejects(s.enroll(a, b.model), { status: 404 });
   await assert.rejects(s.start(a), { code: 'rating_enrollment_required' });
   await s.enroll(a); await s.enroll(b);
-  await assert.rejects(s.request(a, '/challenges', { challengerModelId: a.model, defenderModelId: 'ai:park' }), { code: 'rating_automatic_only' });
+  await assert.rejects(s.request(a, '/challenges', { challengerModelId: a.model, defenderModelId: 'ai:park' }), { code: 'rating_placement_auto_only' });
 
   // Uploading identical weights counts as a brand-new independent model (allowed to enroll separately, starts at 0/3!)
   const copy = s.makeModel(a, 201, [1]);
@@ -108,7 +108,7 @@ test('rating placement, peer selection, detail curve, withdraw/delete removal, a
   assert.equal(pred.myModels.find(m => m.id === a.model).rating.placements, 0);
 
   for (const user of [a, b]) {
-    for (const [idx, opponent] of ['ai:park', 'ai:park', 'ai:park'].entries()) {
+    for (const [idx, opponent] of ['ai:park', 'ai:rookie', 'ai:park'].entries()) {
       const started = await s.start(user);
       assert.equal(started.defenderId, opponent);
       assert.equal(started.rating.placement, true);
@@ -186,20 +186,20 @@ test('rating placement, peer selection, detail curve, withdraw/delete removal, a
 test('v2 MLE placement avoids compression and wasted mismatches, and ranked K scales by phase and opponent', () => {
   const weakR1 = [{ opponent: 'ai:park', opponentRating: 1500, score: 0, games: 16 }];
   assert.equal(placementAnchor(weakR1).id, 'ai:rookie');
-  const weakR2 = [...weakR1, { opponent: 'ai:rookie', opponentRating: 861, score: 0.5, games: 16 }];
+  const weakR2 = [...weakR1, { opponent: 'ai:rookie', opponentRating: 1152, score: 0.5, games: 16 }];
   assert.equal(placementAnchor(weakR2).id, 'ai:rookie');
-  const weakFinal = estimatePlacementRating([...weakR2, { opponent: 'ai:rookie', opponentRating: 861, score: 0.5, games: 16 }]);
-  assert.ok(weakFinal > 830 && weakFinal < 940, `expected weak model near ~861, got ${weakFinal}`);
+  const weakFinal = estimatePlacementRating([...weakR2, { opponent: 'ai:rookie', opponentRating: 1152, score: 0.5, games: 16 }]);
+  assert.ok(weakFinal > 1100 && weakFinal < 1210, `expected weak model near ~1152, got ${weakFinal}`);
 
   const strongR1 = [{ opponent: 'ai:park', opponentRating: 1500, score: 14 / 16, games: 16 }];
   assert.equal(placementAnchor(strongR1).id, 'ai:dorm');
-  const strongR2 = [...strongR1, { opponent: 'ai:dorm', opponentRating: 1852, score: 10 / 16, games: 16 }];
+  const strongR2 = [...strongR1, { opponent: 'ai:dorm', opponentRating: 1852, score: 12 / 16, games: 16 }];
   assert.equal(placementAnchor(strongR2).id, 'ai:provincial');
   const strongFinal = estimatePlacementRating([
     ...strongR2,
-    { opponent: 'ai:provincial', opponentRating: 2088, score: 6 / 16, games: 16 }
+    { opponent: 'ai:provincial', opponentRating: 2148, score: 6 / 16, games: 16 }
   ]);
-  assert.ok(strongFinal > 1900 && strongFinal < 2010, `expected strong model near ~1955, got ${strongFinal}`);
+  assert.ok(strongFinal > 1960 && strongFinal < 2110, `expected strong model near ~2040, got ${strongFinal}`);
 
   assert.equal(rankedK({ ratedMatches: 0, isAi: false }), 32);
   assert.equal(rankedK({ ratedMatches: 4, isAi: false }), 32);
@@ -223,7 +223,10 @@ test('v2 elastic window, peer variety, AI non-lockout, scopes, and v1 presentati
   markPlaced(b.model, 1750, 5); // gap 250 from a.model -> outside 180, inside extended 320
   markPlaced(c.model, 2100, 5); // gap 600 -> outside 320
 
-  // Scope 'best' deduplicates user a's two models while keeping all 5 built-in AI anchors; scope 'all' shows all 4 + 5 AIs
+  // Default scope is 'all' (all 4 player models + 5 AI anchors); scope 'best' deduplicates user a's two models while keeping all 5 AI anchors
+  const defaultBoard = await s.request(a);
+  assert.equal(defaultBoard.ratingScope, 'all');
+  assert.equal(defaultBoard.entries.length, 9);
   const bestBoard = await s.request(a, '?scope=best');
   assert.equal(bestBoard.ratingScope, 'best');
   assert.equal(bestBoard.entries.length, 8);
@@ -234,7 +237,13 @@ test('v2 elastic window, peer variety, AI non-lockout, scopes, and v1 presentati
   assert.equal(allBoard.ratingScope, 'all');
   assert.equal(allBoard.entries.length, 9);
 
+  // Constrained manual opponent selection in ranked mode
   const repo = createRatingRepository(s.db, { chooseIndex: () => 0 });
+  assert.throws(() => repo.match(a.model, a.id, { defenderModelId: a2 }), { code: 'rating_self_opponent' });
+  assert.throws(() => repo.match(a.model, a.id, { defenderModelId: c.model }), { code: 'rating_gap_too_large' });
+  assert.equal(repo.match(a.model, a.id, { defenderModelId: b.model }).defender.id, b.model);
+  assert.equal(repo.match(a.model, a.id, { defenderModelId: 'ai:master' }).defender.id, 'ai:master');
+
   const m1 = repo.match(a.model, a.id);
   assert.equal(m1.defender.id, b.model);
   assert.equal(m1.games, RANKED_GAMES);
@@ -250,6 +259,8 @@ test('v2 elastic window, peer variety, AI non-lockout, scopes, and v1 presentati
   const settled = presentRatingSeries(repo.getSeries.get('000000000000000000000001'));
   assert.ok(settled.challengerChange > 0);
   assert.ok(Math.abs(settled.defenderChange / settled.challengerChange + 20 / 32) < 1e-6);
+  assert.equal(repo.lastOpponentModelId(a.model), b.model);
+  assert.throws(() => repo.match(a.model, a.id, { defenderModelId: b.model }), { code: 'rating_repeat_opponent' });
 
   // When a second peer c enters range, avoid back-to-back repeat against b
   markPlaced(c.model, 1760, 5);
@@ -359,8 +370,8 @@ test('achievements unlock cleanly in Rating mode (placement rank-up, rank 1, 80+
   assert.ok(snap.unlocked.first_rank_up, 'completing 3 placements unlocks first_rank_up');
   assert.equal(Boolean(snap.unlocked.rank_1), false, '1650 is below built-in AI anchors and must not unlock rank_1');
 
-  // Surpassing ai:master (2222) claims overall rank 1 -> unlocks rank_1
-  db.prepare("UPDATE rating_versions SET points = 2250 WHERE id = 'v1'").run();
+  // Surpassing ai:master (2640) claims overall rank 1 -> unlocks rank_1
+  db.prepare("UPDATE rating_versions SET points = 2660 WHERE id = 'v1'").run();
   snap = ach.snapshot('u1');
   assert.ok(snap.unlocked.rank_1, 'surpassing all AI anchors and players unlocks rank_1');
 
@@ -386,6 +397,7 @@ test('achievements unlock cleanly in Rating mode (placement rank-up, rank 1, 80+
   assert.ok(snap.unlocked.giant_slayer, 'smaller defender winning peer Rating match unlocks giant_slayer');
   assert.ok(snap.unlocked.rank_leap_3, 'winning vs +95 higher-rated opponent unlocks rank_leap_3');
   assert.ok(snap.unlocked.ai_slayer_model, 'beating AI anchor in Rating placement unlocks ai_slayer_model');
+  assert.ok(snap.unlocked.beat_park, 'beating ai:park in Rating placement also unlocks beat_park trial achievement');
   db.close();
 });
 

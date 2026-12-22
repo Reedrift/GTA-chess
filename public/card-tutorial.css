@@ -328,17 +328,24 @@
   min-height: 42px;
 }
 
-/* Guided intersection pulse ring (exact single target) */
-.board-point.is-guide-target::before {
+/* Guided intersection pulse ring (exact single target, always concentric & above .last) */
+.board-point.is-guide-target::before,
+.board-point.is-guide-target.last::before,
+.board-point.is-guide-target.selected.last::before,
+.board-point.is-guide-target.last:has(> .chess-piece.red)::before {
   content: '';
   position: absolute;
-  inset: 7%;
+  inset: -20px;
+  margin: auto;
+  width: calc(var(--board-disc-size) + 10px);
+  height: calc(var(--board-disc-size) + 10px);
   border-radius: 50%;
   border: 2.8px solid #a93228;
   background: rgba(169, 50, 40, .14);
   box-shadow: 0 0 0 4px rgba(169, 50, 40, .2);
   pointer-events: none;
   z-index: 6;
+  opacity: 1;
   animation: tut-ring-pulse 1.35s ease-in-out infinite;
 }
 
@@ -349,7 +356,10 @@
 .board-point.is-guide-picked::after {
   content: '';
   position: absolute;
-  inset: 9%;
+  inset: -20px;
+  margin: auto;
+  width: calc(var(--board-disc-size) + 8px);
+  height: calc(var(--board-disc-size) + 8px);
   border-radius: 50%;
   border: 2.5px solid var(--ink);
   background: rgba(31, 51, 41, .14);

@@ -32,6 +32,7 @@ MAX_CONFIG = 512  # UTF-32 code units in the NPY scalar
 MAX_WEIGHT = 100.0
 MAX_REQUEST = 16 * 1024
 CACHE_SIZE = 4
+CACHE_MAX_BYTES = 256 * 1024 * 1024
 CONFIG_NAME = "__config__.npy"
 START_FEN = "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1"
 START_TOKENS = encode_position(Position(START_FEN).board, Position(START_FEN).side)[None]
@@ -241,7 +242,10 @@ class Worker:
 
         if keep:
             self.models[cache_key] = (current, net, metadata)
-            if len(self.models) > CACHE_SIZE:
+            while len(self.models) > CACHE_SIZE or (
+                len(self.models) > 1
+                and sum(item[2].get("bytes", 0) for item in self.models.values()) > CACHE_MAX_BYTES
+            ):
                 self.models.popitem(last=False)
         return net, metadata
 

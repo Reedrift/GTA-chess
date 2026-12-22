@@ -3,11 +3,11 @@ import { existsSync } from 'node:fs';
 import { allLegalMoves, fromUci, playMove, toUci } from './public/rules.js';
 
 export const AI_LEVELS = [
-  { id: 'rookie', name: '三轮霞', subtitle: '正常对弈', multiPv: 5, depth: 2, movetime: 50, weights: [0.28, 0.24, 0.20, 0.16, 0.12], fallbackNoiseCp: 560, minDelayMs: 360, pieceFont: 'yuanti' },
+  { id: 'rookie', name: '三轮霞', subtitle: '正常对弈', multiPv: 5, depth: 2, movetime: 50, weights: [0.30, 0.24, 0.20, 0.15, 0.11], maxDropCp: 380, fallbackNoiseCp: 560, minDelayMs: 360, pieceFont: 'yuanti' },
   { id: 'park', name: '东堂葵', subtitle: '略有难度', multiPv: 4, depth: 3, movetime: 75, weights: [0.42, 0.28, 0.18, 0.12], maxDropCp: 220, fallbackNoiseCp: 280, minDelayMs: 420, pieceFont: 'fangsong' },
   { id: 'dorm', name: '夏油杰', subtitle: '很难战胜', multiPv: 3, depth: 4, movetime: 100, weights: [0.55, 0.30, 0.15], maxDropCp: 170, fallbackNoiseCp: 90, minDelayMs: 450, pieceFont: 'kaiti' },
-  { id: 'provincial', name: '五条悟', subtitle: '真人高难挑战', multiPv: 2, depth: 4, movetime: 120, weights: [0.72, 0.28], maxDropCp: 100, fallbackNoiseCp: 45, minDelayMs: 480, pieceFont: 'lishu' },
-  { id: 'master', name: '魔虚罗', subtitle: '模型终极挑战', multiPv: 1, depth: 4, movetime: 120, weights: [1], fallbackNoiseCp: 24, minDelayMs: 500, pieceFont: 'xingkai' }
+  { id: 'provincial', name: '五条悟', subtitle: '真人高难挑战', multiPv: 2, depth: 5, movetime: 130, weights: [0.72, 0.28], maxDropCp: 110, fallbackNoiseCp: 45, minDelayMs: 480, pieceFont: 'lishu' },
+  { id: 'master', name: '魔虚罗', subtitle: '模型终极挑战', multiPv: 1, depth: 10, movetime: 250, weights: [1], fallbackNoiseCp: 24, minDelayMs: 500, pieceFont: 'xingkai' }
 ];
 
 const LEVEL_MAP = Object.fromEntries(AI_LEVELS.map(level => [level.id, level]));
@@ -221,8 +221,9 @@ export function createEngine({ binaryPath = '', nnuePath = '', threads = 1, maxC
           if (tier.id === 'rookie') {
             const safe = ordered.filter(c => !(c.mate !== null && c.mate < 0 && c.mate >= -2));
             if (safe.length) pool = safe;
-          } else if (tier.maxDropCp && top.cp !== null) {
-            const close = ordered.filter(c => c.cp !== null && top.cp - c.cp <= tier.maxDropCp);
+          }
+          if (tier.maxDropCp && top.cp !== null) {
+            const close = pool.filter(c => c.cp !== null && top.cp - c.cp <= tier.maxDropCp);
             if (close.length) pool = close;
           }
           const chosen = pickWeighted(pool, tier.weights);

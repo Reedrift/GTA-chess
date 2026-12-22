@@ -425,7 +425,7 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
   function renderModelLibrary() {
     const panel = $('models-list');
     const items = modelLibrary?.models ?? [];
-    const { limit = 5, usedBytes = 0, maxStorageBytes = 300 * MiB } = modelLibrary || {};
+    const { limit = 5, usedBytes = 0, maxStorageBytes = 200 * MiB } = modelLibrary || {};
     setText('models-count', modelLibrary ? items.length + ' / ' + limit : '—');
     setText('models-storage', modelLibrary ? formatStorage(usedBytes) + ' / ' + formatStorage(maxStorageBytes) + ' MB' : '—');
     const countBar = $('model-count-progress'), storageBar = $('model-storage-progress');
@@ -441,6 +441,9 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
       panel.replaceChildren(...items.map((model) => {
         const item = audioElement('section', 'model-item');
         const title = audioElement('h3', 'model-title', model.name);
+        if (model.modelNo != null) {
+          title.append(audioElement('span', 'model-arch-tag', `#${model.modelNo}`));
+        }
         if (model.archived) {
           title.append(audioElement('small', 'settings-note', '（已归档）'));
         } else if (model.architecture) {
