@@ -384,7 +384,21 @@ test('achievements unlock cleanly in Rating mode (placement rank-up, rank 1, 80+
   snap = ach.snapshot('u1');
   assert.ok(snap.unlocked.rank_1, 'surpassing all AI anchors and players unlocks rank_1');
 
-  // Seed completed Rating peer upset (u1 Tiny 500k params beats u2 Huge 1.59M params rated +135 higher!) + AI win
+  // Placement upset (placement = 1, 1500 vs 1863) must NOT unlock rank_leap_3
+  db.prepare(`INSERT INTO leaderboard_challenges
+    (id, challenger_id, defender_id, challenger_name, defender_name, challenger_owner, defender_owner,
+     challenger_rank_before, defender_rank_before, challenger_params, defender_params,
+     total_games, status, challenger_points, defender_points, succeeded, seed, created_at, finished_at)
+    VALUES ('cccccccccccccccccccccccc', '00000000000000000000000000000001', 'ai:dorm',
+            'Tiny', '夏油杰', 'u1', 'system:ai', 0, 0, 500000, NULL, 16, 'completed', 20, 12, 1, 's', ?, ?)`).run(now, now);
+  db.prepare(`INSERT INTO rating_series
+    (challenge_id, rule, challenger_version, defender_version, placement, games,
+     challenger_owner, defender_owner, challenger_before, defender_before, actual, delta, defender_delta, settled_at)
+    VALUES ('cccccccccccccccccccccccc', 'elo-mle-v2', 'v1', 'ai:dorm', 1, 16, 'u1', 'system:ai', 1500, 1863, 0.625, 180, NULL, ?)`).run(now);
+  snap = ach.snapshot('u1');
+  assert.equal(Boolean(snap.unlocked.rank_leap_3), false, 'placement upset must not unlock rank_leap_3');
+
+  // Seed completed Rating peer upset (placement = 0, u1 Tiny 500k params beats u2 Huge 1.59M params rated +135 higher!) + AI win
   db.prepare(`INSERT INTO leaderboard_challenges
     (id, challenger_id, defender_id, challenger_name, defender_name, challenger_owner, defender_owner,
      challenger_rank_before, defender_rank_before, challenger_params, defender_params,
