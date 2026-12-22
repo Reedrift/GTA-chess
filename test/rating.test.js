@@ -102,8 +102,9 @@ test('rating placement, peer selection, detail curve, withdraw/delete removal, a
   assert.equal(s.store.modelList(a.id).models.find(m => m.id === copy).rating.placements, 0);
 
   const pred = await s.request(a);
-  assert.equal(pred.pagination.total, 0);
+  assert.equal(pred.pagination.total, 5);
   assert.equal(pred.anchors.length, 5);
+  assert.deepEqual(pred.entries.map(row => row.modelId), ['ai:master', 'ai:provincial', 'ai:dorm', 'ai:park', 'ai:rookie']);
   assert.equal(pred.myModels.find(m => m.id === a.model).rating.placements, 0);
 
   for (const user of [a, b]) {
@@ -120,7 +121,8 @@ test('rating placement, peer selection, detail curve, withdraw/delete removal, a
       assert.equal((await s.request(user)).myModels.find(m => m.id === user.model).rating.placements, idx + 1);
     }
   }
-  assert.deepEqual((await s.request(a)).entries.map(row => row.modelId).sort(), [a.model, b.model]);
+  assert.deepEqual((await s.request(a)).entries.filter(row => !row.isAi).map(row => row.modelId).sort(), [a.model, b.model]);
+  assert.equal((await s.request(a)).pagination.total, 7);
   assert.equal(s.store.userCard(a.id).rankedCount, 1);
 
   // Unequal ratings draw -> equal & opposite change since both are in calibration phase
@@ -155,7 +157,7 @@ test('rating placement, peer selection, detail curve, withdraw/delete removal, a
   // Withdraw removes model from leaderboard & detail returns 404; re-enrolling same modelId restores it
   const rated = s.store.modelList(a.id).models.find(row => row.id === a.model).rating;
   await s.request(a, '/withdraw', { modelId: a.model });
-  assert.equal((await s.request(a)).pagination.total, 1);
+  assert.equal((await s.request(a)).pagination.total, 6);
   await assert.rejects(s.request(b, `/models/${a.model}/rating`), { status: 404 });
   await s.enroll(a);
   assert.deepEqual(s.store.modelList(a.id).models.find(row => row.id === a.model).rating, rated);
@@ -165,11 +167,11 @@ test('rating placement, peer selection, detail curve, withdraw/delete removal, a
   s.service.removeModelInTx(a.model);
   s.store.stmts.deleteModel.run(a.model, a.id);
   s.db.exec('COMMIT');
-  assert.equal((await s.request(b)).pagination.total, 1);
+  assert.equal((await s.request(b)).pagination.total, 6);
   assert.ok(s.store.modelList(a.id).models.every(row => row.id !== a.model));
   assert.ok(s.store.matchHistory(a.id, null).matches.some(row => row.challengeId === live.id));
   assert.deepEqual((await s.read(a, live.id)).games, result.games);
-  assert.equal((await s.request(b)).entries[0].rating, Math.round(result.rating.defenderBefore + result.rating.defenderChange));
+  assert.equal((await s.request(b)).entries.find(row => row.modelId === b.model).rating, Math.round(result.rating.defenderBefore + result.rating.defenderChange));
 
   const reuploaded = s.makeModel(a, 202, [1]); // Exact same bytes as deleted a.model!
   await s.enroll(a, reuploaded);
@@ -221,15 +223,16 @@ test('v2 elastic window, peer variety, AI non-lockout, scopes, and v1 presentati
   markPlaced(b.model, 1750, 5); // gap 250 from a.model -> outside 180, inside extended 320
   markPlaced(c.model, 2100, 5); // gap 600 -> outside 320
 
-  // Scope 'best' deduplicates user a's two models; scope 'all' shows all 4
+  // Scope 'best' deduplicates user a's two models while keeping all 5 built-in AI anchors; scope 'all' shows all 4 + 5 AIs
   const bestBoard = await s.request(a, '?scope=best');
   assert.equal(bestBoard.ratingScope, 'best');
-  assert.equal(bestBoard.entries.length, 3);
+  assert.equal(bestBoard.entries.length, 8);
+  assert.equal(bestBoard.entries.filter(e => e.isAi).length, 5);
   assert.equal(bestBoard.entries.filter(e => e.ownerId === a.id).length, 1);
   assert.equal(bestBoard.entries.find(e => e.ownerId === a.id).modelId, a2);
   const allBoard = await s.request(a, '?scope=all');
   assert.equal(allBoard.ratingScope, 'all');
-  assert.equal(allBoard.entries.length, 4);
+  assert.equal(allBoard.entries.length, 9);
 
   const repo = createRatingRepository(s.db, { chooseIndex: () => 0 });
   const m1 = repo.match(a.model, a.id);
@@ -326,7 +329,7 @@ test('initRatingSchema safely upgrades a legacy v1 rating database', () => {
   assert.equal(ser.challenger_owner, 'u1');
   assert.equal(ser.defender_owner, 'system:ai');
   const uniqueRow = db.prepare('SELECT rank, rating FROM rating_board_unique WHERE model_id=?').get('m1');
-  assert.equal(uniqueRow.rank, 1);
+  assert.equal(uniqueRow.rank, 4); // Below ai:master(2222), ai:provincial(2088), ai:dorm(1852)
   assert.equal(uniqueRow.rating, 1520);
   db.close();
 });
@@ -349,12 +352,17 @@ test('achievements unlock cleanly in Rating mode (placement rank-up, rank 1, 80+
   assert.deepEqual(snap.progress.first_rank_up, { current: 2, target: 3 });
   assert.match(snap.catalog.find(a => a.id === 'first_rank_up').description, /3 轮定级/);
 
-  // Complete 3/3 placement and lead board -> unlocks first_rank_up & rank_1
+  // Complete 3/3 placement at 1650 (below top AI anchors) -> unlocks first_rank_up, must NOT unlock rank_1 yet
   db.prepare("UPDATE rating_versions SET placements = 3, points = 1650 WHERE id = 'v1'").run();
   db.prepare("INSERT INTO rating_versions (id, owner_id, digest, model_id, listed, points, placements, rated_matches, joined_at) VALUES ('v2', 'u2', 'd2', '00000000000000000000000000000002', 1, 1600, 3, 0, ?)").run(now);
   snap = ach.snapshot('u1');
   assert.ok(snap.unlocked.first_rank_up, 'completing 3 placements unlocks first_rank_up');
-  assert.ok(snap.unlocked.rank_1, 'leading Rating board unlocks rank_1');
+  assert.equal(Boolean(snap.unlocked.rank_1), false, '1650 is below built-in AI anchors and must not unlock rank_1');
+
+  // Surpassing ai:master (2222) claims overall rank 1 -> unlocks rank_1
+  db.prepare("UPDATE rating_versions SET points = 2250 WHERE id = 'v1'").run();
+  snap = ach.snapshot('u1');
+  assert.ok(snap.unlocked.rank_1, 'surpassing all AI anchors and players unlocks rank_1');
 
   // Seed completed Rating peer upset (u1 Tiny 500k params beats u2 Huge 1.59M params rated +95 higher!) + AI win
   db.prepare(`INSERT INTO leaderboard_challenges

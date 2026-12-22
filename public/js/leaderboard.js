@@ -440,6 +440,7 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
       const row = audioElement('li', 'lb-row');
       const isSelected = currentModel && entry.modelId === currentModel.id;
       if (isSelected) row.classList.add('is-selected');
+      if (entry.isAi) row.classList.add('is-ai');
 
       const rankEl = audioElement('span', 'lb-rank-num', String(entry.rank));
 

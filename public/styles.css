@@ -1553,6 +1553,15 @@ button.lb-rank-pill:disabled { cursor: default; }
   background: rgba(234, 240, 236, .72);
   box-shadow: inset 3px 0 0 var(--ink);
 }
+.lb-row.is-ai {
+  background: rgba(240, 241, 235, .52);
+}
+.lb-row.is-ai .lb-model-name {
+  color: var(--muted);
+}
+.lb-row.is-ai .lb-rating-value {
+  color: var(--muted);
+}
 .lb-rank-num {
   text-align: center;
   color: var(--ink);
