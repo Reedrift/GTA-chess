@@ -398,5 +398,52 @@ test('verified accounts can play, customize their pieces, request undo and recon
     assert.equal((await ok(bob, `${inverseGame}/resign`, post({ version: mixed.version }))).room.winner, 'black');
     assert.deepEqual(await stats(alice, redModel), { red: wins, black: wins });
     assert.deepEqual(await stats(bob, blackModel), { red: zero, black: { ...zero, losses: 1 } });
+
+    // Model name uniqueness across users, reserved AI names, unique numeric modelNo, and clean stat reset on delete + re-upload
+    const beforeDeleteModel = (await ok(alice, '/api/models')).models.find(m => m.id === redModel);
+    assert.ok(Number.isInteger(beforeDeleteModel.modelNo) && beforeDeleteModel.modelNo >= 1);
+    assert.equal((await bob(url('red opening'), post(modelUpload(good)))).status, 409);
+    assert.equal((await bob(url('东堂葵'), post(modelUpload(good)))).status, 409);
+    assert.equal((await bob(`/api/models/${blackModel}`, rename('RED OPENING'))).status, 409);
+    assert.equal((await ok(alice, `/api/models/${redModel}`, { method: 'DELETE' })).models.some(m => m.id === redModel), false);
+    const reuploadedId = await save(alice, 'Red opening', good);
+    assert.notEqual(reuploadedId, redModel);
+    const reuploadedModel = (await ok(alice, '/api/models')).models.find(m => m.id === reuploadedId);
+    assert.ok(reuploadedModel.modelNo > beforeDeleteModel.modelNo, 're-uploaded model gets a strictly new unique numeric ID');
+    assert.deepEqual(reuploadedModel.stats, { red: zero, black: zero }, 're-uploaded model starts with fresh zeroed stats');
+    assert.ok((await ok(alice, '/api/history')).matches.length >= 2, 'historical match records remain preserved after model deletion');
+  });
+
+  await t.test('unique user display names and email-code password reset', async () => {
+    const dup = client(origin);
+    assert.equal((await dup('/api/email-code', post({ email: 'dup-name@example.test' }))).status, 200);
+    const mail1 = (await readFile(mailPath, 'utf8')).split(/\r?\n/).findLast(l => l.includes('dup-name@example.test:'));
+    const dupCode = mail1?.match(/:\s*(\d{6})\s*$/)?.[1];
+    assert.equal((await dup('/api/register', post({
+      email: 'dup-name@example.test', displayName: '课桌一号', password: 'password-unique-1', code: dupCode
+    }))).status, 409);
+    // Profile rename to another user's displayName is also rejected
+    assert.equal((await bob('/api/profile', { method: 'PATCH', body: { displayName: '课桌一号' } })).status, 409);
+
+    // Password reset via email verification code invalidates old sessions and updates password
+    const resetter = client(origin);
+    assert.equal((await resetter('/api/password-reset/code', post({ email: 'nobody@example.test' }))).status, 404);
+    assert.equal((await resetter('/api/password-reset/code', post({ email: 'bob@example.test' }))).status, 200);
+    const mail2 = (await readFile(mailPath, 'utf8')).split(/\r?\n/).findLast(l => l.includes('重置密码验证码 bob@example.test:'));
+    const resetCode = mail2?.match(/:\s*(\d{6})\s*$/)?.[1];
+    assert.ok(resetCode, 'reset verification code written to mail log');
+    assert.equal((await resetter('/api/password-reset', post({
+      email: 'bob@example.test', code: resetCode === '000000' ? '111111' : '000000', password: 'new-bob-password-99'
+    }))).status, 400);
+    const resetRes = await ok(resetter, '/api/password-reset', post({
+      email: 'bob@example.test', code: resetCode, password: 'new-bob-password-99'
+    }));
+    assert.equal(resetRes.user.displayName, '课桌二号');
+    // Old bob session must be revoked after password reset
+    assert.equal((await bob('/api/models')).status, 401);
+    // Old password rejected, new password accepted
+    const loginCheck = client(origin);
+    assert.equal((await loginCheck('/api/login', post({ email: 'bob@example.test', password }))).status, 401);
+    assert.equal((await loginCheck('/api/login', post({ email: 'bob@example.test', password: 'new-bob-password-99' }))).status, 200);
   });
 });

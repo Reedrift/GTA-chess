@@ -56,6 +56,14 @@ const leaderboard = createLeaderboardService({ store, auth, modelRuntime, engine
   ratingEnabled: config.ratingEnabled });
 const staticPaths = buildStaticPaths(config.production);
 
+const RESERVED_MODEL_NAMES = new Set(AI_LEVELS.map(level => level.name.toLowerCase()));
+
+function assertUniqueModelName(store, name, excludeId = '') {
+  if (RESERVED_MODEL_NAMES.has(name.toLowerCase()) || store.stmts.modelByName.get(name, excludeId)) {
+    fail(409, '该模型名称已被占用，请换一个名称。');
+  }
+}
+
 async function handleModelRoute(req, url, user) {
   const path = url.pathname;
   const { method } = req;
@@ -64,6 +72,7 @@ async function handleModelRoute(req, url, user) {
     if (method === 'GET') return store.modelList(user.id);
     auth.limit('model-upload:' + user.id, 30, 15 * 60_000);
     const name = shortText(url.searchParams.get('name'), MODEL_NAME_LIMIT, '模型名');
+    assertUniqueModelName(store, name);
     const checkQuota = (bytes = 1) => {
       const usage = store.stmts.modelUsage.get(user.id);
       if (usage.count >= MODEL_MAX_COUNT) fail(409, '最多同时保存 5 个模型。');
@@ -101,11 +110,16 @@ async function handleModelRoute(req, url, user) {
       store.db.exec('BEGIN IMMEDIATE');
       try {
         checkQuota(weights.length + Buffer.byteLength(spec));
-        store.db.prepare('INSERT INTO models (id,owner,name,weights,created_at,architecture,spec,param_count,rating_digest) VALUES (?,?,?,?,?,?,?,?,?)')
-          .run(id, user.id, name, weights, Date.now(), architecture, spec, count, ratingDigest);
+        assertUniqueModelName(store, name);
+        const modelNo = store.nextModelNo();
+        store.db.prepare('INSERT INTO models (id,model_no,owner,name,weights,created_at,architecture,spec,param_count,rating_digest) VALUES (?,?,?,?,?,?,?,?,?,?)')
+          .run(id, modelNo, user.id, name, weights, Date.now(), architecture, spec, count, ratingDigest);
         store.db.exec('COMMIT');
       } catch (error) {
         store.db.exec('ROLLBACK');
+        if (String(error?.message || '').includes('UNIQUE constraint failed')) {
+          fail(409, '该模型名称已被占用，请换一个名称。');
+        }
         throw error;
       }
       return store.modelList(user.id);
@@ -121,7 +135,15 @@ async function handleModelRoute(req, url, user) {
     auth.requireUser(user);
     const input = await readJsonBody(req);
     const name = shortText(input.name, MODEL_NAME_LIMIT, '模型名');
-    if (!store.stmts.updateModelName.run(name, modelId, user.id).changes) fail(404, '模型不存在。');
+    assertUniqueModelName(store, name, modelId);
+    try {
+      if (!store.stmts.updateModelName.run(name, modelId, user.id).changes) fail(404, '模型不存在。');
+    } catch (error) {
+      if (String(error?.message || '').includes('UNIQUE constraint failed')) {
+        fail(409, '该模型名称已被占用，请换一个名称。');
+      }
+      throw error;
+    }
     return store.modelList(user.id);
   }
   if (method === 'DELETE' && modelId) {

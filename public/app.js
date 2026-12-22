@@ -942,15 +942,20 @@ function handleSessionError(error, code) {
 function setAuthMode(next) {
   authMode = next;
   const register = next === 'register';
-  $('login-tab').setAttribute('aria-selected', String(!register));
+  const reset = next === 'reset';
+  const needsCode = register || reset;
+  $('login-tab').setAttribute('aria-selected', String(next === 'login'));
   $('register-tab').setAttribute('aria-selected', String(register));
+  $('reset-tab')?.setAttribute('aria-selected', String(reset));
   $('display-name-field').hidden = !register;
   $('auth-display-name').required = register;
-  $('email-code-field').hidden = !register;
-  $('auth-code').required = register;
-  $('auth-password').autocomplete = register ? 'new-password' : 'current-password';
-  $('auth-password').minLength = register ? 8 : 1;
-  setText('auth-submit', register ? '注册并登录' : '登录');
+  $('email-code-field').hidden = !needsCode;
+  $('auth-code').required = needsCode;
+  setText('auth-password-label', reset ? '新密码' : '密码');
+  $('auth-password').placeholder = reset ? '输入新密码（至少 8 位）' : '输入密码';
+  $('auth-password').autocomplete = needsCode ? 'new-password' : 'current-password';
+  $('auth-password').minLength = needsCode ? 8 : 1;
+  setText('auth-submit', reset ? '重置密码并登录' : register ? '注册并登录' : '登录');
   setText('auth-error', '');
   setText('auth-message', '');
   refreshCodeButton();
@@ -977,8 +982,11 @@ async function authSubmit(event) {
     if (authMode === 'register') {
       body.displayName = $('auth-display-name').value.trim();
       body.code = $('auth-code').value.trim();
+    } else if (authMode === 'reset') {
+      body.code = $('auth-code').value.trim();
     }
-    user = (await api(`/${authMode}`, 'POST', body)).user;
+    const endpoint = authMode === 'reset' ? '/password-reset' : `/${authMode}`;
+    user = (await api(endpoint, 'POST', body)).user;
     $('auth-form').reset();
     await enterAuthenticated();
   } catch (error) {
@@ -1005,7 +1013,8 @@ async function sendEmailCode() {
   setText('auth-error', '');
   setText('auth-message', '');
   try {
-    const result = await api('/email-code', 'POST', { email: email.value.trim() });
+    const codeRoute = authMode === 'reset' ? '/password-reset/code' : '/email-code';
+    const result = await api(codeRoute, 'POST', { email: email.value.trim() });
     setText('auth-message', result.delivery === 'local' ? '验证码已写入本地测试收件箱' : '验证码已发送，请查看邮箱');
     $('auth-code').focus();
   } catch (error) {
@@ -1289,6 +1298,7 @@ async function enterAuthenticated() {
 function bind() {
   $('login-tab').addEventListener('click', () => setAuthMode('login'));
   $('register-tab').addEventListener('click', () => setAuthMode('register'));
+  $('reset-tab')?.addEventListener('click', () => setAuthMode('reset'));
   $('auth-form').addEventListener('submit', authSubmit);
   $('send-email-code').addEventListener('click', () => void sendEmailCode());
   $('logout').addEventListener('click', logout);

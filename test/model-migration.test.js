@@ -63,16 +63,16 @@ test('old model schemas migrate and unversioned weights cannot enter new games',
     assert.equal(status, 200, `${route}: ${JSON.stringify(data)}`);
     return data;
   };
-  const register = async (request, email) => {
+  const register = async (request, email, displayName) => {
     await ok(request, '/api/email-code', { email });
     const lines = (await readFile(mailPath, 'utf8')).split(/\r?\n/);
     const code = lines.findLast(line => line.includes(`${email}:`))?.match(/\b(\d{6})\s*$/)?.[1];
     assert.ok(code);
-    return (await ok(request, '/api/register', { email, code, password: 'chess-migrate-2026', displayName: 'Migration QA' })).user;
+    return (await ok(request, '/api/register', { email, code, password: 'chess-migrate-2026', displayName })).user;
   };
   const owner = client(), other = client();
-  const user = await register(owner, 'old-model-owner@example.test');
-  await register(other, 'old-model-opponent@example.test');
+  const user = await register(owner, 'old-model-owner@example.test', 'MigOwner');
+  await register(other, 'old-model-opponent@example.test', 'MigOther');
   const db = new DatabaseSync(dbPath);
   try {
     const bytes = Buffer.alloc(LEGACY_MODEL_BYTES);

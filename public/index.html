@@ -52,11 +52,11 @@
     <section class="entry-content" id="account-dialog" aria-labelledby="account-heading">
       <h1 class="entry-title" id="account-heading" tabindex="-1">臭棋篓子杯</h1>
       <p class="entry-subtitle">Golden Toilet Award</p>
-      <div class="dialog-tabs" role="tablist" aria-label="账号操作"><button id="login-tab" type="button" role="tab" aria-selected="true">登录</button><button id="register-tab" type="button" role="tab" aria-selected="false">注册</button></div>
+      <div class="dialog-tabs" role="tablist" aria-label="账号操作"><button id="login-tab" type="button" role="tab" aria-selected="true">登录</button><button id="register-tab" type="button" role="tab" aria-selected="false">注册</button><button id="reset-tab" type="button" role="tab" aria-selected="false">重置密码</button></div>
       <form id="auth-form" class="dialog-form">
         <label class="field">邮箱<input id="auth-email" name="email" type="email" required maxlength="254" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="输入邮箱地址"></label>
         <label class="field" id="display-name-field" hidden>棋手昵称<input id="auth-display-name" name="displayName" type="text" maxlength="12" autocomplete="nickname" placeholder="输入昵称（最多 12 字）"></label>
-        <label class="field">密码<input id="auth-password" name="password" type="password" required maxlength="128" autocomplete="current-password" placeholder="输入密码"></label>
+        <label class="field"><span id="auth-password-label">密码</span><input id="auth-password" name="password" type="password" required maxlength="128" autocomplete="current-password" placeholder="输入密码"></label>
         <div class="email-code-field" id="email-code-field" hidden><label class="field">邮箱验证码<input id="auth-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位验证码"></label><button class="button button-secondary" id="send-email-code" type="button">发送验证码</button></div>
         <p class="form-message" id="auth-message" role="status" hidden></p>
         <p class="form-error" id="auth-error" role="alert" hidden></p>
