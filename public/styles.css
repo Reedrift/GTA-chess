@@ -1484,7 +1484,7 @@ button.lb-rank-pill:disabled { cursor: default; }
 .lb-page-buttons { display: flex; gap: 8px; align-items: center; margin-inline-start: auto; }
 .lb-page-buttons span { min-width: 42px; color: var(--muted); text-align: center; font: 600 12px var(--mono); white-space: nowrap; }
 .lb-page-buttons .button { padding: 0 10px; min-height: 31px; font-size: 12px; }
-.lb-queue-panel { --lb-queue-cols: minmax(0, 1fr) 90px 148px 64px; }
+.lb-queue-panel { --lb-queue-cols: minmax(0, 1fr) 84px 136px 96px 64px; }
 .lb-queue-usage { display: flex; gap: 6px; flex-wrap: wrap; }
 .lb-queue-count { padding: 4px 8px; background: var(--surface-subtle); border: 1px solid var(--edge); border-radius: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #lb-queue-usage { color: var(--ink); font-weight: 700; }
@@ -1492,6 +1492,7 @@ button.lb-rank-pill:disabled { cursor: default; }
 .lb-queue-head, .lb-queue-row { display: grid; align-items: center; grid-template-columns: var(--lb-queue-cols); gap: 11px; padding-inline: 10px; }
 .lb-queue-head { padding-block: 8px; background: var(--surface-subtle); border-radius: 6px; color: var(--muted); font-size: 12px; font-weight: 650; }
 .lb-queue-head span:nth-child(2) { text-align: center; }
+.lb-queue-head span:nth-child(4) { text-align: right; }
 .lb-queue-row { min-height: 52px; padding-block: 7px; }
 .lb-queue-row + .lb-queue-row { border-top: 1px solid var(--edge); }
 .lb-queue-match { display: flex; min-width: 0; gap: 8px; align-items: baseline; }
@@ -1504,6 +1505,7 @@ button.lb-rank-pill:disabled { cursor: default; }
 .lb-queue-chip[data-status="running"], .lb-queue-chip[data-status="completed"] { background: var(--ink-soft); color: var(--ink); }
 .lb-queue-chip[data-status="queued"] { background: #f6ecd6; color: #76521b; }
 .lb-queue-chip[data-status="failed"] { background: var(--red-soft); color: var(--red); }
+.lb-queue-time { color: var(--muted); text-align: right; font: 500 12px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lb-queue-action { justify-self: end; min-height: 31px; padding-inline: 10px; font-size: 12px; white-space: nowrap; }
 
 .lb-table-panel { padding: 12px 14px; --lb-cols: 38px minmax(0, 1.3fr) minmax(0, .8fr) 64px 38px 38px 38px 70px; }
@@ -1909,8 +1911,15 @@ button.lb-rank-pill:disabled { cursor: default; }
   .lb-title { font-size: 23px; }
   .lb-header-actions { grid-column: 1 / -1; width: 100%; justify-content: flex-end; gap: 6px; }
   .lb-header .tool-button { padding-inline: 8px; }
-  .lb-queue-panel { padding: 12px 8px; --lb-queue-cols: minmax(0, 1fr) 46px 68px 45px; }
+  .lb-queue-panel { padding: 12px 8px; --lb-queue-cols: minmax(0, 1fr) 46px 74px 45px; }
   .lb-queue-head, .lb-queue-row { padding-inline: 5px; gap: 5px; }
+  .lb-queue-head span:nth-child(4) { display: none; }
+  .lb-queue-row { grid-template-rows: auto auto; }
+  .lb-queue-row > .lb-queue-match { grid-column: 1; grid-row: 1; }
+  .lb-queue-row > .lb-queue-score { grid-column: 2; grid-row: 1; }
+  .lb-queue-row > .lb-queue-state { grid-column: 3; grid-row: 1; }
+  .lb-queue-row > .lb-queue-time { grid-column: 1 / 4; grid-row: 2; text-align: left; font-size: 11px; margin-top: 2px; }
+  .lb-queue-row > .lb-queue-action { grid-column: 4; grid-row: 1 / 3; align-self: center; }
   .lb-queue-match { display: grid; gap: 2px; }
   .lb-queue-match strong { font-size: 12px; }
   .lb-versus { display: none; }

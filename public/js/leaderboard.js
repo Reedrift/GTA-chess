@@ -134,11 +134,21 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
       state.append(chip);
       if (item.status === 'queued' && item.queuePosition) state.append(audioElement('span', 'lb-queue-detail', `前 ${item.queuePosition} 场`));
       else if (item.status === 'running') state.append(audioElement('span', 'lb-queue-detail', `${item.playedGames} / ${item.totalGames} 局`));
+      const isDone = item.status === 'completed' || item.status === 'failed';
+      const displayTs = isDone ? (item.finishedAt || item.createdAt) : item.createdAt;
+      const timeEl = audioElement('time', 'lb-queue-time', Number.isFinite(displayTs) ? formatShortDate(displayTs) : '—');
+      if (Number.isFinite(displayTs)) {
+        timeEl.dateTime = new Date(displayTs).toISOString();
+        const tips = [];
+        if (Number.isFinite(item.createdAt)) tips.push(`提交：${formatFullDate(item.createdAt)}`);
+        if (isDone && Number.isFinite(item.finishedAt)) tips.push(`结束：${formatFullDate(item.finishedAt)}`);
+        timeEl.title = tips.join('\n');
+      }
       const action = audioElement('button', 'button button-secondary lb-queue-action', item.status === 'completed' ? '回放' : item.status === 'failed' ? '查看' : '观战');
       action.type = 'button';
       action.setAttribute('aria-label', `${action.textContent} ${item.challengerName} 对阵 ${item.defenderName}`);
       action.addEventListener('click', () => void openArena(item.id));
-      row.append(match, score, state, action);
+      row.append(match, score, state, timeEl, action);
       return row;
     }));
     renderPagination('lb-queue', pagination);
@@ -169,6 +179,13 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
     const d = new Date(ms);
     const pad = v => String(v).padStart(2, '0');
     return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function formatFullDate(ms) {
+    if (!Number.isFinite(ms)) return '';
+    const d = new Date(ms);
+    const pad = v => String(v).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   }
 
   function renderRatingCurve(curve) {
