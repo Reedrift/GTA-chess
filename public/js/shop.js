@@ -417,16 +417,23 @@ export function createShopController({
   function renderGacha() {
     if (!snapshot) return;
     const coins = Number(snapshot.coins ?? 0);
+    const pityRare = Number(snapshot.gachaPityRare ?? 0);
     const pitySr = Number(snapshot.gachaPitySr ?? 0);
     const pitySsr = Number(snapshot.gachaPitySsr ?? 0);
+    const pityRareMax = Number(snapshot.gachaPityRareMax ?? 10);
+    const pitySrMax = Number(snapshot.gachaPitySrMax ?? 20);
+    const pitySsrMax = Number(snapshot.gachaPitySsrMax ?? 80);
     const ownedSet = new Set(snapshot.ownedCards || []);
     const trialCounts = snapshot.trialCards || {};
     const propCounts = snapshot.props || {};
 
+    const hasUnownedTier = (tier) => CARDS.some(c => c.tier === tier && !ownedSet.has(c.id));
+    const rarePill = $('gacha-pity-rare');
+    if (rarePill) rarePill.textContent = hasUnownedTier('rare') ? `二级保底 ${Math.min(pityRare, pityRareMax)} / ${pityRareMax}` : '二级已集齐';
     const srPill = $('gacha-pity-sr');
-    if (srPill) srPill.textContent = `一级保底 ${pitySr} / 30`;
+    if (srPill) srPill.textContent = hasUnownedTier('sr') ? `一级保底 ${Math.min(pitySr, pitySrMax)} / ${pitySrMax}` : '一级已集齐';
     const ssrPill = $('gacha-pity-ssr');
-    if (ssrPill) ssrPill.textContent = `特级保底 ${pitySsr} / 100`;
+    if (ssrPill) ssrPill.textContent = hasUnownedTier('ssr') ? `特级保底 ${Math.min(pitySsr, pitySsrMax)} / ${pitySsrMax}` : '特级已集齐';
 
     const pull1 = $('gacha-pull-1');
     if (pull1) {

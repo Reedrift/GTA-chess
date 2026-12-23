@@ -19,8 +19,7 @@ import {
   createInitialJujutsuState,
   encodeBoardSnap,
   GACHA_ROLL_RANGE,
-  GACHA_TRIAL_ROLL_START,
-  GACHA_TRIAL_ROLL_END,
+  GACHA_TRIAL_DENOM,
   legalMovesWithJujutsu,
   playJujutsuMove,
   resolveSukunaShrine,
@@ -615,25 +614,26 @@ test('Nobara can uncover check but cannot take the enemy general before it can r
   assert.equal(playJujutsuMove({ ...state, ...move.next }, 2, 11).ok, true);
 });
 
-test('gacha makes every tier available from the first pull and honors each tier guarantee', () => {
+test('gacha makes every tier available from the first pull and honors independent 10/20/80 guarantees', () => {
   const counts = { ssr: 0, sr: 0, rare: 0, prop: 0 };
   for (let roll = 0; roll < GACHA_ROLL_RANGE; roll++) {
-    const tier = selectGachaTier({ roll, pitySr: 0, pitySsr: 0 });
+    const tier = selectGachaTier({ roll, pityRare: 0, pitySr: 0, pitySsr: 0 });
     counts[tier ?? 'prop']++;
   }
-  assert.deepEqual(counts, { ssr: 25, sr: 80, rare: 250, prop: 1645 });
-  assert.equal(selectGachaTier({ roll: 0, pitySr: 0, pitySsr: 0 }), 'ssr');
-  assert.equal(selectGachaTier({ roll: 25, pitySr: 0, pitySsr: 0 }), 'sr');
-  assert.equal(selectGachaTier({ roll: 105, pitySr: 0, pitySsr: 0 }), 'rare');
-  assert.equal(selectGachaTier({ roll: GACHA_ROLL_RANGE - 1, pitySr: 0, pitySsr: 0 }), null, '二级 has no pity');
-  assert.equal(selectGachaTier({ roll: GACHA_ROLL_RANGE - 1, pitySr: 29, pitySsr: 0 }), 'sr');
-  assert.equal(selectGachaTier({ roll: GACHA_ROLL_RANGE - 1, pitySr: 29, pitySsr: 99 }), 'ssr', 'SSR pity takes precedence when both guarantees are ready');
-  assert.deepEqual(advanceGachaPity({ pitySr: 29, pitySsr: 12 }, 'sr'), { nextSr: 0, nextSsr: 13 });
-  assert.deepEqual(advanceGachaPity({ pitySr: 29, pitySsr: 99 }, 'ssr'), { nextSr: 0, nextSsr: 0 });
-  assert.deepEqual(advanceGachaPity({ pitySr: 5, pitySsr: 10 }, 'rare'), { nextSr: 6, nextSsr: 11 });
+  assert.deepEqual(counts, { ssr: 25, sr: 100, rare: 400, prop: 1475 });
+  assert.equal(selectGachaTier({ roll: 0, pityRare: 0, pitySr: 0, pitySsr: 0 }), 'ssr');
+  assert.equal(selectGachaTier({ roll: 25, pityRare: 0, pitySr: 0, pitySsr: 0 }), 'sr');
+  assert.equal(selectGachaTier({ roll: 125, pityRare: 0, pitySr: 0, pitySsr: 0 }), 'rare');
+  assert.equal(selectGachaTier({ roll: GACHA_ROLL_RANGE - 1, pityRare: 9, pitySr: 0, pitySsr: 0 }), 'rare');
+  assert.equal(selectGachaTier({ roll: GACHA_ROLL_RANGE - 1, pityRare: 9, pitySr: 0, pitySsr: 0, hasUnownedRare: false }), null, 'completed rare tier does not fire empty pity');
+  assert.equal(selectGachaTier({ roll: GACHA_ROLL_RANGE - 1, pityRare: 9, pitySr: 19, pitySsr: 0 }), 'sr');
+  assert.equal(selectGachaTier({ roll: GACHA_ROLL_RANGE - 1, pityRare: 9, pitySr: 19, pitySsr: 79 }), 'ssr', 'SSR pity takes precedence when multiple guarantees are ready');
+  assert.deepEqual(advanceGachaPity({ pityRare: 7, pitySr: 19, pitySsr: 12 }, 'sr'), { nextRare: 8, nextSr: 0, nextSsr: 13 });
+  assert.deepEqual(advanceGachaPity({ pityRare: 9, pitySr: 19, pitySsr: 79 }, 'ssr'), { nextRare: 10, nextSr: 20, nextSsr: 0 });
+  assert.deepEqual(advanceGachaPity({ pityRare: 9, pitySr: 5, pitySsr: 10 }, 'rare'), { nextRare: 0, nextSr: 6, nextSsr: 11 });
 });
 
-test('jujutsu unit rules: existing card effects, conflict safeguards, and 30/100 gacha pity', () => {
+test('jujutsu unit rules: existing card effects, conflict safeguards, and 10/20/80 gacha pity', () => {
 
   // 1. Miwa Simple Domain counter-slash removes attacker
   {
@@ -835,23 +835,31 @@ test('jujutsu unit rules: existing card effects, conflict safeguards, and 30/100
     assert.equal(st.board[47], null);
   }
 
-  // 13. Direct-prop gacha & exact 30 / 100 pity guarantees
+  // 13. Direct-prop gacha & exact independent 10 / 20 / 80 pity guarantees
   {
     const emptyOwned = new Set();
-    const hitSr = rollSingleGacha({ ownedCardSet: emptyOwned, pitySr: 29, pitySsr: 0 });
+    const hitRare = rollSingleGacha({ ownedCardSet: emptyOwned, pityRare: 9, pitySr: 0, pitySsr: 0, randomIntFn: (n) => n - 1 });
+    assert.equal(hitRare.kind, 'card');
+    assert.equal(hitRare.tier, 'rare');
+    assert.equal(hitRare.nextRare, 0);
+    assert.equal(hitRare.nextSr, 1);
+
+    const hitSr = rollSingleGacha({ ownedCardSet: emptyOwned, pityRare: 4, pitySr: 19, pitySsr: 0, randomIntFn: (n) => n - 1 });
     assert.equal(hitSr.kind, 'card');
-    assert.ok(['sr', 'ssr'].includes(hitSr.tier));
+    assert.equal(hitSr.tier, 'sr');
+    assert.equal(hitSr.nextRare, 5, 'SR does not reset rare pity');
     assert.equal(hitSr.nextSr, 0);
 
-    const hitSsr = rollSingleGacha({ ownedCardSet: emptyOwned, pitySr: 29, pitySsr: 99 });
+    const hitSsr = rollSingleGacha({ ownedCardSet: emptyOwned, pityRare: 9, pitySr: 19, pitySsr: 79, randomIntFn: (n) => n - 1 });
     assert.equal(hitSsr.kind, 'card');
     assert.equal(hitSsr.tier, 'ssr');
-    assert.equal(hitSsr.nextSr, 0, 'SSR resets the SR guarantee too');
+    assert.equal(hitSsr.nextRare, 10, 'SSR preserves rare pity for next pull');
+    assert.equal(hitSsr.nextSr, 20, 'SSR preserves SR pity for next pull');
     assert.equal(hitSsr.nextSsr, 0);
 
-    // When all SSR cards already owned, SSR pity grants 3 SSR interactive props directly
+    // When all cards are owned, rolling the SSR bracket grants 3 SSR interactive props directly
     const fullOwned = new Set(ALL_CARDS);
-    const fullSsr = rollSingleGacha({ ownedCardSet: fullOwned, pitySr: 0, pitySsr: 99 });
+    const fullSsr = rollSingleGacha({ ownedCardSet: fullOwned, pityRare: 0, pitySr: 0, pitySsr: 0, randomIntFn: () => 0 });
     assert.equal(fullSsr.kind, 'prop');
     assert.equal(fullSsr.tier, 'ssr');
     assert.equal(fullSsr.propCount, 3);
@@ -1039,7 +1047,7 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   // Grant Red & Black 200 coins + unlock cards for 4-card deck & Higuruma testing
   const db = new DatabaseSync(dbPath);
   db.prepare('UPDATE users SET coins = 200').run();
-  db.prepare('UPDATE users SET gacha_pity_sr = 29 WHERE id = ?').run(redUser.id);
+  db.prepare('UPDATE users SET gacha_pity_sr = 19 WHERE id = ?').run(redUser.id);
   const blackUserRow = db.prepare('SELECT id FROM users WHERE email = ?').get('jjblack@example.com');
   for (const cardId of ['gojo', 'geto', 'sukuna', 'maki', 'higuruma', 'inumaki', 'panda', 'mechamaru']) {
     db.prepare('INSERT OR IGNORE INTO user_cards (user_id, card_id, acquired_at) VALUES (?, ?, ?)').run(redUser.id, cardId, Date.now());
@@ -1353,37 +1361,62 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
 });
 
 test('trial cards: exact 1/5 of non-card rolls, uniform across unowned cards, deck counts, and unlock refund', () => {
-  // Verify exact probability partition across all 2000 roll slots (pity = 0, empty collection):
-  // Permanent SSR = 25/2000 (1/80), SR = 80/2000 (1/25), Rare = 250/2000 (1/8)
-  // Non-card slots = 1645/2000 -> Trial = exact 1/5 (329/2000 = 16.45%), Prop = exact 4/5 (1316/2000 = 65.80%)
+  // Verify exact probability partition across all 2000 roll slots × 5 trial outcomes (pity = 0, empty collection):
+  // Permanent SSR = 25/2000 (1/80), SR = 100/2000 (1/20), Rare = 400/2000 (1/5)
+  // Non-card slots = 1475/2000 -> Trial = exact 1/5, Prop = exact 4/5
   const counts = { ssr: 0, sr: 0, rare: 0, trial: 0, prop: 0 };
   for (let roll = 0; roll < GACHA_ROLL_RANGE; roll++) {
-    let first = true;
-    const res = rollSingleGacha({
-      ownedCardSet: new Set(),
-      pitySr: 0,
-      pitySsr: 0,
-      randomIntFn: () => {
-        if (first) { first = false; return roll; }
-        return 0;
-      }
-    });
-    if (res.kind === 'card') counts[res.tier] += 1;
-    else if (res.kind === 'trial') counts.trial += 1;
-    else counts.prop += 1;
+    for (let t = 0; t < GACHA_TRIAL_DENOM; t++) {
+      const seq = [roll, t, 0, 0];
+      let idx = 0;
+      const res = rollSingleGacha({
+        ownedCardSet: new Set(),
+        pityRare: 0,
+        pitySr: 0,
+        pitySsr: 0,
+        randomIntFn: () => seq[idx++] ?? 0
+      });
+      if (res.kind === 'card') counts[res.tier] += 1;
+      else if (res.kind === 'trial') counts.trial += 1;
+      else counts.prop += 1;
+    }
   }
-  assert.deepEqual(counts, { ssr: 25, sr: 80, rare: 250, trial: 329, prop: 1316 });
+  assert.deepEqual(counts, { ssr: 125, sr: 500, rare: 2000, trial: 1475, prop: 5900 });
   assert.equal(counts.trial * 5, counts.trial + counts.prop, 'trial cards must be exactly 1/5 of non-card pulls');
+
+  // Completed rare tier also routes into the exact 1/5 trial card vs 4/5 matching-tier prop branch!
+  const allRareOwned = new Set(CARDS.filter(c => c.tier === 'rare').map(c => c.id));
+  let rareBracketTrials = 0;
+  let rareBracketProps = 0;
+  for (let t = 0; t < GACHA_TRIAL_DENOM; t++) {
+    const seq = [200, t, 0]; // roll=200 hits rare bracket (125..524)
+    let idx = 0;
+    const res = rollSingleGacha({ ownedCardSet: allRareOwned, pityRare: 0, pitySr: 5, pitySsr: 10, randomIntFn: () => seq[idx++] ?? 0 });
+    assert.equal(res.nextRare, 0, 'completed rare tier stays at 0 pity');
+    assert.equal(res.nextSr, 6);
+    assert.equal(res.nextSsr, 11);
+    if (res.kind === 'trial') {
+      assert.ok(res.card.tier !== 'rare', 'trial card must only pick unowned SR/SSR cards');
+      rareBracketTrials += 1;
+    } else {
+      assert.equal(res.kind, 'prop');
+      assert.equal(res.tier, 'rare');
+      rareBracketProps += 1;
+    }
+  }
+  assert.equal(rareBracketTrials, 1);
+  assert.equal(rareBracketProps, 4);
 
   // Uniform across all unowned cards regardless of tier (no tier weighting): pick each unowned index once
   const ownedOne = new Set(['miwa']);
   const unownedList = CARDS.filter(c => !ownedOne.has(c.id));
   const pickedIds = unownedList.map((_, pickIdx) => {
-    const seq = [GACHA_TRIAL_ROLL_START, pickIdx];
+    const seq = [GACHA_ROLL_RANGE - 1, 0, pickIdx];
     let idx = 0;
-    const pull = rollSingleGacha({ ownedCardSet: ownedOne, pitySr: 12, pitySsr: 45, randomIntFn: () => seq[idx++] ?? 0 });
+    const pull = rollSingleGacha({ ownedCardSet: ownedOne, pityRare: 3, pitySr: 12, pitySsr: 45, randomIntFn: () => seq[idx++] ?? 0 });
     assert.equal(pull.kind, 'trial');
     assert.equal(pull.trialCount, 1);
+    assert.equal(pull.nextRare, 4, 'trial drop must not reset rare pity');
     assert.equal(pull.nextSr, 13, 'trial drop must not reset SR pity');
     assert.equal(pull.nextSsr, 46, 'trial drop must not reset SSR pity');
     return pull.card.id;
@@ -1391,9 +1424,9 @@ test('trial cards: exact 1/5 of non-card rolls, uniform across unowned cards, de
   assert.deepEqual(pickedIds, unownedList.map(c => c.id), 'trial selection must be strictly uniform over all unowned cards');
 
   // Full collection falls back to prop instead of dropping a trial card
-  const seqFull = [GACHA_TRIAL_ROLL_END - 1, 50, 0];
+  const seqFull = [GACHA_ROLL_RANGE - 1, 0, 50, 0];
   let idxFull = 0;
-  const fullPull = rollSingleGacha({ ownedCardSet: ALL_CARDS, pitySr: 0, pitySsr: 0, randomIntFn: () => seqFull[idxFull++] ?? 0 });
+  const fullPull = rollSingleGacha({ ownedCardSet: ALL_CARDS, pityRare: 0, pitySr: 0, pitySsr: 0, randomIntFn: () => seqFull[idxFull++] ?? 0 });
   assert.equal(fullPull.kind, 'prop');
 
   // Deck validation allows unowned cards up to trial card count
@@ -1546,7 +1579,7 @@ test('trial cards end-to-end: free cast with 0 coins and automatic coin refund o
 
   // Now trigger guaranteed SSR pull (geto & sukuna already owned -> MUST unlock gojo!)
   const pityDb = new DatabaseSync(dbPath);
-  pityDb.prepare('UPDATE users SET coins = 10, gacha_pity_ssr = 99 WHERE id = ?').run(redUser.id);
+  pityDb.prepare('UPDATE users SET coins = 10, gacha_pity_ssr = 79 WHERE id = ?').run(redUser.id);
   pityDb.close();
 
   const unlockPull = await red('/api/economy/gacha', 'POST', { count: 1 });
