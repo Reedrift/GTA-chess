@@ -418,47 +418,163 @@ export function playPropAnimation(layer, propId, senderColor, room, flipped) {
   fx.style.setProperty('--to-x', `${to.x}%`);
   fx.style.setProperty('--to-y', `${to.y}%`);
 
+  const makePropSvg = (vb, cls, nodes) => {
+    const svg = sEl('svg', { viewBox: vb, class: cls, 'aria-hidden': 'true' });
+    for (const n of nodes) svg.append(n);
+    return svg;
+  };
+
   if (prop.category === 'throw') {
     const proj = document.createElement('div');
     proj.className = 'prop-projectile';
-    proj.append(renderPropGraphic(prop.id, 54));
+    proj.append(renderPropGraphic(prop.id, prop.tier === 'ssr' ? 60 : prop.tier === 'sr' ? 56 : 50));
+
     const impact = document.createElement('div');
     impact.className = 'prop-impact';
+
+    if (prop.id === 'egg') {
+      // 二级 · 臭鸡蛋：落点轻巧蛋黄飞溅
+      impact.append(makePropSvg('0 0 120 120', 'prop-impact-svg prop-egg-splat', [
+        sEl('path', {
+          d: 'M60 28 C72 24 84 36 82 48 C96 52 94 72 80 74 C78 88 58 92 50 80 C34 86 24 68 34 56 C24 44 38 26 52 34 Z',
+          fill: 'rgba(245,158,11,0.82)', stroke: '#fef08a', 'stroke-width': 2
+        }),
+        sEl('circle', { cx: 60, cy: 58, r: 13, fill: '#fde047' }),
+        sEl('circle', { cx: 56, cy: 54, r: 3.2, fill: '#fffbeb', opacity: 0.85 }),
+        sEl('circle', { cx: 24, cy: 38, r: 4.5, fill: '#fbbf24' }),
+        sEl('circle', { cx: 96, cy: 40, r: 4, fill: '#f59e0b' }),
+        sEl('circle', { cx: 88, cy: 86, r: 3.5, fill: '#fde047' })
+      ]));
+    } else if (prop.id === 'basket') {
+      // 一级 · 臭棋篓子：扣帽冲击环 + 6 颗环绕晕星火花
+      const stars = [];
+      for (let i = 0; i < 6; i++) {
+        const a = (i * 60 * Math.PI) / 180;
+        const sx = 60 + Math.cos(a) * 44;
+        const sy = 60 + Math.sin(a) * 30;
+        stars.push(sEl('path', {
+          d: `M${sx.toFixed(1)} ${(sy - 7).toFixed(1)} L${(sx + 2.2).toFixed(1)} ${(sy - 2.2).toFixed(1)} L${(sx + 7).toFixed(1)} ${sy.toFixed(1)} L${(sx + 2.2).toFixed(1)} ${(sy + 2.2).toFixed(1)} L${sx.toFixed(1)} ${(sy + 7).toFixed(1)} L${(sx - 2.2).toFixed(1)} ${(sy + 2.2).toFixed(1)} L${(sx - 7).toFixed(1)} ${sy.toFixed(1)} L${(sx - 2.2).toFixed(1)} ${(sy - 2.2).toFixed(1)} Z`,
+          fill: i % 2 === 0 ? '#e9d5ff' : '#fde047'
+        }));
+      }
+      impact.append(makePropSvg('0 0 120 120', 'prop-impact-svg prop-basket-stars', [
+        sEl('ellipse', { cx: 60, cy: 60, rx: 46, ry: 28, fill: 'none', stroke: '#c084fc', 'stroke-width': 2.5, 'stroke-dasharray': '10 6' }),
+        ...stars
+      ]));
+    } else if (prop.id === 'toilet') {
+      // 特级 · 黄金马桶：落点先亮金色聚光环 + 授勋星芒 + 10 颗金白彩屑
+      const spotlight = document.createElement('div');
+      spotlight.className = 'prop-ssr-spotlight';
+      fx.append(spotlight);
+      const rays = [];
+      for (let i = 0; i < 10; i++) {
+        const a = (i * 36 * Math.PI) / 180;
+        rays.push(sEl('line', {
+          x1: (70 + Math.cos(a) * 18).toFixed(1),
+          y1: (70 + Math.sin(a) * 18).toFixed(1),
+          x2: (70 + Math.cos(a) * (i % 2 === 0 ? 58 : 40)).toFixed(1),
+          y2: (70 + Math.sin(a) * (i % 2 === 0 ? 58 : 40)).toFixed(1),
+          stroke: i % 2 === 0 ? '#fef08a' : '#f59e0b',
+          'stroke-width': i % 2 === 0 ? 3.2 : 2,
+          'stroke-linecap': 'round'
+        }));
+      }
+      impact.append(makePropSvg('0 0 140 140', 'prop-impact-svg prop-toilet-glory', [
+        sEl('circle', { cx: 70, cy: 70, r: 44, fill: 'rgba(251,191,36,0.22)', stroke: '#fde047', 'stroke-width': 3 }),
+        sEl('circle', { cx: 70, cy: 70, r: 58, fill: 'none', stroke: '#fef08a', 'stroke-width': 2, 'stroke-dasharray': '10 8' }),
+        ...rays
+      ]));
+      for (let i = 0; i < 10; i++) {
+        const sp = document.createElement('span');
+        sp.className = 'prop-impact-spark';
+        sp.style.setProperty('--ang', `${i * 36 + (i % 2) * 10}deg`);
+        sp.style.setProperty('--dist', `${44 + (i % 3) * 16}px`);
+        sp.style.setProperty('--hue', i % 2 === 0 ? '46' : '38');
+        impact.append(sp);
+      }
+    }
+
     const caption = document.createElement('span');
     caption.className = 'prop-impact-label';
-    caption.textContent = prop.id === 'egg' ? '啪！臭鸡蛋' : prop.id === 'basket' ? '扣上臭棋篓子！' : '颁授黄金马桶！';
+    caption.textContent = prop.id === 'egg' ? '啪！臭鸡蛋' : prop.id === 'basket' ? '扣上臭棋篓子！' : '至尊荣誉 · 黄金马桶！';
     impact.append(caption);
     fx.append(proj, impact);
   } else if (prop.category === 'cheer') {
     if (prop.id === 'tea') {
+      // 二级 · 奉清茶：翡翠茶香涟漪 + 袅袅茶烟
+      const ripple = document.createElement('div');
+      ripple.className = 'prop-tea-ripple';
+      const steam = makePropSvg('0 0 120 120', 'prop-tea-steam', [
+        sEl('path', { d: 'M42 78 C36 62 48 52 42 36', fill: 'none', stroke: '#6ee7b7', 'stroke-width': 3, 'stroke-linecap': 'round' }),
+        sEl('path', { d: 'M60 74 C54 56 66 46 60 28', fill: 'none', stroke: '#a7f3d0', 'stroke-width': 3.2, 'stroke-linecap': 'round' }),
+        sEl('path', { d: 'M78 78 C72 62 84 52 78 36', fill: 'none', stroke: '#34d399', 'stroke-width': 3, 'stroke-linecap': 'round' })
+      ]);
       const cup = document.createElement('div');
       cup.className = 'prop-cheer-center';
-      cup.append(renderPropGraphic(prop.id, 68));
+      cup.append(renderPropGraphic(prop.id, 64));
       const label = document.createElement('span');
       label.className = 'prop-banner-label';
       label.textContent = `${side(senderColor)}奉上清茶`;
-      fx.append(cup, label);
+      fx.append(ripple, steam, cup, label);
     } else {
-      const count = 12;
+      // 一级 · 小烟花：升空流光 + 双层 18 星花绽放
+      const rocket = document.createElement('span');
+      rocket.className = 'prop-firework-rocket';
+      fx.append(rocket);
+      const count = 18;
       for (let i = 0; i < count; i++) {
         const p = document.createElement('span');
-        p.className = 'prop-particle';
-        const angle = (360 / count) * i + (i % 3) * 7;
-        const dist = 56 + (i % 3) * 22;
+        const inner = i % 2 === 1;
+        p.className = `prop-particle${inner ? ' is-inner' : ''}`;
+        const angle = (360 / count) * i + (i % 3) * 5;
+        const dist = inner ? 46 + (i % 3) * 10 : 76 + (i % 3) * 18;
         p.style.setProperty('--ang', `${angle}deg`);
         p.style.setProperty('--dist', `${dist}px`);
-        p.style.setProperty('--hue', String((i * 41) % 360));
+        p.style.setProperty('--hue', String(inner ? 48 : (i * 34 + 260) % 360));
         fx.append(p);
       }
       const icon = document.createElement('div');
-      icon.className = 'prop-cheer-center';
+      icon.className = 'prop-cheer-center is-delayed';
       icon.append(renderPropGraphic(prop.id, 64));
       const label = document.createElement('span');
-      label.className = 'prop-banner-label';
+      label.className = 'prop-banner-label is-delayed';
       label.textContent = '小烟花 · 好棋！';
       fx.append(icon, label);
     }
-  } else {
+  } else if (prop.id === 'hourglass') {
+    // 二级 · 催促沙漏：轻快双滴答环 + 180° 翻转沙漏
+    const r1 = document.createElement('div');
+    r1.className = 'prop-aura-ring';
+    const r2 = document.createElement('div');
+    r2.className = 'prop-aura-ring is-echo';
+    const icon = document.createElement('div');
+    icon.className = 'prop-aura-icon prop-hourglass-spin';
+    icon.append(renderPropGraphic(prop.id, 64));
+    const label = document.createElement('span');
+    label.className = 'prop-banner-label';
+    label.textContent = '快落子啦…';
+    fx.append(r1, r2, icon, label);
+  } else if (prop.id === 'blackflash') {
+    // 一级 · 黑闪火花：黑红不规则雷弧 + 空间扭曲冲击环（不遮挡棋盘）
+    const bolts = [];
+    for (let i = 0; i < 6; i++) {
+      const a = (i * 60 + 20) * (Math.PI / 180);
+      const x1 = 150 + Math.cos(a) * 28;
+      const y1 = 150 + Math.sin(a) * 28;
+      const x2 = 150 + Math.cos(a + 0.18) * 78;
+      const y2 = 150 + Math.sin(a + 0.18) * 78;
+      const x3 = 150 + Math.cos(a - 0.12) * 126;
+      const y3 = 150 + Math.sin(a - 0.12) * 126;
+      const d = `M${x1.toFixed(1)} ${y1.toFixed(1)} L${x2.toFixed(1)} ${y2.toFixed(1)} L${x3.toFixed(1)} ${y3.toFixed(1)}`;
+      bolts.push(
+        sEl('path', { d, fill: 'none', stroke: '#dc2626', 'stroke-width': 8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+        sEl('path', { d, fill: 'none', stroke: '#09090b', 'stroke-width': 3.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
+      );
+    }
+    const bfSvg = makePropSvg('0 0 300 300', 'prop-blackflash-svg', [
+      sEl('circle', { cx: 150, cy: 150, r: 44, fill: 'rgba(9,9,11,0.55)', stroke: '#ef4444', 'stroke-width': 4 }),
+      ...bolts
+    ]);
     const ring = document.createElement('div');
     ring.className = 'prop-aura-ring';
     const icon = document.createElement('div');
@@ -466,12 +582,41 @@ export function playPropAnimation(layer, propId, senderColor, room, flipped) {
     icon.append(renderPropGraphic(prop.id, 68));
     const label = document.createElement('span');
     label.className = 'prop-banner-label';
-    label.textContent = prop.id === 'hourglass' ? '快落子啦…' : prop.id === 'blackflash' ? '黑 闪 ！' : '领 域 威 压';
-    fx.append(ring, icon, label);
+    label.textContent = '黑 闪 ！';
+    fx.append(ring, bfSvg, icon, label);
+  } else {
+    // 特级 · 领域威压：边缘微暗角 + 三重交错紫金震荡环 + 旋转术式阵 + 8 颗咒力星屑
+    const edgeGlow = document.createElement('div');
+    edgeGlow.className = 'prop-domain-edge';
+    const rune = makePropSvg('0 0 300 300', 'prop-domain-rune', [
+      sEl('circle', { cx: 150, cy: 150, r: 124, fill: 'none', stroke: 'rgba(192,132,252,0.72)', 'stroke-width': 2.6, 'stroke-dasharray': '16 10' }),
+      sEl('circle', { cx: 150, cy: 150, r: 94, fill: 'none', stroke: 'rgba(253,224,71,0.68)', 'stroke-width': 2, 'stroke-dasharray': '8 8' })
+    ]);
+    const r1 = document.createElement('div');
+    r1.className = 'prop-aura-ring';
+    const r2 = document.createElement('div');
+    r2.className = 'prop-aura-ring is-echo';
+    const r3 = document.createElement('div');
+    r3.className = 'prop-aura-ring is-echo2';
+    for (let i = 0; i < 8; i++) {
+      const sp = document.createElement('span');
+      sp.className = 'prop-particle is-domain-spark';
+      sp.style.setProperty('--ang', `${i * 45 + 12}deg`);
+      sp.style.setProperty('--dist', `${96 + (i % 2) * 34}px`);
+      sp.style.setProperty('--hue', i % 2 === 0 ? '275' : '46');
+      fx.append(sp);
+    }
+    const icon = document.createElement('div');
+    icon.className = 'prop-aura-icon';
+    icon.append(renderPropGraphic(prop.id, 72));
+    const label = document.createElement('span');
+    label.className = 'prop-banner-label';
+    label.textContent = '特级威压 · 领域展开';
+    fx.append(edgeGlow, rune, r1, r2, r3, icon, label);
   }
 
   layer.append(fx);
-  setTimeout(() => fx.remove(), prop.tier === 'ssr' ? 2600 : 2100);
+  setTimeout(() => fx.remove(), prop.tier === 'ssr' ? 2550 : prop.tier === 'sr' ? 2150 : 1780);
 }
 
 // A poll can cover a card play and a later counter or promotion. The latter
