@@ -590,9 +590,9 @@ export const CARD_TUTORIALS = Object.freeze([
         color: 'red',
         from: sq(5, 6),
         to: sq(3, 5),
-        title: '第 1 步：静步跃马占位（不吃子/不将军）',
-        promptFrom: '第 1 步须走不吃子、不将军的占位棋：先点击标亮的红「马」。',
-        promptTo: '跃至前方标亮空位，瞬间抵近敌方九宫外缘！',
+        title: '第 1 步：跃马占位（可吃子，但不可将军）',
+        promptFrom: '第 1 步可吃子但不可将军：先点击标亮的红「马」。',
+        promptTo: '跃至前方标亮空位（触发「蒼」），瞬间抵近敌方九宫外缘！',
         wrongHintFrom: '请先点击标亮的红「马」。',
         wrongHintTo: '请将红「马」跳至前方标亮空位。'
       },
@@ -601,26 +601,25 @@ export const CARD_TUTORIALS = Object.freeze([
         color: 'red',
         from: sq(3, 5),
         to: sq(1, 6),
-        title: '第 2 步：无缝二连跳，卧槽绝杀！',
+        title: '第 2 步：无缝二连跳，吃炮绝杀！',
         promptFrom: '对手毫无反应机会，仍是红方行动！再次点击红「马」。',
         promptTo: '直接吃掉卧槽位标亮的黑「炮」（触发虚式「茈」），配合封线红车一回合二连跳绝杀！',
         wrongHintFrom: '请点击标亮的红「马」走第二步。',
         wrongHintTo: '请点击右上方标亮的黑「炮」完成绝杀。'
       }
     ],
-    takeaway: '「无量空处」让你一回合连动两步（第 1 步不得吃子/将军），最致命的用法就是用第 1 步突然闪入攻击距离，第 2 步当场完成对手防不胜防的绝杀！'
+    takeaway: '「无量空处」让你一回合连动两步（两步均可吃子，仅第 1 步不可将军），既可先清障碍再将军，也能一步闪入攻击距离、第二步直接吃子绝杀！'
   },
 
-  // 15. 两面宿傩 · 伏魔御厨子（特级 · 占用走棋权）—— 一刀清空黑方宫门三护卫，红车直指黑将
+  // 15. 两面宿傩 · 伏魔御厨子（特级 · 占用走棋权）—— 一刀斩除中路双护卫，红车直指黑将
   {
     cardId: 'sukuna',
-    subtitle: '先点中心预览 3×3 范围，一刀清空黑方九宫护卫群（注意黑车免疫）。',
+    subtitle: '先点中心预览 3×3 范围，最多斩除 2 枚敌子（超出 2 枚则随机斩杀 2 枚，将帅与车免疫）。',
     setup: [
       [0, 4, 'black', 'k'],
       [1, 4, 'black', 'a'],
       [1, 5, 'black', 'r'],
       [2, 4, 'black', 'n'],
-      [2, 5, 'black', 'c'],
       [9, 3, 'red', 'k'],
       [6, 4, 'red', 'r']
     ],
@@ -629,7 +628,7 @@ export const CARD_TUTORIALS = Object.freeze([
         type: 'cast',
         cardId: 'sukuna',
         title: '发动卡牌',
-        prompt: '黑方士、马、炮层层叠在中路护驾，挡住了我方红车。先点击「发动伏魔御厨子」（占用走棋权）。',
+        prompt: '黑方士、马叠在中路护驾，挡住了我方红车。先点击「发动伏魔御厨子」（占用走棋权）。',
         wrongHint: '请先点击右侧的「发动伏魔御厨子」按钮或卡面。'
       },
       {
@@ -637,7 +636,7 @@ export const CARD_TUTORIALS = Object.freeze([
         cardId: 'sukuna',
         center: sq(1, 4),
         title: '点选宫心预览 3×3 领域',
-        prompt: '点击标亮的黑「士」作为 3×3 区域中心，预览即将斩除的全部目标（注意黑车免疫）。',
+        prompt: '点击标亮的黑「士」作为 3×3 区域中心，预览即将斩除的目标（最多 2 枚，黑车免疫）。',
         wrongHint: '请点击标亮的中心点位（黑「士」处）预览范围。'
       },
       {
@@ -645,11 +644,11 @@ export const CARD_TUTORIALS = Object.freeze([
         cardId: 'sukuna',
         center: sq(1, 4),
         title: '确认斩除，打穿中路门户！',
-        prompt: '范围内黑士、黑马、黑炮 3 名护卫均会被一并斩除（黑车免疫），中路红车将直指黑将！点击「确认斩除」落刀。',
+        prompt: '范围内恰好有黑士、黑马 2 名可斩目标（黑车免疫；若超过 2 枚则会随机斩杀 2 枚），中路红车将直指黑将！点击「确认斩除」落刀。',
         wrongHint: '请点击「确认斩除」按钮发动领域斩击。'
       }
     ],
-    takeaway: '「伏魔御厨子」占用走棋权，一刀即可清扫 3×3 范围内除将帅与车外的所有敌方防御阵型（无视护体与反斩），瞬间撕开致命突破口。'
+    takeaway: '「伏魔御厨子」占用走棋权，可斩除 3×3 范围内除将帅与车外的至多 2 枚敌子（若超过 2 枚则随机斩杀 2 枚），无视护体与反斩，专门用来撕开关键防线。'
   }
 ]);
 
@@ -850,10 +849,12 @@ export function executeTutorialStep(state, step) {
   }
 
   if (step.type === 'shrine_preview') {
-    const shrine = resolveSukunaShrine(board, 'red', step.center, jj);
+    const shrine = resolveSukunaShrine(board, 'red', step.center, jj, { preview: true });
     if (!shrine) throw new Error(`Illegal sukuna shrine center ${step.center}`);
-    state.shrinePreview = { center: step.center, area: shrine.area, captures: shrine.captures };
-    state.statusNote = `已框选 3×3 领域：将斩除 ${shrine.captures.length} 枚敌子（黑车免疫）`;
+    state.shrinePreview = { center: step.center, area: shrine.area, captures: shrine.captures, random: shrine.random };
+    state.statusNote = shrine.random
+      ? `已框选 3×3 领域：范围内共 ${shrine.captures.length} 枚可斩敌子，将随机斩除 2 枚（黑车免疫）`
+      : `已框选 3×3 领域：将斩除 ${shrine.captures.length} 枚敌子（黑车免疫）`;
     advanceStep(state);
     return { flashCard: null };
   }

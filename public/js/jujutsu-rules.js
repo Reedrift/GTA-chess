@@ -89,6 +89,8 @@ export function safeAtTurnEnd(board, color, jj) {
   return !inJujutsuCheck(board, color, jj) && (settled === board || !inJujutsuCheck(settled, color, jj));
 }
 
+export const SUKUNA_MAX_CAPTURES = 2;
+
 export function moveWithCounter(board, from, to, jj) {
   const mark = jj?.effects?.miwa;
   const counter = mark?.index === to && board[to]?.color === mark.owner;
@@ -116,34 +118,82 @@ export function legalMovesWithJujutsu(board, turn, jj) {
 }
 
 // The client and server use this both before spending the card and on step one.
+// Step 1 allows captures, but cannot give check (the opponent must get a reply to check).
 export function gojoFirstMoves(board, turn, jj, legal = legalMovesWithJujutsu(board, turn, jj)) {
-  return legal.filter(({ from, to }) => !board[to]
-    && !inJujutsuCheck(moveWithCounter(board, from, to, jj), enemy(turn), jj));
+  return legal.filter(({ from, to }) => !inJujutsuCheck(moveWithCounter(board, from, to, jj), enemy(turn), jj));
 }
 
-// Only full 3×3 regions are selectable. Remove all victims simultaneously,
-// then check both the resulting position and any expiring barrier.
-export function resolveSukunaShrine(board, color, center, jj) {
+// Only full 3×3 regions are selectable. Cap eliminations at SUKUNA_MAX_CAPTURES (2);
+// when more than 2 eligible victims stand in the 3×3 area, pick 2 safe victims at random.
+export function resolveSukunaShrine(board, color, center, jj, { preview = false, rng = Math.random } = {}) {
   if (!Number.isInteger(center) || center < 10 || center > 79 || center % 9 === 0 || center % 9 === 8) return null;
   const area = [];
-  const captures = [];
-  const next = board.slice();
+  const candidates = [];
   for (const offset of [-10, -9, -8, -1, 0, 1, 8, 9, 10]) {
     const index = center + offset;
     area.push(index);
     const piece = board[index];
     if (piece?.color !== enemy(color) || ['k', 'r', 'x'].includes(piece.type)) continue;
-    captures.push({ index, piece });
-    next[index] = null;
+    candidates.push({ index, piece });
   }
-  if (!captures.length || !safeAtTurnEnd(next, color, jj)) return null;
-  return { board: next, area, captures };
+  if (!candidates.length) return null;
+
+  const trySubset = (subset) => {
+    const next = board.slice();
+    for (const item of subset) next[item.index] = null;
+    return safeAtTurnEnd(next, color, jj) ? { board: next, captures: subset } : null;
+  };
+
+  if (candidates.length <= SUKUNA_MAX_CAPTURES) {
+    const res = trySubset(candidates);
+    if (!res) return null;
+    return {
+      board: res.board,
+      area,
+      captures: res.captures,
+      candidates,
+      random: false,
+      maxCaptures: SUKUNA_MAX_CAPTURES
+    };
+  }
+
+  const validSubsets = [];
+  for (let i = 0; i < candidates.length; i += 1) {
+    for (let j = i + 1; j < candidates.length; j += 1) {
+      const res = trySubset([candidates[i], candidates[j]]);
+      if (res) validSubsets.push(res);
+    }
+  }
+  if (!validSubsets.length) return null;
+
+  if (preview) {
+    return {
+      board: validSubsets[0].board,
+      area,
+      captures: candidates,
+      candidates,
+      random: true,
+      maxCaptures: SUKUNA_MAX_CAPTURES
+    };
+  }
+
+  const raw = typeof rng === 'function' ? rng() : Math.random();
+  const pick = Math.min(validSubsets.length - 1, Math.max(0, Math.floor(raw * validSubsets.length)));
+  const chosen = validSubsets[pick];
+  return {
+    board: chosen.board,
+    area,
+    captures: chosen.captures,
+    candidates,
+    random: true,
+    maxCaptures: SUKUNA_MAX_CAPTURES
+  };
 }
 
 export function shrineCenters(board, color, jj) {
   const centers = new Set();
   for (let center = 10; center <= 79; center++) {
-    if (resolveSukunaShrine(board, color, center, jj)) centers.add(center);
+    if (resolveSukunaShrine(board, color, center, jj, { preview: true })) centers.add(center);
   }
   return centers;
 }

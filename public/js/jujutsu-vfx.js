@@ -1206,10 +1206,10 @@ export function createBoardActionVfx(event, { flipped = false, delayMs = 0 } = {
     svg.append(defs, veil, vortexRing, ...spiritSwarm, pillar, burst, badge);
     built = true;
   } else if (cardId === 'gojo_purple' && fromIdx !== null && toIdx !== null) {
-    // 五条悟第 2 步吃子/将军 · 虚式「茈」两段式华丽演出：
-    // Phase 1 (0-540ms): 「蒼」(左) 与「赫」(右) 双能量球在起点两侧凝聚并向中心高速碰撞融合
-    // Phase 2 (500-740ms): 起点爆裂紫白融合闪光 + 闪电裂空 + 虚式「茈」宣告
-    // Phase 3 (640-1500ms): 巨大旋转虚式「茈」光球沿弹道轰射，拖拽苍/赫/紫三色能量洪流与三重音爆环，在目标格湮灭爆裂！
+    // 五条悟吃子 · 虚式「茈」（原著配色忠实版）：
+    // Phase 1 (0-540ms): 纯蓝「蒼」(#0ea5e9) 与纯红「赫」(#dc2626) 双球在起点两侧凝聚并高速碰撞融合
+    // Phase 2 (500-720ms): 融合点爆出纯正深紫虚无奇点 (#581c87 -> #9333ea -> #ffffff) 与细密紫白电弧
+    // Phase 3 (580-1600ms): 沉重旋转的深紫虚式「茈」假想质量球轰射而出，拖曳纯正深紫空间抹除带，在目标格引发深紫虚无湮灭！
     const a = boardXY(fromIdx, flipped);
     const b = boardXY(toIdx, flipped);
     const dx = b.x - a.x;
@@ -1218,7 +1218,6 @@ export function createBoardActionVfx(event, { flipped = false, delayMs = 0 } = {
     const ux = dx / dist;
     const uy = dy / dist;
     const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
-    // Perpendicular unit vector for left(蒼) / right(赫) orb spawn around origin
     const px = -uy;
     const py = ux;
     const sep = 86;
@@ -1228,59 +1227,56 @@ export function createBoardActionVfx(event, { flipped = false, delayMs = 0 } = {
     const akaOy = (-py * sep).toFixed(1);
 
     const defs = elSvg('defs', {}, [
-      elSvg('filter', { id: `${uid}-glow`, x: '-60%', y: '-60%', width: '220%', height: '220%' }, [
-        elSvg('feGaussianBlur', { stdDeviation: '6', result: 'blur' }),
+      elSvg('filter', { id: `${uid}-glow`, x: '-65%', y: '-65%', width: '230%', height: '230%' }, [
+        elSvg('feGaussianBlur', { stdDeviation: '6.5', result: 'blur' }),
         elSvg('feMerge', {}, [
           elSvg('feMergeNode', { in: 'blur' }),
           elSvg('feMergeNode', { in: 'SourceGraphic' })
         ])
       ]),
-      elSvg('radialGradient', { id: `${uid}-ao`, cx: '40%', cy: '35%', r: '65%' }, [
+      elSvg('radialGradient', { id: `${uid}-ao`, cx: '42%', cy: '38%', r: '62%' }, [
         elSvg('stop', { offset: '0%', 'stop-color': '#ffffff' }),
-        elSvg('stop', { offset: '36%', 'stop-color': '#7dd3fc' }),
-        elSvg('stop', { offset: '72%', 'stop-color': '#0284c7' }),
-        elSvg('stop', { offset: '100%', 'stop-color': '#1d4ed8', 'stop-opacity': 0 })
+        elSvg('stop', { offset: '34%', 'stop-color': '#38bdf8' }),
+        elSvg('stop', { offset: '70%', 'stop-color': '#0284c7' }),
+        elSvg('stop', { offset: '100%', 'stop-color': '#0369a1', 'stop-opacity': 0 })
       ]),
-      elSvg('radialGradient', { id: `${uid}-aka`, cx: '40%', cy: '35%', r: '65%' }, [
+      elSvg('radialGradient', { id: `${uid}-aka`, cx: '42%', cy: '38%', r: '62%' }, [
         elSvg('stop', { offset: '0%', 'stop-color': '#ffffff' }),
-        elSvg('stop', { offset: '36%', 'stop-color': '#fda4af' }),
-        elSvg('stop', { offset: '72%', 'stop-color': '#e11d48' }),
-        elSvg('stop', { offset: '100%', 'stop-color': '#9f1239', 'stop-opacity': 0 })
+        elSvg('stop', { offset: '34%', 'stop-color': '#f87171' }),
+        elSvg('stop', { offset: '70%', 'stop-color': '#dc2626' }),
+        elSvg('stop', { offset: '100%', 'stop-color': '#991b1b', 'stop-opacity': 0 })
       ]),
+      // Pure Hollow Purple erasure swath (deep obsidian-violet -> royal purple -> glowing lavender-white core)
       elSvg('linearGradient', { id: `${uid}-hp-beam`, x1: '0%', y1: '50%', x2: '100%', y2: '50%' }, [
-        elSvg('stop', { offset: '0%', 'stop-color': '#38bdf8', 'stop-opacity': 0.72 }),
-        elSvg('stop', { offset: '26%', 'stop-color': '#9333ea', 'stop-opacity': 0.96 }),
-        elSvg('stop', { offset: '66%', 'stop-color': '#e879f9', 'stop-opacity': 1 }),
-        elSvg('stop', { offset: '100%', 'stop-color': '#ffffff', 'stop-opacity': 1 })
+        elSvg('stop', { offset: '0%', 'stop-color': '#3b0764', 'stop-opacity': 0.72 }),
+        elSvg('stop', { offset: '36%', 'stop-color': '#7c3aed', 'stop-opacity': 0.94 }),
+        elSvg('stop', { offset: '76%', 'stop-color': '#a855f7', 'stop-opacity': 0.98 }),
+        elSvg('stop', { offset: '100%', 'stop-color': '#f3e8ff', 'stop-opacity': 1 })
       ]),
-      elSvg('radialGradient', { id: `${uid}-hp-ball`, cx: '45%', cy: '45%', r: '55%' }, [
+      // Pure Hollow Purple imaginary-mass sphere gradient
+      elSvg('radialGradient', { id: `${uid}-hp-ball`, cx: '48%', cy: '48%', r: '54%' }, [
         elSvg('stop', { offset: '0%', 'stop-color': '#ffffff', 'stop-opacity': 1 }),
-        elSvg('stop', { offset: '28%', 'stop-color': '#f5d0fe', 'stop-opacity': 1 }),
-        elSvg('stop', { offset: '58%', 'stop-color': '#a855f7', 'stop-opacity': 0.96 }),
-        elSvg('stop', { offset: '84%', 'stop-color': '#581c87', 'stop-opacity': 0.75 }),
-        elSvg('stop', { offset: '100%', 'stop-color': '#2e1065', 'stop-opacity': 0 })
+        elSvg('stop', { offset: '22%', 'stop-color': '#f3e8ff', 'stop-opacity': 0.98 }),
+        elSvg('stop', { offset: '48%', 'stop-color': '#9333ea', 'stop-opacity': 0.95 }),
+        elSvg('stop', { offset: '74%', 'stop-color': '#4c1d95', 'stop-opacity': 0.86 }),
+        elSvg('stop', { offset: '92%', 'stop-color': '#1e0538', 'stop-opacity': 0.55 }),
+        elSvg('stop', { offset: '100%', 'stop-color': '#1e0538', 'stop-opacity': 0 })
       ]),
       elSvg('radialGradient', { id: `${uid}-hp-veil`, cx: '50%', cy: '50%', r: '68%' }, [
-        elSvg('stop', { offset: '0%', 'stop-color': '#1e1038', 'stop-opacity': 0.34 }),
-        elSvg('stop', { offset: '65%', 'stop-color': '#0b061d', 'stop-opacity': 0.56 }),
-        elSvg('stop', { offset: '100%', 'stop-color': '#02020a', 'stop-opacity': 0.72 })
+        elSvg('stop', { offset: '0%', 'stop-color': '#1a0836', 'stop-opacity': 0.34 }),
+        elSvg('stop', { offset: '65%', 'stop-color': '#0b041c', 'stop-opacity': 0.58 }),
+        elSvg('stop', { offset: '100%', 'stop-color': '#03010a', 'stop-opacity': 0.74 })
       ])
     ]);
 
-    // Cosmic twilight veil so neon Cyan / Crimson / Hollow Purple pop dramatically
     const veil = elSvg('rect', { x: 0, y: 0, width: 540, height: 600, fill: `url(#${uid}-hp-veil)`, class: 'bfx-hp-veil' });
 
-    // Phase 1: Left Azure「蒼」orb & Right Crimson「赫」orb spiraling inward to fuse at origin (a)
-    const aoOrb = elSvg('g', {
-      transform: `translate(${a.x} ${a.y})`
-    }, [
-      elSvg('g', {
-        class: 'bfx-hp-converge',
-        style: `--hp-ox:${aoOx}px;--hp-oy:${aoOy}px`
-      }, [
-        elSvg('circle', { cx: 0, cy: 0, r: 44, fill: `url(#${uid}-ao)`, filter: `url(#${uid}-glow)` }),
-        elSvg('circle', { cx: 0, cy: 0, r: 30, fill: 'none', stroke: '#7dd3fc', 'stroke-width': 3, 'stroke-dasharray': '10 6' }),
-        elSvg('circle', { cx: 0, cy: 0, r: 17, fill: '#38bdf8', stroke: '#ffffff', 'stroke-width': 3 }),
+    // Phase 1: Pure Blue「蒼」& Pure Red「赫」converging inward from left & right of origin
+    const aoOrb = elSvg('g', { transform: `translate(${a.x} ${a.y})` }, [
+      elSvg('g', { class: 'bfx-hp-converge', style: `--hp-ox:${aoOx}px;--hp-oy:${aoOy}px` }, [
+        elSvg('circle', { cx: 0, cy: 0, r: 42, fill: `url(#${uid}-ao)`, filter: `url(#${uid}-glow)` }),
+        elSvg('circle', { cx: 0, cy: 0, r: 28, fill: 'none', stroke: '#7dd3fc', 'stroke-width': 2.5, 'stroke-dasharray': '10 6' }),
+        elSvg('circle', { cx: 0, cy: 0, r: 16, fill: '#0ea5e9', stroke: '#ffffff', 'stroke-width': 2.5 }),
         (() => {
           const t = elSvg('text', { x: 0, y: 6, 'text-anchor': 'middle', class: 'bfx-hp-orb-kanji', fill: '#ffffff' });
           t.textContent = '蒼';
@@ -1289,16 +1285,11 @@ export function createBoardActionVfx(event, { flipped = false, delayMs = 0 } = {
       ])
     ]);
 
-    const akaOrb = elSvg('g', {
-      transform: `translate(${a.x} ${a.y})`
-    }, [
-      elSvg('g', {
-        class: 'bfx-hp-converge',
-        style: `--hp-ox:${akaOx}px;--hp-oy:${akaOy}px`
-      }, [
-        elSvg('circle', { cx: 0, cy: 0, r: 44, fill: `url(#${uid}-aka)`, filter: `url(#${uid}-glow)` }),
-        elSvg('circle', { cx: 0, cy: 0, r: 30, fill: 'none', stroke: '#fda4af', 'stroke-width': 3, 'stroke-dasharray': '8 6' }),
-        elSvg('circle', { cx: 0, cy: 0, r: 17, fill: '#f43f5e', stroke: '#ffffff', 'stroke-width': 3 }),
+    const akaOrb = elSvg('g', { transform: `translate(${a.x} ${a.y})` }, [
+      elSvg('g', { class: 'bfx-hp-converge', style: `--hp-ox:${akaOx}px;--hp-oy:${akaOy}px` }, [
+        elSvg('circle', { cx: 0, cy: 0, r: 42, fill: `url(#${uid}-aka)`, filter: `url(#${uid}-glow)` }),
+        elSvg('circle', { cx: 0, cy: 0, r: 28, fill: 'none', stroke: '#fca5a5', 'stroke-width': 2.5, 'stroke-dasharray': '8 6' }),
+        elSvg('circle', { cx: 0, cy: 0, r: 16, fill: '#dc2626', stroke: '#ffffff', 'stroke-width': 2.5 }),
         (() => {
           const t = elSvg('text', { x: 0, y: 6, 'text-anchor': 'middle', class: 'bfx-hp-orb-kanji', fill: '#ffffff' });
           t.textContent = '赫';
@@ -1307,132 +1298,119 @@ export function createBoardActionVfx(event, { flipped = false, delayMs = 0 } = {
       ])
     ]);
 
-    // Phase 2: Fusion detonation & crackling purple-cyan lightning at origin (a) right when 蒼 + 赫 collide
-    const fusionBolts = [];
+    // Phase 2: Pure royal-purple fusion implosion at origin (fine organic plasma filaments, no harsh pastel zigzags)
+    const fusionFilaments = [];
     for (let i = 0; i < 6; i++) {
-      const ba = (i * 60 + 18) * (Math.PI / 180);
-      const r1 = 22;
-      const r2 = 52;
-      const r3 = 82;
-      const x1 = a.x + Math.cos(ba) * r1;
-      const y1 = a.y + Math.sin(ba) * r1;
-      const x2 = a.x + Math.cos(ba + 0.22) * r2;
-      const y2 = a.y + Math.sin(ba + 0.22) * r2;
-      const x3 = a.x + Math.cos(ba - 0.12) * r3;
-      const y3 = a.y + Math.sin(ba - 0.12) * r3;
-      fusionBolts.push(elSvg('path', {
-        d: `M${x1.toFixed(1)} ${y1.toFixed(1)} L${x2.toFixed(1)} ${y2.toFixed(1)} L${x3.toFixed(1)} ${y3.toFixed(1)}`,
-        fill: 'none', stroke: i % 2 === 0 ? '#e879f9' : '#7dd3fc', 'stroke-width': 3.5, 'stroke-linecap': 'round'
+      const ba = (i * 60 + 15) * (Math.PI / 180);
+      const x1 = a.x + Math.cos(ba) * 18;
+      const y1 = a.y + Math.sin(ba) * 18;
+      const cx1 = a.x + Math.cos(ba + 0.35) * 48;
+      const cy1 = a.y + Math.sin(ba + 0.35) * 48;
+      const x2 = a.x + Math.cos(ba + 0.1) * 72;
+      const y2 = a.y + Math.sin(ba + 0.1) * 72;
+      fusionFilaments.push(elSvg('path', {
+        d: `M${x1.toFixed(1)} ${y1.toFixed(1)} Q${cx1.toFixed(1)} ${cy1.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+        fill: 'none', stroke: i % 2 === 0 ? '#f3e8ff' : '#a855f7', 'stroke-width': 1.8, 'stroke-linecap': 'round', opacity: 0.9
       }));
     }
     const fusionFlash = elSvg('g', { class: 'bfx-hp-fusion', style: `transform-origin:${a.x}px ${a.y}px` }, [
-      elSvg('circle', { cx: a.x, cy: a.y, r: 68, fill: `url(#${uid}-hp-ball)`, filter: `url(#${uid}-glow)` }),
-      elSvg('circle', { cx: a.x, cy: a.y, r: 58, fill: 'none', stroke: '#ffffff', 'stroke-width': 5 }),
-      elSvg('circle', { cx: a.x, cy: a.y, r: 42, fill: 'none', stroke: '#c084fc', 'stroke-width': 4, 'stroke-dasharray': '12 7' }),
-      ...fusionBolts
+      elSvg('circle', { cx: a.x, cy: a.y, r: 66, fill: `url(#${uid}-hp-ball)`, filter: `url(#${uid}-glow)` }),
+      elSvg('circle', { cx: a.x, cy: a.y, r: 54, fill: 'none', stroke: '#c084fc', 'stroke-width': 3 }),
+      elSvg('circle', { cx: a.x, cy: a.y, r: 36, fill: 'none', stroke: '#f3e8ff', 'stroke-width': 2, 'stroke-dasharray': '14 8' }),
+      ...fusionFilaments
     ]);
 
-    // Phase 3a: Wide Hollow Purple erasure beam + twin braided Cyan/Crimson helix streams from a -> b and past b
-    const beamLen = dist + 64;
-    const mx = (a.x + b.x) / 2;
-    const my = (a.y + b.y) / 2;
-    const hAmp = Math.min(44, Math.max(24, dist * 0.26));
-    const helixBlue = elSvg('path', {
-      d: `M${a.x} ${a.y} Q${(mx + px * hAmp).toFixed(1)} ${(my + py * hAmp).toFixed(1)} ${b.x} ${b.y}`,
-      fill: 'none', stroke: '#38bdf8', 'stroke-width': 5.5, 'stroke-linecap': 'round', class: 'bfx-hp-helix'
-    });
-    const helixRed = elSvg('path', {
-      d: `M${a.x} ${a.y} Q${(mx - px * hAmp).toFixed(1)} ${(my - py * hAmp).toFixed(1)} ${b.x} ${b.y}`,
-      fill: 'none', stroke: '#fb7185', 'stroke-width': 5.5, 'stroke-linecap': 'round', class: 'bfx-hp-helix'
-    });
+    // Phase 3a: Pure deep-violet spatial erasure swath (no blue/red stripes once fused!)
+    const beamLen = dist + 68;
     const beamGroup = elSvg('g', { transform: `translate(${a.x} ${a.y}) rotate(${angle.toFixed(1)})` }, [
       elSvg('rect', {
-        x: 0, y: -32, width: beamLen.toFixed(1), height: 64, rx: 32,
-        fill: `url(#${uid}-hp-beam)`, opacity: 0.78, filter: `url(#${uid}-glow)`, class: 'bfx-hp-beam-outer'
+        x: 0, y: -34, width: beamLen.toFixed(1), height: 68, rx: 34,
+        fill: `url(#${uid}-hp-beam)`, opacity: 0.72, filter: `url(#${uid}-glow)`, class: 'bfx-hp-beam-outer'
       }),
       elSvg('rect', {
-        x: 0, y: -11, width: beamLen.toFixed(1), height: 22, rx: 11,
-        fill: '#ffffff', class: 'bfx-hp-beam-core'
+        x: 0, y: -15, width: beamLen.toFixed(1), height: 30, rx: 15,
+        fill: '#9333ea', opacity: 0.75, class: 'bfx-hp-beam-outer'
+      }),
+      elSvg('rect', {
+        x: 0, y: -6, width: beamLen.toFixed(1), height: 12, rx: 6,
+        fill: '#faf5ff', class: 'bfx-hp-beam-core'
       })
     ]);
 
-    // 3 Mach shockwave rings along the beam
+    // 3 pure violet-white atmospheric warp rings along the erasure path
     const machRings = [0.28, 0.58, 0.88].map((frac, idx) => elSvg('g', {
       transform: `translate(${(a.x + dx * frac).toFixed(1)} ${(a.y + dy * frac).toFixed(1)}) rotate(${angle.toFixed(1)})`
     }, [
       elSvg('ellipse', {
-        cx: 0, cy: 0, rx: 10 + idx * 2, ry: 34 + idx * 8,
-        fill: 'none', stroke: idx === 1 ? '#ffffff' : '#e879f9', 'stroke-width': 3.5,
+        cx: 0, cy: 0, rx: 9 + idx * 2, ry: 34 + idx * 8,
+        fill: 'none', stroke: idx === 1 ? '#f3e8ff' : '#a855f7', 'stroke-width': 2.6,
         class: 'bfx-hp-mach',
         style: `animation-delay:calc(var(--bfx-delay, 0ms) + ${640 + idx * 75}ms)`
       })
     ]));
 
-    // Phase 3b: Giant swirling Hollow Purple orb physically launching from origin (a) -> target (b) -> slightly past!
-    const launchDx = (dx + ux * 16).toFixed(1);
-    const launchDy = (dy + uy * 16).toFixed(1);
+    // Phase 3b: Heavy swirling Hollow Purple imaginary-mass orb launching from origin -> target
+    const launchDx = (dx + ux * 14).toFixed(1);
+    const launchDy = (dy + uy * 14).toFixed(1);
+    const orbSwirls = [];
+    for (let i = 0; i < 4; i++) {
+      const sa = (i * 90 * Math.PI) / 180;
+      const sx1 = Math.cos(sa) * 44;
+      const sy1 = Math.sin(sa) * 44;
+      const cx1 = Math.cos(sa + 0.9) * 32;
+      const cy1 = Math.sin(sa + 0.9) * 32;
+      const sx2 = Math.cos(sa + 1.6) * 20;
+      const sy2 = Math.sin(sa + 1.6) * 20;
+      orbSwirls.push(elSvg('path', {
+        d: `M${sx1.toFixed(1)} ${sy1.toFixed(1)} Q${cx1.toFixed(1)} ${cy1.toFixed(1)} ${sx2.toFixed(1)} ${sy2.toFixed(1)}`,
+        fill: 'none', stroke: i % 2 === 0 ? '#f3e8ff' : '#c084fc', 'stroke-width': 2.2, 'stroke-linecap': 'round'
+      }));
+    }
     const purpleCannonball = elSvg('g', { transform: `translate(${a.x} ${a.y})` }, [
-      elSvg('g', {
-        class: 'bfx-hp-launch',
-        style: `--hp-dx:${launchDx}px;--hp-dy:${launchDy}px`
-      }, [
+      elSvg('g', { class: 'bfx-hp-launch', style: `--hp-dx:${launchDx}px;--hp-dy:${launchDy}px` }, [
         elSvg('circle', { cx: 0, cy: 0, r: 58, fill: `url(#${uid}-hp-ball)`, filter: `url(#${uid}-glow)` }),
-        elSvg('circle', { cx: 0, cy: 0, r: 44, fill: 'none', stroke: '#e879f9', 'stroke-width': 4, 'stroke-dasharray': '16 8' }),
-        elSvg('circle', { cx: 0, cy: 0, r: 30, fill: 'rgba(124,58,237,0.68)', stroke: '#ffffff', 'stroke-width': 3.5 }),
-        elSvg('circle', { cx: 0, cy: 0, r: 16, fill: '#ffffff' }),
-        // Jagged dark-purple lightning crown around the flying sphere
-        elSvg('path', {
-          d: 'M-48 -14 L-32 -28 L-38 -44 M46 16 L30 30 L38 46 M-18 46 L-6 32 L14 48 M18 -46 L4 -30 L-12 -46',
-          fill: 'none', stroke: '#f0abfc', 'stroke-width': 3, 'stroke-linecap': 'round'
-        })
+        elSvg('circle', { cx: 0, cy: 0, r: 44, fill: 'none', stroke: '#a855f7', 'stroke-width': 3, 'stroke-dasharray': '22 12' }),
+        elSvg('circle', { cx: 0, cy: 0, r: 30, fill: 'rgba(88,28,135,0.68)', stroke: '#e9d5ff', 'stroke-width': 2.4 }),
+        elSvg('circle', { cx: 0, cy: 0, r: 15, fill: '#ffffff' }),
+        ...orbSwirls
       ])
     ]);
 
-    // Phase 3c: Cataclysmic Hollow Purple detonation at target (b) synced to impact (~860ms)
-    const blastRays = [];
-    for (let i = 0; i < 16; i++) {
-      const ra = (i * 22.5 * Math.PI) / 180;
-      const rIn = 18;
-      const rOut = i % 2 === 0 ? 96 : 62;
-      blastRays.push(elSvg('line', {
-        x1: (b.x + Math.cos(ra) * rIn).toFixed(1),
-        y1: (b.y + Math.sin(ra) * rIn).toFixed(1),
-        x2: (b.x + Math.cos(ra) * rOut).toFixed(1),
-        y2: (b.y + Math.sin(ra) * rOut).toFixed(1),
-        stroke: i % 4 === 0 ? '#ffffff' : i % 4 === 1 ? '#e879f9' : i % 4 === 2 ? '#38bdf8' : '#fb7185',
-        'stroke-width': i % 2 === 0 ? 4.5 : 2.6,
-        'stroke-linecap': 'round'
-      }));
-    }
-    const targetCracks = [];
+    // Phase 3c: Pure deep-violet Hollow Purple void detonation at target (smooth concentric energy waves + thin electric violet wisps)
+    const voidWisps = [];
     for (let i = 0; i < 8; i++) {
-      const ca = (i * 45 + 12) * (Math.PI / 180);
-      const x1 = b.x + Math.cos(ca) * 26;
-      const y1 = b.y + Math.sin(ca) * 26;
-      const x2 = b.x + Math.cos(ca + 0.16) * 66;
-      const y2 = b.y + Math.sin(ca + 0.16) * 66;
-      const x3 = b.x + Math.cos(ca - 0.12) * 108;
-      const y3 = b.y + Math.sin(ca - 0.12) * 108;
-      targetCracks.push(elSvg('path', {
-        d: `M${x1.toFixed(1)} ${y1.toFixed(1)} L${x2.toFixed(1)} ${y2.toFixed(1)} L${x3.toFixed(1)} ${y3.toFixed(1)}`,
-        fill: 'none', stroke: i % 2 === 0 ? '#f5d0fe' : '#a855f7', 'stroke-width': 3.2, 'stroke-linecap': 'round'
+      const wa = (i * 45 + 10) * (Math.PI / 180);
+      const x1 = b.x + Math.cos(wa) * 24;
+      const y1 = b.y + Math.sin(wa) * 24;
+      const cx1 = b.x + Math.cos(wa + 0.28) * 64;
+      const cy1 = b.y + Math.sin(wa + 0.28) * 64;
+      const x2 = b.x + Math.cos(wa - 0.08) * 96;
+      const y2 = b.y + Math.sin(wa - 0.08) * 96;
+      voidWisps.push(elSvg('path', {
+        d: `M${x1.toFixed(1)} ${y1.toFixed(1)} Q${cx1.toFixed(1)} ${cy1.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+        fill: 'none',
+        stroke: i % 2 === 0 ? '#f3e8ff' : '#a855f7',
+        'stroke-width': i % 2 === 0 ? 2 : 1.6,
+        'stroke-linecap': 'round',
+        opacity: 0.9
       }));
     }
     const detonation = elSvg('g', { class: 'bfx-hp-detonate', style: `transform-origin:${b.x}px ${b.y}px` }, [
-      elSvg('circle', { cx: b.x, cy: b.y, r: 86, fill: `url(#${uid}-hp-ball)`, filter: `url(#${uid}-glow)` }),
-      elSvg('circle', { cx: b.x, cy: b.y, r: 74, fill: 'none', stroke: '#e879f9', 'stroke-width': 5, 'stroke-dasharray': '18 10' }),
-      elSvg('circle', { cx: b.x, cy: b.y, r: 46, fill: 'none', stroke: '#ffffff', 'stroke-width': 4 }),
-      ...blastRays,
-      ...targetCracks
+      elSvg('circle', { cx: b.x, cy: b.y, r: 88, fill: `url(#${uid}-hp-ball)`, filter: `url(#${uid}-glow)` }),
+      elSvg('circle', { cx: b.x, cy: b.y, r: 78, fill: 'none', stroke: '#7c3aed', 'stroke-width': 4, opacity: 0.85 }),
+      elSvg('circle', { cx: b.x, cy: b.y, r: 60, fill: 'none', stroke: '#c084fc', 'stroke-width': 3, 'stroke-dasharray': '24 12' }),
+      elSvg('circle', { cx: b.x, cy: b.y, r: 38, fill: 'rgba(59,7,100,0.42)', stroke: '#f3e8ff', 'stroke-width': 2.6 }),
+      elSvg('circle', { cx: b.x, cy: b.y, r: 16, fill: '#ffffff' }),
+      ...voidWisps
     ]);
 
-    // Dramatic calligraphy banner anchored away from target so it never covers the action
+    // Pure deep-violet & white calligraphy banner
     const bannerY = b.y < 300 ? 526 : 74;
     const badge = elSvg('g', { class: 'bfx-hp-banner', style: `transform-origin:270px ${bannerY}px` }, [
-      elSvg('rect', { x: 136, y: bannerY - 26, width: 268, height: 52, rx: 12, fill: 'rgba(14,5,32,0.92)', stroke: '#e879f9', 'stroke-width': 2.6 }),
-      elSvg('line', { x1: 152, y1: bannerY - 26, x2: 388, y2: bannerY - 26, stroke: '#ffffff', 'stroke-width': 1.5, opacity: 0.7 }),
+      elSvg('rect', { x: 136, y: bannerY - 26, width: 268, height: 52, rx: 12, fill: 'rgba(15,5,32,0.92)', stroke: '#a855f7', 'stroke-width': 2.4 }),
+      elSvg('line', { x1: 152, y1: bannerY - 26, x2: 388, y2: bannerY - 26, stroke: '#e9d5ff', 'stroke-width': 1.4, opacity: 0.72 }),
       (() => {
-        const k = elSvg('text', { x: 270, y: bannerY - 7, 'text-anchor': 'middle', class: 'bfx-hp-kicker', fill: '#7dd3fc' });
+        const k = elSvg('text', { x: 270, y: bannerY - 7, 'text-anchor': 'middle', class: 'bfx-hp-kicker', fill: '#d8b4fe' });
         k.textContent = '蒼 × 赫 · 収束発散';
         return k;
       })(),
@@ -1449,8 +1427,6 @@ export function createBoardActionVfx(event, { flipped = false, delayMs = 0 } = {
       aoOrb,
       akaOrb,
       fusionFlash,
-      helixBlue,
-      helixRed,
       beamGroup,
       ...machRings,
       purpleCannonball,

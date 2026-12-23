@@ -658,10 +658,9 @@ export function boardMoveVfxSince(room, previousPly) {
     if (typeof step.notation === 'string' && step.notation.includes('·咒缚')) {
       moves.push({ cardId: 'maki_move', color: step.color, fx: { from: step.from, to: step.to } });
     } else if (i >= 1 && history[i - 1]?.cardId === 'gojo' && history[i - 1]?.color === step.color) {
-      moves.push({ cardId: 'gojo_step1', color: step.color, fx: { from: step.from, to: step.to } });
+      moves.push({ cardId: step.captured ? 'gojo_purple' : 'gojo_step1', color: step.color, fx: { from: step.from, to: step.to } });
     } else if (i >= 2 && history[i - 2]?.cardId === 'gojo' && history[i - 2]?.color === step.color && !history[i - 1]?.cardId) {
-      const purple = Boolean(step.captured);
-      moves.push({ cardId: purple ? 'gojo_purple' : 'gojo_step2', color: step.color, fx: { from: step.from, to: step.to } });
+      moves.push({ cardId: step.captured ? 'gojo_purple' : 'gojo_step2', color: step.color, fx: { from: step.from, to: step.to } });
     }
   }
   return moves;
@@ -856,8 +855,10 @@ export function createJujutsuController({
     else if (card.id === 'panda') prompt = '点击 1 枚己方非将帅棋子，施加「铁躯护体」';
     else if (card.id === 'mai') prompt = '点击己方半场高亮兵线空位，构筑 1 枚己方兵/卒';
     else if (card.id === 'sukuna') prompt = targeting.shrine
-      ? `将斩除 ${targeting.shrine.captures.length} 子，可改选中心`
-      : '点选 3×3 区域中心预览，敌方将帅和车除外';
+      ? (targeting.shrine.random
+        ? `范围内共 ${targeting.shrine.candidates.length} 子，将随机斩除 2 子（可改选中心）`
+        : `将斩除 ${targeting.shrine.captures.length} 子，可改选中心`)
+      : '点选 3×3 区域中心预览，最多斩除 2 枚（将帅、车除外）';
     else if (card.id === 'nishimiya') prompt = '点击 1 枚可向前跳两格的己方兵/卒';
     else if (card.id === 'mechamaru') prompt = '点击己方半场高亮空格放置傀儡屏障';
     else if (card.id === 'choso') prompt = step === 1 ? '点击 1 枚己方炮' : '点击三格内可直线吃到的敌子';
@@ -1225,7 +1226,7 @@ export function createJujutsuController({
     }
     if (card.id === 'sukuna') {
       const room = getRoom();
-      const shrine = resolveSukunaShrine(room.board, room.myColor, index, room.jujutsu);
+      const shrine = resolveSukunaShrine(room.board, room.myColor, index, room.jujutsu, { preview: true });
       if (shrine) {
         targeting = { ...targeting, firstIndex: index, shrine, version: room.version };
         renderTargetBar();
@@ -1376,7 +1377,7 @@ export function createJujutsuController({
     const activeTurn = isReview ? (nextMove?.color || (step ? other(step.color) : 'red')) : room.turn;
     const chips = [];
     if ((jj.extraMovesRemaining || 0) > 0) {
-      chips.push({ cls: 'tier-ssr', text: `${side(activeTurn)} 无量空处 · 首步不能吃子或将军` });
+      chips.push({ cls: 'tier-ssr', text: `${side(activeTurn)} 无量空处 · 首步可吃子但不可将军` });
     }
     for (const owner of makiEffectOwners(jj.effects?.maki)) {
       chips.push({ cls: 'tier-sr', text: `${side(owner)} 天与咒缚（本局：马不蹩腿·相不塞眼）` });

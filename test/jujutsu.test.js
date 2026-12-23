@@ -134,9 +134,9 @@ test('published entertainment rules describe deck visibility, unlock timing, and
   assert.match(rules, /第 <strong>5、10、15、20 个完整回合<\/strong>/);
   assert.match(rules, /data-card-rule="maki">不占走棋权。打出后效果持续整局/);
   assert.match(rules, /前两次只解锁二级或一级，特级只可能在第 15 或 20 回合解锁/);
-  assert.match(rules, /第一步不能吃子或将军，第二步正常走棋/);
-  assert.match(rules, /3×3 区域.*除将帅、车以外/);
-  assert.doesNotMatch(rules, /无下限|随机斩杀/);
+  assert.match(rules, /两步均可吃子，但第一步不能将军；第二步正常走棋/);
+  assert.match(rules, /3×3 区域.*除将帅、车以外.*最多斩除 2 枚.*随机斩除其中 2 枚/);
+  assert.doesNotMatch(rules, /无下限/);
   assert.match(readme, /5、10、15、20 个完整回合/);
   assert.match(readme, /必须选满 4 个已解锁起手牌位，同名卡可以重复选择，但特级最多 1 张/);
   assert.match(readme, /双方确认开局后，双方所选牌组（包括尚未解锁的牌）全部公开/);
@@ -190,35 +190,47 @@ test('an old round-20 save catches up once without rewriting spent slots or the 
   assert.deepEqual(state.history.at(-1).jjSnap, snapshot);
 });
 
-test('Gojo opens with a quiet move, then allows normal captures and immediate recapture', () => {
+test('Gojo allows captures on both steps while still forbidding check on step one', () => {
   const state = makeState(cardBoard({
-    49: ['red', 'r'], 40: ['black', 'n'], 41: ['black', 'r'], 54: ['red', 'p']
+    49: ['red', 'r'], 40: ['black', 'n'], 41: ['black', 'r'], 47: ['red', 'r'], 54: ['red', 'p']
   }));
+  // Step 1: capturing black knight at 40 does NOT give check -> allowed; moving rook 47->48 checks black king at 3 -> forbidden!
   assert.equal(castCard(state, 'gojo').ok, true);
-  assert.equal(jujutsuLegalDestinations(state, 49).includes(40), false);
-  assert.equal(playJujutsuMove(state, 49, 40).ok, false);
+  assert.equal(jujutsuLegalDestinations(state, 49).includes(40), true, 'step 1 may capture non-checking piece');
+  assert.equal(jujutsuLegalDestinations(state, 47).includes(48), false, 'step 1 still cannot give check');
+  assert.equal(playJujutsuMove(state, 47, 48).ok, false);
   assert.equal(state.jujutsu.extraMovesRemaining, 1);
-  const quiet = playJujutsuMove(state, 54, 45);
-  assert.equal(quiet.ok, true);
-  Object.assign(state, quiet.next);
+  const step1 = playJujutsuMove(state, 49, 40);
+  assert.equal(step1.ok, true);
+  Object.assign(state, step1.next);
   assert.equal(state.turn, 'red');
-  assert.equal(jujutsuLegalDestinations(state, 49).includes(40), true);
-  Object.assign(state, playJujutsuMove(state, 49, 40).next);
+  assert.equal(state.jujutsu.extraMovesRemaining, 0);
+  // Step 2: may now capture again or give check
+  assert.equal(jujutsuLegalDestinations(state, 40).includes(41), true);
+  assert.equal(jujutsuLegalDestinations(state, 47).includes(48), true);
+  Object.assign(state, playJujutsuMove(state, 40, 41).next);
   assert.equal(state.turn, 'black');
-  assert.equal(playJujutsuMove(state, 41, 40).ok, true);
 });
 
-test('a forced capture cannot spend Gojo or strand the player', () => {
-  const state = makeState(cardBoard({ 76: ['black', 'r'], 66: ['black', 'r'], 68: ['black', 'r'] }));
-  state.board[3] = null;
-  state.board[5] = { color: 'black', type: 'k' };
-  assert.deepEqual(jujutsuLegalDestinations(state, 85), [76]);
+test('a forced check-only opening cannot spend Gojo or strand the player', () => {
+  // Black king at 3 (col 3), Black rook at 48 (col 3) checking Red king at 84 (col 3).
+  // Black rook at 76 (row 8 col 4) covers both 75 and 85, so Red king has no move.
+  // Red's ONLY legal move is Red rook 49 -> 48, which immediately checks Black king at 3!
+  const forcedCheckBoard = emptyBoard();
+  forcedCheckBoard[3] = { color: 'black', type: 'k' };
+  forcedCheckBoard[48] = { color: 'black', type: 'r' };
+  forcedCheckBoard[76] = { color: 'black', type: 'r' };
+  forcedCheckBoard[84] = { color: 'red', type: 'k' };
+  forcedCheckBoard[49] = { color: 'red', type: 'r' };
+  const state = makeState(forcedCheckBoard);
+  assert.deepEqual(jujutsuLegalDestinations(state, 49), [48]);
+  assert.deepEqual(jujutsuLegalDestinations(state, 84), []);
   const before = structuredClone(state);
   assert.equal(castCard(state, 'gojo').ok, false);
   assert.deepEqual(state, before);
 });
 
-test('Sukuna strikes a complete square at once, bypasses shields, spares rooks and generals and records every hit', () => {
+test('Sukuna caps 3x3 strikes at 2 random victims, bypasses shields, spares rooks and generals and records actual hits', () => {
   const state = makeState(cardBoard({
     2: ['black', 'b'], 4: ['black', 'a'], 11: ['red', 'n'], 13: ['black', 'r'],
     20: ['black', 'c'], 21: ['black', 'n'], 22: ['black', 'x'], 23: ['black', 'p']
@@ -229,21 +241,33 @@ test('Sukuna strikes a complete square at once, bypasses shields, spares rooks a
   assert.equal(castCard(state, 'sukuna', { shrineCenter: 12 }).ok, false);
   state.board[49] = { color: 'red', type: 'p' };
   const before = structuredClone(state);
-  const preview = resolveSukunaShrine(state.board, 'red', 12, state.jujutsu);
+  const preview = resolveSukunaShrine(state.board, 'red', 12, state.jujutsu, { preview: true });
   assert.deepEqual(preview.area, [2,3,4,11,12,13,20,21,22]);
+  assert.equal(preview.random, true);
   assert.deepEqual(preview.captures.map(hit => hit.index), [2,4,20,21]);
   assert.deepEqual(state, before);
   assert.equal(preview.board[22].type, 'x');
-  assert.equal(castCard(state, 'sukuna', { shrineCenter: 12 }).ok, true);
-  for (const index of [3,11,13,23,85]) assert.deepEqual(state.board[index], before.board[index]);
-  for (const index of [2,4,20,21]) assert.equal(state.board[index], null);
+
+  // With rng = () => 0.99, picks the last valid 2-subset ([20, 21] = Miwa + Panda shielded victims!)
+  assert.equal(castCard(state, 'sukuna', { shrineCenter: 12, rng: () => 0.99 }).ok, true);
+  for (const index of [2,3,4,11,13,23,85]) assert.deepEqual(state.board[index], before.board[index]);
+  for (const index of [20,21]) assert.equal(state.board[index], null);
+  assert.equal(state.jujutsu.effects.miwa, null);
+  assert.equal(state.jujutsu.effects.panda, null);
   assert.equal(state.turn, 'black');
   assert.equal(state.history[0].shrineCenter, 12);
-  assert.equal(state.history[0].to, 2);
-  assert.match(state.history[0].notation, /斩除 4 子/);
-  assert.deepEqual(capturesForSide(state.history, 'red').map(piece => piece.type), ['b','a','c','n']);
+  assert.equal(state.history[0].to, 20);
+  assert.match(state.history[0].notation, /斩除 2 子/);
+  assert.deepEqual(capturesForSide(state.history, 'red').map(piece => piece.type), ['c','n']);
   assert.deepEqual(capturesForSide(state.history, 'black'), []);
   assert.deepEqual(decodeBoardSnap(state.history[0].snap), state.board);
+
+  // Verify a different rng value picks a different 2-subset ([2, 4])
+  const state2 = structuredClone(before);
+  assert.equal(castCard(state2, 'sukuna', { shrineCenter: 12, rng: () => 0 }).ok, true);
+  assert.equal(state2.board[2], null);
+  assert.equal(state2.board[4], null);
+  assert.ok(state2.board[20] && state2.board[21], 'unchosen victims survive');
 });
 
 test('Sukuna rejects edges, empty targets and self-check without consuming a card', () => {
@@ -1330,7 +1354,7 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   assert.equal(struck.turn, 'red');
   assert.equal(struck.jujutsu.starterSlots.black[0], 'played');
   assert.equal(struck.board[81].type, 'r');
-  for (const index of [64, 82, 83]) assert.equal(struck.board[index], null);
+  assert.equal([64, 82, 83].filter(index => struck.board[index] === null).length, 2, 'Sukuna caps 3x3 strikes at 2 random victims');
   assert.equal(struck.history.at(-1).shrineCenter, 73);
   assert.deepEqual(decodeBoardSnap(struck.history.at(-1).snap), struck.board);
   assert.equal((await castShrine(73)).status, 409);
@@ -1677,7 +1701,6 @@ test('static card tutorial scenarios cover all 15 cards with legal, verified ste
     } else if (scenario.cardId === 'sukuna') {
       assert.equal(state.board[sq(1, 4)], null);
       assert.equal(state.board[sq(2, 4)], null);
-      assert.equal(state.board[sq(2, 5)], null);
       assert.deepEqual(state.board[sq(1, 5)], { color: 'black', type: 'r' }, 'black rook must survive Sukuna shrine');
     }
   }

@@ -127,7 +127,7 @@ export const CARDS = Object.freeze([
     consumesTurn: false,
     targetType: 'none',
     freeDefault: false,
-    description: '本回合连走两步。第一步不能吃子或将军，第二步正常走棋。'
+    description: '本回合连走两步，两步均可吃子，但第 1 步不能将军。'
   },
   {
     id: 'sukuna',
@@ -138,7 +138,7 @@ export const CARDS = Object.freeze([
     consumesTurn: true,
     targetType: 'shrine_center',
     freeDefault: false,
-    description: '占回合。斩除 3×3 区域内除将帅、车以外的所有敌方棋子。'
+    description: '占回合。斩除 3×3 区域内除将帅、车外的敌子，最多 2 枚（超出则随机斩杀 2 枚），无视护体与反斩。'
   }
 ].map(card => ({ ...card, cost: CARD_PLAY_COSTS[card.tier] })));
 

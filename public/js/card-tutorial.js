@@ -158,7 +158,7 @@ function renderEffectsBar() {
   if (eff.panda) chips.push('熊猫 · 铁躯护体中');
   if (eff.maki?.owners?.length) chips.push('禅院真希 · 天与咒缚生效（马不蹩腿 / 相不塞眼）');
   if (state.jujutsu.getoActive.red) chips.push(`夏油杰 · 咒灵操术生效（已升变 ${state.jujutsu.getoUses.red}/2）`);
-  if (state.jujutsu.extraMovesRemaining > 0) chips.push('五条悟 · 无量空处（第 1 步不可吃子/将军）');
+  if (state.jujutsu.extraMovesRemaining > 0) chips.push('五条悟 · 无量空处（首步可吃子，不可将军）');
   if (state.board.some(p => p?.type === 'x')) chips.push('机械丸 · 傀儡屏障在场（红方下回合消散）');
   bar.replaceChildren();
   for (const label of chips) {
@@ -183,7 +183,9 @@ function renderTargetBar() {
   bar.hidden = false;
   if (step.type === 'shrine_confirm') {
     const count = state.shrinePreview?.captures?.length || 0;
-    text.textContent = `已预览 3×3 伏魔御厨子范围：将斩除 ${count} 枚敌子（黑车免疫）`;
+    text.textContent = state.shrinePreview?.random
+      ? `已预览 3×3 伏魔御厨子范围：共 ${count} 枚可斩敌子，将随机斩除 2 枚（黑车免疫）`
+      : `已预览 3×3 伏魔御厨子范围：将斩除 ${count} 枚敌子（黑车免疫）`;
     confirmBtn.hidden = false;
   } else {
     confirmBtn.hidden = true;
@@ -385,10 +387,9 @@ function commitStep(step) {
     boardFx = { cardId: 'geto', fx: { to: prevPromoteIdx, promoteType: step.pieceType } };
   } else if (step.type === 'move') {
     if (state.cardId === 'gojo') {
-      const isStep2 = prevExtra <= 0;
-      const isPurple = isStep2 && Boolean(preSnapshot.board[step.to]);
+      const captured = Boolean(preSnapshot.board[step.to]);
       boardFx = {
-        cardId: !isStep2 ? 'gojo_step1' : (isPurple ? 'gojo_purple' : 'gojo_step2'),
+        cardId: captured ? 'gojo_purple' : (prevExtra > 0 ? 'gojo_step1' : 'gojo_step2'),
         fx: { from: step.from, to: step.to }
       };
     } else if (state.cardId === 'maki') {
