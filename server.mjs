@@ -76,19 +76,28 @@ async function handleModelRoute(req, url, user) {
     const checkQuota = (bytes = 1) => {
       const usage = store.stmts.modelUsage.get(user.id);
       if (usage.count >= MODEL_MAX_COUNT) fail(409, '最多同时保存 5 个模型。');
-      const remaining = MODEL_MAX_STORAGE_BYTES - usage.usedBytes;
-      if (bytes > remaining) fail(409, '模型总容量不足，请先删除不用的模型。');
-      return remaining;
+      const userRemaining = MODEL_MAX_STORAGE_BYTES - usage.usedBytes;
+      if (bytes > userRemaining) fail(409, '模型总容量不足，请先删除不用的模型。');
+      const globalUsed = Number(store.stmts.totalModelUsage.get()?.usedBytes || 0);
+      const globalRemaining = config.modelTotalStorageBytes - globalUsed;
+      if (bytes > globalRemaining) fail(507, '全站模型存储空间已满，请稍后再试或联系管理员。');
+      const globalTighter = globalRemaining < userRemaining;
+      return {
+        remaining: Math.min(userRemaining, globalRemaining),
+        overflowError: globalTighter
+          ? { status: 507, message: '全站模型存储空间已满，请稍后再试或联系管理员。' }
+          : { status: 409, message: '模型总容量不足，请先删除不用的模型。' }
+      };
     };
     let directory;
     let admitted = false;
     try {
-      const remaining = checkQuota();
+      const { remaining, overflowError } = checkQuota();
       if (activeModelUploads >= MAX_ACTIVE_MODEL_UPLOADS) fail(503, '当前上传较多，请稍后重试。');
       activeModelUploads++;
       admitted = true;
       directory = await mkdtemp(join(tmpdir(), 'chess-upload-'));
-      const files = await readModelUpload(req, directory, remaining);
+      const files = await readModelUpload(req, directory, remaining, overflowError);
       const id = rand(16);
       let metadata;
       try {
