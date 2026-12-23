@@ -50,7 +50,10 @@ function canMove(game = room) {
 }
 
 function boardView() {
-  if (reviewPly === null) return room;
+  if (reviewPly === null) {
+    const held = jujutsu.getHeldBoard(room);
+    return held ? { ...room, board: held.board, history: held.history, check: held.check } : room;
+  }
   const history = room.history.slice(0, reviewPly);
   const last = history.at(-1);
   const nextMove = room.history[reviewPly];
@@ -154,6 +157,7 @@ const jujutsu = createJujutsuController({
   openDialog: (el) => { if (el?.id) dialog(el.id); },
   closeDialog: (el) => { if (el?.open) el.close(); },
   renderBoard: () => renderBoard(),
+  onAnimateMove: (event) => boardController.animatePieceMotion(event),
   onSetupDeckChange: () => renderController()
 });
 
@@ -740,9 +744,9 @@ function acceptRoom(next, { enter = false } = {}) {
     updateRoomURL(next.code);
     if (different || enteringGame) focusHeading('game');
   }
+  jujutsu.onRoomSync(next, reviewPly, previous);
   render();
   shop.onRoomUpdate(next);
-  jujutsu.onRoomSync(next, reviewPly);
   if (canChooseController(next)) {
     const key = `${next.code}/${next.myColor}`;
     if (key !== controllerLoadKey) {

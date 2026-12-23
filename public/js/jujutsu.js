@@ -6,8 +6,33 @@ import {
   expansionPlays, gojoFirstMoves, inJujutsuCheck, isLegalSquareForPiece, isMaiSpawnSquare, isOwnHalf,
   isPieceFrozen as isFrozen, legalMovesWithJujutsu, makiEffectOwners, nobaraKnockbackDest, resolveSukunaShrine, safeAtTurnEnd, shrineCenters, validSwapBoard
 } from './jujutsu-rules.js';
+import {
+  BOARD_ACTION_VFX_DURATION_MS,
+  animateBoardPieceMotion,
+  boardActionDurationMs,
+  boardActionImpactDelayMs,
+  buildCardVfxLayers,
+  cardFlashDurationMs,
+  createBoardActionVfx,
+  hasBoardActionVfx
+} from './jujutsu-vfx.js';
 
-export { CARD_MAP, CARD_TIERS, CARDS, PROP_MAP, PROPS, isLegalSquareForPiece, isOwnHalf };
+export {
+  BOARD_ACTION_VFX_DURATION_MS,
+  CARD_MAP,
+  CARD_TIERS,
+  CARDS,
+  PROP_MAP,
+  PROPS,
+  animateBoardPieceMotion,
+  boardActionDurationMs,
+  boardActionImpactDelayMs,
+  cardFlashDurationMs,
+  createBoardActionVfx,
+  hasBoardActionVfx,
+  isLegalSquareForPiece,
+  isOwnHalf
+};
 
 export const PROP_CATEGORIES = Object.freeze({
   throw: '投掷',
@@ -17,73 +42,10 @@ export const PROP_CATEGORIES = Object.freeze({
 
 export const CARD_FLASH_DURATION_MS = 2250;
 
-export function createCardFlashStage(event) {
+export function createCardFlashStage(event, opts) {
   const card = CARD_MAP.get(event.cardId);
   if (!card) return null;
-
-  // Minecraft Totem of Undying-inspired card launch + radial burst + particle explosion
-  const stage = document.createElement('div');
-  stage.className = `jj-totem-stage tier-${card.tier}`;
-
-  const burst = document.createElement('div');
-  burst.className = 'jj-totem-burst';
-  burst.setAttribute('aria-hidden', 'true');
-
-  const rays = document.createElement('div');
-  rays.className = 'jj-totem-rays';
-  rays.setAttribute('aria-hidden', 'true');
-
-  const ring = document.createElement('div');
-  ring.className = 'jj-totem-ring';
-  ring.setAttribute('aria-hidden', 'true');
-
-  const particles = document.createElement('div');
-  particles.className = 'jj-totem-particles';
-  particles.setAttribute('aria-hidden', 'true');
-  const palettes = {
-    rare: ['#fef08a', '#38bdf8', '#7dd3fc', '#4ade80', '#ffffff'],
-    sr: ['#fef08a', '#c084fc', '#e879f9', '#4ade80', '#ffffff'],
-    ssr: ['#fde047', '#f59e0b', '#34d399', '#38bdf8', '#ffffff']
-  };
-  const colors = palettes[card.tier] || palettes.rare;
-  const count = 24;
-  for (let i = 0; i < count; i++) {
-    const p = document.createElement('span');
-    p.className = 'jj-totem-particle';
-    const deg = (360 / count) * i + ((i * 19) % 15) - 7;
-    const rad = (deg * Math.PI) / 180;
-    const dist = 92 + ((i * 37) % 86);
-    const dx = Math.cos(rad) * dist;
-    const dy = Math.sin(rad) * dist;
-    const sz = 6 + (i % 4) * 3;
-    p.style.setProperty('--dx', `${dx.toFixed(1)}px`);
-    p.style.setProperty('--dy', `${dy.toFixed(1)}px`);
-    p.style.setProperty('--sz', `${sz}px`);
-    p.style.setProperty('--delay', `${(i % 5) * 28}ms`);
-    p.style.setProperty('--pcol', colors[i % colors.length]);
-    particles.append(p);
-  }
-
-  const cardWrap = document.createElement('div');
-  cardWrap.className = 'jj-totem-card-wrap';
-  const cardEl = createFoilCardElement(card, {
-    owned: true,
-    hero: true,
-    statusText: `${side(event.color)}发动`
-  });
-  cardEl.querySelector('img').loading = 'eager';
-  const flashSheen = document.createElement('div');
-  flashSheen.className = 'jj-totem-sheen';
-  flashSheen.setAttribute('aria-hidden', 'true');
-  cardEl.append(flashSheen);
-  cardWrap.append(cardEl);
-
-  const caption = document.createElement('div');
-  caption.className = 'jj-totem-caption';
-  caption.textContent = event.summary || `${side(event.color)}发动「${card.character} · ${card.skill}」`;
-
-  stage.append(burst, rays, ring, particles, cardWrap, caption);
-  return stage;
+  return buildCardVfxLayers(card, event, createFoilCardElement, side(event.color), opts);
 }
 
 export function cardImageUrl(cardId, { emblem = false } = {}) {
@@ -520,10 +482,44 @@ export function cardFlashesSince(room, previousPly, previousSeq) {
   for (let i = previousPly; i < room.history.length; i++) {
     const step = room.history[i];
     if (!CARD_MAP.has(step.cardId) || (latest && step.position === `card:${latest.seq}`)) continue;
-    events.push({ color: step.color, cardId: step.cardId, summary: step.notation });
+    events.push({
+      color: step.color,
+      cardId: step.cardId,
+      summary: step.notation,
+      fx: {
+        from: step.from,
+        to: step.to,
+        ...(Number.isInteger(step.shrineCenter) ? {
+          shrineCenter: step.shrineCenter,
+          hitIndices: [
+            step.from,
+            ...(Array.isArray(step.additionalCaptures) ? step.additionalCaptures.map(a => a.index) : [])
+          ].filter(Number.isInteger)
+        } : {}),
+        ...(step.counterCaptured ? { counterSlash: true } : {})
+      }
+    });
   }
   if (latest?.seq > previousSeq && CARD_MAP.has(latest.cardId)) events.push(latest);
   return events;
+}
+
+export function boardMoveVfxSince(room, previousPly) {
+  const history = room?.history || [];
+  const moves = [];
+  for (let i = Math.max(0, previousPly); i < history.length; i++) {
+    const step = history[i];
+    if (!step || step.cardId) continue;
+    if (typeof step.notation === 'string' && step.notation.includes('·咒缚')) {
+      moves.push({ cardId: 'maki_move', color: step.color, fx: { from: step.from, to: step.to } });
+    } else if (i >= 1 && history[i - 1]?.cardId === 'gojo' && history[i - 1]?.color === step.color) {
+      moves.push({ cardId: 'gojo_step1', color: step.color, fx: { from: step.from, to: step.to } });
+    } else if (i >= 2 && history[i - 2]?.cardId === 'gojo' && history[i - 2]?.color === step.color && !history[i - 1]?.cardId) {
+      const purple = Boolean(step.captured);
+      moves.push({ cardId: purple ? 'gojo_purple' : 'gojo_step2', color: step.color, fx: { from: step.from, to: step.to } });
+    }
+  }
+  return moves;
 }
 
 export function createJujutsuController({
@@ -538,6 +534,7 @@ export function createJujutsuController({
   openDialog,
   closeDialog,
   renderBoard,
+  onAnimateMove,
   onSetupDeckChange
 }) {
   let targeting = null;
@@ -551,6 +548,8 @@ export function createJujutsuController({
   const flashQueue = [];
   let activeFlash = null;
   let afterFlashes = null;
+  let heldBoard = null;
+  let heldRevealTimer = null;
   let setupRoomCode = null;
   let setupDeck = [];
 
@@ -1108,17 +1107,39 @@ export function createJujutsuController({
     return true;
   }
 
+  function clearHeldBoard() {
+    clearTimeout(heldRevealTimer);
+    heldRevealTimer = null;
+    heldBoard = null;
+  }
+
+  function getHeldBoard(room) {
+    if (!heldBoard || !room || room.code !== heldBoard.roomCode) return null;
+    return heldBoard;
+  }
+
   function resetFlashes() {
     clearTimeout(activeFlash?.timer);
     activeFlash?.stage.remove();
     activeFlash = null;
     flashQueue.length = 0;
     afterFlashes = null;
+    clearHeldBoard();
   }
 
   function afterCardFlashes(callback) {
     if (activeFlash || flashQueue.length) afterFlashes = callback;
     else callback();
+  }
+
+  function playBoardActionOverlay(event, { delayMs = 0 } = {}) {
+    const layer = $('board-jujutsu-flash');
+    if (!layer || !event) return;
+    const flipped = getRoom()?.myColor === 'black';
+    const overlay = createBoardActionVfx(event, { flipped, delayMs });
+    if (!overlay) return;
+    layer.append(overlay);
+    setTimeout(() => overlay.remove(), delayMs + boardActionDurationMs(event.cardId) + 120);
   }
 
   function syncFlashPlayback() {
@@ -1135,19 +1156,44 @@ export function createJujutsuController({
     }
     if (activeFlash?.timer != null) return;
     if (!activeFlash) {
-      const stage = createCardFlashStage(flashQueue.shift());
+      const event = flashQueue.shift();
+      const card = CARD_MAP.get(event.cardId);
+      const hasBoard = hasBoardActionVfx(event);
+      const dur = cardFlashDurationMs(card, { hasBoardAction: hasBoard });
+      const stage = createCardFlashStage(event, { durationMs: dur });
+      if (!stage) {
+        if (flashQueue.length) return syncFlashPlayback();
+        return;
+      }
       $('board-jujutsu-flash').append(stage);
-      activeFlash = { stage, remaining: CARD_FLASH_DURATION_MS };
+      const boardFxDelay = Math.max(0, dur - 40);
+      if (hasBoard) playBoardActionOverlay(event, { delayMs: boardFxDelay });
+      if (heldBoard && heldBoard.eventSeq === (event.seq ?? null)) {
+        const revealDelay = boardFxDelay + boardActionImpactDelayMs(event.cardId);
+        clearTimeout(heldRevealTimer);
+        heldRevealTimer = setTimeout(() => {
+          heldBoard = null;
+          heldRevealTimer = null;
+          renderBoard();
+          if (hasBoard) onAnimateMove?.(event);
+        }, revealDelay);
+      }
+      const totalHold = hasBoard ? boardFxDelay + boardActionImpactDelayMs(event.cardId) + 520 : dur;
+      activeFlash = { stage, remaining: dur, totalRemaining: totalHold };
     }
     activeFlash.stage.classList.remove('is-paused');
     activeFlash.started = performance.now();
     activeFlash.timer = setTimeout(() => {
       activeFlash.stage.remove();
+      const extraWait = Math.max(0, (activeFlash.totalRemaining || activeFlash.remaining) - activeFlash.remaining);
       activeFlash = null;
       if (flashQueue.length) return syncFlashPlayback();
       const callback = afterFlashes;
       afterFlashes = null;
-      callback?.();
+      if (callback) {
+        if (extraWait > 0) setTimeout(callback, extraWait);
+        else callback();
+      }
     }, activeFlash.remaining);
   }
 
@@ -1243,7 +1289,7 @@ export function createJujutsuController({
     return false;
   }
 
-  function onRoomSync(room, reviewPly = null) {
+  function onRoomSync(room, reviewPly = null, previousRoom = null) {
     lastReviewPly = reviewPly;
     const toggle = $('jujutsu-toggle');
     const isJJ = Boolean(room && room.mode === 'jujutsu');
@@ -1313,6 +1359,7 @@ export function createJujutsuController({
       : null;
     // Only live play advances the cursor. Reviewing old moves never emits a cast.
     if (reviewPly !== null) {
+      clearHeldBoard();
       syncFlashPlayback();
       return;
     }
@@ -1329,10 +1376,51 @@ export function createJujutsuController({
     lastUnlockRound = unlockRound;
     lastStarterSlots = currentSlots;
     if (isJJ) {
-      flashQueue.push(...cardFlashesSince(room, lastLivePly, lastEventSeq));
+      const moveFx = boardMoveVfxSince(room, lastLivePly);
+      const newFlashes = cardFlashesSince(room, lastLivePly, lastEventSeq);
+      if (newFlashes.length > 0) {
+        const firstBoardEv = newFlashes.find(hasBoardActionVfx);
+        if (firstBoardEv && previousRoom?.code === room.code && Array.isArray(previousRoom.board)
+            && !document.hidden && !document.querySelector('dialog[open]')) {
+          clearHeldBoard();
+          heldBoard = {
+            roomCode: room.code,
+            eventSeq: firstBoardEv.seq ?? null,
+            board: previousRoom.board.slice(),
+            history: previousRoom.history.slice(),
+            check: Boolean(previousRoom.check)
+          };
+        }
+        flashQueue.push(...newFlashes);
+      } else if (heldBoard && previousRoom?.code === room.code && previousRoom.version !== room.version) {
+        clearHeldBoard();
+      }
       lastLivePly = room.history.length;
       lastEventSeq = room.jujutsu?.lastEvent?.seq || 0;
       syncFlashPlayback();
+      for (const mv of moveFx) {
+        playBoardActionOverlay(mv, { delayMs: 0 });
+        const delay = boardActionImpactDelayMs(mv.cardId);
+        if (delay > 0 && !heldBoard && previousRoom?.code === room.code && Array.isArray(previousRoom.board)
+            && !document.hidden && !document.querySelector('dialog[open]')) {
+          heldBoard = {
+            roomCode: room.code,
+            eventSeq: null,
+            board: previousRoom.board.slice(),
+            history: previousRoom.history.slice(),
+            check: Boolean(previousRoom.check)
+          };
+          clearTimeout(heldRevealTimer);
+          heldRevealTimer = setTimeout(() => {
+            heldBoard = null;
+            heldRevealTimer = null;
+            renderBoard();
+            onAnimateMove?.(mv);
+          }, delay);
+        } else {
+          requestAnimationFrame(() => onAnimateMove?.(mv));
+        }
+      }
     }
   }
 
@@ -1377,6 +1465,7 @@ export function createJujutsuController({
 
   return {
     afterCardFlashes,
+    getHeldBoard,
     isTargeting: () => Boolean(targeting),
     clearTargeting,
     handleBoardClick,

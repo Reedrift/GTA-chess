@@ -477,12 +477,17 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
         remove.dataset.modelId = model.id;
         remove.setAttribute('aria-label', `删除模型 ${model.name}`);
         remove.addEventListener('click', () => void deleteModel(model));
-        const stats = audioElement('dl', 'model-stats');
+        const stats = audioElement('div', 'model-stats');
         for (const color of ['red', 'black']) {
           const { wins, draws, losses } = model.stats[color];
           const total = wins + draws + losses;
           const rate = total ? rateFormat.format(wins / total) : '—';
-          stats.append(audioElement('dt', color, side(color)), audioElement('dd', '', `${wins} 胜 · ${draws} 和 · ${losses} 负 · 胜率 ${rate}`));
+          const item = audioElement('span', 'model-stat-item');
+          item.append(
+            audioElement('strong', `model-stat-side ${color}`, side(color)),
+            audioElement('span', 'model-stat-text', `${wins}胜·${draws}和·${losses}负 · 胜率 ${rate}`)
+          );
+          stats.append(item);
         }
         actions.append(remove);
         item.append(title, actions, stats);

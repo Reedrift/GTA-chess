@@ -1,4 +1,5 @@
 import { $, other, setText, side } from './dom.js';
+import { animateBoardPieceMotion } from './jujutsu-vfx.js';
 import { makePiece, TRAD } from './pieces.js';
 
 export function capturesForSide(history, color) {
@@ -212,5 +213,9 @@ export function createBoardController({ getFlipped, onClickPoint, onClearSelecti
     }
   }
 
-  return { setup, renderBoard, renderPlayers, renderHistory };
+  function animatePieceMotion(event) {
+    animateBoardPieceMotion(points, event, { flipped: getFlipped() });
+  }
+
+  return { setup, renderBoard, renderPlayers, renderHistory, animatePieceMotion };
 }

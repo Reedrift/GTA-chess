@@ -421,7 +421,7 @@ export function createShopController({
     const pitySr = Number(snapshot.gachaPitySr ?? 0);
     const pitySsr = Number(snapshot.gachaPitySsr ?? 0);
     const pityRareMax = Number(snapshot.gachaPityRareMax ?? 10);
-    const pitySrMax = Number(snapshot.gachaPitySrMax ?? 20);
+    const pitySrMax = Number(snapshot.gachaPitySrMax ?? 25);
     const pitySsrMax = Number(snapshot.gachaPitySsrMax ?? 80);
     const ownedSet = new Set(snapshot.ownedCards || []);
     const trialCounts = snapshot.trialCards || {};

@@ -614,26 +614,26 @@ test('Nobara can uncover check but cannot take the enemy general before it can r
   assert.equal(playJujutsuMove({ ...state, ...move.next }, 2, 11).ok, true);
 });
 
-test('gacha makes every tier available from the first pull and honors independent 10/20/80 guarantees', () => {
+test('gacha makes every tier available from the first pull and honors independent 10/25/80 guarantees', () => {
   const counts = { ssr: 0, sr: 0, rare: 0, prop: 0 };
   for (let roll = 0; roll < GACHA_ROLL_RANGE; roll++) {
     const tier = selectGachaTier({ roll, pityRare: 0, pitySr: 0, pitySsr: 0 });
     counts[tier ?? 'prop']++;
   }
-  assert.deepEqual(counts, { ssr: 25, sr: 100, rare: 400, prop: 1475 });
+  assert.deepEqual(counts, { ssr: 25, sr: 80, rare: 200, prop: 1695 });
   assert.equal(selectGachaTier({ roll: 0, pityRare: 0, pitySr: 0, pitySsr: 0 }), 'ssr');
   assert.equal(selectGachaTier({ roll: 25, pityRare: 0, pitySr: 0, pitySsr: 0 }), 'sr');
-  assert.equal(selectGachaTier({ roll: 125, pityRare: 0, pitySr: 0, pitySsr: 0 }), 'rare');
+  assert.equal(selectGachaTier({ roll: 105, pityRare: 0, pitySr: 0, pitySsr: 0 }), 'rare');
   assert.equal(selectGachaTier({ roll: GACHA_ROLL_RANGE - 1, pityRare: 9, pitySr: 0, pitySsr: 0 }), 'rare');
   assert.equal(selectGachaTier({ roll: GACHA_ROLL_RANGE - 1, pityRare: 9, pitySr: 0, pitySsr: 0, hasUnownedRare: false }), null, 'completed rare tier does not fire empty pity');
-  assert.equal(selectGachaTier({ roll: GACHA_ROLL_RANGE - 1, pityRare: 9, pitySr: 19, pitySsr: 0 }), 'sr');
-  assert.equal(selectGachaTier({ roll: GACHA_ROLL_RANGE - 1, pityRare: 9, pitySr: 19, pitySsr: 79 }), 'ssr', 'SSR pity takes precedence when multiple guarantees are ready');
-  assert.deepEqual(advanceGachaPity({ pityRare: 7, pitySr: 19, pitySsr: 12 }, 'sr'), { nextRare: 8, nextSr: 0, nextSsr: 13 });
-  assert.deepEqual(advanceGachaPity({ pityRare: 9, pitySr: 19, pitySsr: 79 }, 'ssr'), { nextRare: 10, nextSr: 20, nextSsr: 0 });
+  assert.equal(selectGachaTier({ roll: GACHA_ROLL_RANGE - 1, pityRare: 9, pitySr: 24, pitySsr: 0 }), 'sr');
+  assert.equal(selectGachaTier({ roll: GACHA_ROLL_RANGE - 1, pityRare: 9, pitySr: 24, pitySsr: 79 }), 'ssr', 'SSR pity takes precedence when multiple guarantees are ready');
+  assert.deepEqual(advanceGachaPity({ pityRare: 7, pitySr: 24, pitySsr: 12 }, 'sr'), { nextRare: 8, nextSr: 0, nextSsr: 13 });
+  assert.deepEqual(advanceGachaPity({ pityRare: 9, pitySr: 24, pitySsr: 79 }, 'ssr'), { nextRare: 10, nextSr: 25, nextSsr: 0 });
   assert.deepEqual(advanceGachaPity({ pityRare: 9, pitySr: 5, pitySsr: 10 }, 'rare'), { nextRare: 0, nextSr: 6, nextSsr: 11 });
 });
 
-test('jujutsu unit rules: existing card effects, conflict safeguards, and 10/20/80 gacha pity', () => {
+test('jujutsu unit rules: existing card effects, conflict safeguards, and 10/25/80 gacha pity', () => {
 
   // 1. Miwa Simple Domain counter-slash removes attacker
   {
@@ -844,17 +844,17 @@ test('jujutsu unit rules: existing card effects, conflict safeguards, and 10/20/
     assert.equal(hitRare.nextRare, 0);
     assert.equal(hitRare.nextSr, 1);
 
-    const hitSr = rollSingleGacha({ ownedCardSet: emptyOwned, pityRare: 4, pitySr: 19, pitySsr: 0, randomIntFn: (n) => n - 1 });
+    const hitSr = rollSingleGacha({ ownedCardSet: emptyOwned, pityRare: 4, pitySr: 24, pitySsr: 0, randomIntFn: (n) => n - 1 });
     assert.equal(hitSr.kind, 'card');
     assert.equal(hitSr.tier, 'sr');
     assert.equal(hitSr.nextRare, 5, 'SR does not reset rare pity');
     assert.equal(hitSr.nextSr, 0);
 
-    const hitSsr = rollSingleGacha({ ownedCardSet: emptyOwned, pityRare: 9, pitySr: 19, pitySsr: 79, randomIntFn: (n) => n - 1 });
+    const hitSsr = rollSingleGacha({ ownedCardSet: emptyOwned, pityRare: 9, pitySr: 24, pitySsr: 79, randomIntFn: (n) => n - 1 });
     assert.equal(hitSsr.kind, 'card');
     assert.equal(hitSsr.tier, 'ssr');
     assert.equal(hitSsr.nextRare, 10, 'SSR preserves rare pity for next pull');
-    assert.equal(hitSsr.nextSr, 20, 'SSR preserves SR pity for next pull');
+    assert.equal(hitSsr.nextSr, 25, 'SSR preserves SR pity for next pull');
     assert.equal(hitSsr.nextSsr, 0);
 
     // When all cards are owned, rolling the SSR bracket grants 3 SSR interactive props directly
@@ -1047,7 +1047,7 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   // Grant Red & Black 200 coins + unlock cards for 4-card deck & Higuruma testing
   const db = new DatabaseSync(dbPath);
   db.prepare('UPDATE users SET coins = 200').run();
-  db.prepare('UPDATE users SET gacha_pity_sr = 19 WHERE id = ?').run(redUser.id);
+  db.prepare('UPDATE users SET gacha_pity_sr = 24 WHERE id = ?').run(redUser.id);
   const blackUserRow = db.prepare('SELECT id FROM users WHERE email = ?').get('jjblack@example.com');
   for (const cardId of ['gojo', 'geto', 'sukuna', 'maki', 'higuruma', 'inumaki', 'panda', 'mechamaru']) {
     db.prepare('INSERT OR IGNORE INTO user_cards (user_id, card_id, acquired_at) VALUES (?, ?, ?)').run(redUser.id, cardId, Date.now());
@@ -1362,8 +1362,8 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
 
 test('trial cards: exact 1/5 of non-card rolls, uniform across unowned cards, deck counts, and unlock refund', () => {
   // Verify exact probability partition across all 2000 roll slots × 5 trial outcomes (pity = 0, empty collection):
-  // Permanent SSR = 25/2000 (1/80), SR = 100/2000 (1/20), Rare = 400/2000 (1/5)
-  // Non-card slots = 1475/2000 -> Trial = exact 1/5, Prop = exact 4/5
+  // Permanent SSR = 25/2000 (1/80), SR = 80/2000 (1/25), Rare = 200/2000 (1/10)
+  // Non-card slots = 1695/2000 -> Trial = exact 1/5, Prop = exact 4/5
   const counts = { ssr: 0, sr: 0, rare: 0, trial: 0, prop: 0 };
   for (let roll = 0; roll < GACHA_ROLL_RANGE; roll++) {
     for (let t = 0; t < GACHA_TRIAL_DENOM; t++) {
@@ -1381,7 +1381,7 @@ test('trial cards: exact 1/5 of non-card rolls, uniform across unowned cards, de
       else counts.prop += 1;
     }
   }
-  assert.deepEqual(counts, { ssr: 125, sr: 500, rare: 2000, trial: 1475, prop: 5900 });
+  assert.deepEqual(counts, { ssr: 125, sr: 400, rare: 1000, trial: 1695, prop: 6780 });
   assert.equal(counts.trial * 5, counts.trial + counts.prop, 'trial cards must be exactly 1/5 of non-card pulls');
 
   // Completed rare tier also routes into the exact 1/5 trial card vs 4/5 matching-tier prop branch!

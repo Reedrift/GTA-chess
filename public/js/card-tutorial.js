@@ -1,5 +1,15 @@
 import { CARD_TIERS, CARDS } from './jujutsu-catalog.js';
-import { CARD_FLASH_DURATION_MS, createCardFlashStage, createFoilCardElement } from './jujutsu.js';
+import {
+  BOARD_ACTION_VFX_DURATION_MS,
+  animateBoardPieceMotion,
+  boardActionDurationMs,
+  boardActionImpactDelayMs,
+  cardFlashDurationMs,
+  createBoardActionVfx,
+  createCardFlashStage,
+  createFoilCardElement
+} from './jujutsu.js';
+import { nobaraKnockbackDest } from './jujutsu-rules.js';
 import { makePiece, TRAD } from './pieces.js';
 import {
   CARD_TUTORIAL_MAP,
@@ -13,6 +23,8 @@ const $ = id => document.getElementById(id);
 const points = [];
 let state = null;
 let flashTimer = null;
+let stagedRevealTimer = null;
+let stagedSnapshot = null;
 
 function requestedCardId() {
   const raw = new URLSearchParams(location.search).get('card') || '';
@@ -72,22 +84,33 @@ function clearWrongHint() {
   }
 }
 
-function playTutorialCardFlash(card) {
+function playTutorialCardFlash(card, { hasBoardAction = false } = {}) {
   const layer = $('tut-board-flash');
-  if (!layer || !card) return;
+  if (!layer || !card) return 0;
   clearTimeout(flashTimer);
-  layer.replaceChildren();
+  for (const old of layer.querySelectorAll('.jj-totem-stage')) old.remove();
+  const dur = cardFlashDurationMs(card, { hasBoardAction });
   const stage = createCardFlashStage({
     cardId: card.id,
     color: 'red',
     summary: `红方发动「${card.character} · ${card.skill}」`
-  });
-  if (!stage) return;
+  }, { durationMs: dur });
+  if (!stage) return 0;
   layer.append(stage);
   flashTimer = setTimeout(() => {
     stage.remove();
     flashTimer = null;
-  }, CARD_FLASH_DURATION_MS);
+  }, dur);
+  return dur;
+}
+
+function playTutorialBoardVfx(event, { delayMs = 0 } = {}) {
+  const layer = $('tut-board-flash');
+  if (!layer || !event) return;
+  const overlay = createBoardActionVfx(event, { flipped: false, delayMs });
+  if (!overlay) return;
+  layer.append(overlay);
+  setTimeout(() => overlay.remove(), delayMs + boardActionDurationMs(event.cardId) + 120);
 }
 
 function renderCardSummary() {
@@ -99,7 +122,9 @@ function renderCardSummary() {
   document.title = `${card.character} · ${card.skill}｜卡牌使用教学`;
   $('tut-card-name').textContent = card.character;
   $('tut-card-skill').textContent = card.skill;
-  $('tut-card-sub').textContent = scenario.subtitle;
+  $('tut-card-sub').textContent = card.description || scenario.subtitle;
+  const tipEl = $('tut-scenario-tip');
+  if (tipEl) tipEl.textContent = `本例妙用：${scenario.subtitle}`;
 
   const badges = $('tut-card-badges');
   badges.replaceChildren();
@@ -170,18 +195,22 @@ function renderTargetBar() {
 
 function renderBoard() {
   const boardEl = $('tut-board');
-  const step = currentStep();
+  const snap = stagedSnapshot;
+  const viewBoard = snap ? snap.board : state.board;
+  const viewLastMove = snap ? snap.lastMove : state.lastMove;
+  const viewCaptures = snap ? snap.captures : state.captures;
+  const eff = snap ? snap.effects : state.jujutsu.effects;
+  const step = snap ? null : currentStep();
   const guideIdx = expectedBoardIndex(step);
-  const shrineArea = state.shrinePreview ? new Set(state.shrinePreview.area) : null;
-  const shrineHits = state.shrinePreview ? new Set(state.shrinePreview.captures.map(c => c.index)) : null;
-  const eff = state.jujutsu.effects;
-  const checked = isCheckedNow(state);
+  const shrineArea = (!snap && state.shrinePreview) ? new Set(state.shrinePreview.area) : null;
+  const shrineHits = (!snap && state.shrinePreview) ? new Set(state.shrinePreview.captures.map(c => c.index)) : null;
+  const checked = snap ? snap.checked : isCheckedNow(state);
 
-  boardEl.dataset.completed = String(state.completed);
-  boardEl.classList.toggle('is-jj-targeting', Boolean(state.targetingCardId));
+  boardEl.dataset.completed = String(!snap && state.completed);
+  boardEl.classList.toggle('is-jj-targeting', !snap && Boolean(state.targetingCardId));
 
   for (let index = 0; index < 90; index += 1) {
-    const piece = state.board[index];
+    const piece = viewBoard[index];
     const btn = points[index];
     const puppet = piece?.type === 'x';
     const isFrozen = Boolean(piece && eff.freeze?.index === index && eff.freeze.targetColor === piece.color);
@@ -189,19 +218,19 @@ function renderBoard() {
     const isPanda = Boolean(piece && eff.panda?.index === index && eff.panda.owner === piece.color);
     const badgeKey = isFrozen ? 'F' : isMiwa ? 'M' : isPanda ? 'P' : '';
     const styleKey = piece ? `${piece.color}/${piece.type}/${badgeKey}` : '';
-    const isGuide = !state.completed && guideIdx === index;
-    const isPicked = !state.completed && state.selected === index;
+    const isGuide = !snap && !state.completed && guideIdx === index;
+    const isPicked = !snap && !state.completed && state.selected === index;
     const isHit = Boolean(shrineHits?.has(index));
-    const isLast = state.lastMove?.to === index && !isHit;
+    const isLast = viewLastMove?.to === index && !isHit;
 
-    btn.disabled = state.completed;
+    btn.disabled = Boolean(snap) || state.completed;
     btn.classList.toggle('selected', isPicked && step?.type === 'move');
     btn.classList.toggle('is-guide-target', isGuide);
     btn.classList.toggle('is-guide-picked', isPicked && step?.type === 'target_pair');
     btn.classList.toggle('legal', isGuide && step?.type === 'move' && state.subPhase === 'second');
     btn.classList.toggle('capture', isGuide && step?.type === 'move' && state.subPhase === 'second' && Boolean(piece));
     btn.classList.toggle('last', isLast);
-    btn.classList.toggle('checked', checked && piece?.type === 'k' && piece.color === state.turn);
+    btn.classList.toggle('checked', checked && piece?.type === 'k' && piece.color === (snap ? snap.turn : state.turn));
     btn.classList.toggle('is-jj-frozen', isFrozen);
     btn.classList.toggle('is-jj-miwa', isMiwa);
     btn.classList.toggle('is-jj-panda', isPanda);
@@ -235,12 +264,13 @@ function renderBoard() {
     }
   }
 
-  $('tut-red-strip').classList.toggle('is-active', !state.completed && state.turn === 'red');
-  $('tut-black-strip').classList.toggle('is-active', !state.completed && state.turn === 'black');
+  const activeTurn = snap ? snap.turn : state.turn;
+  $('tut-red-strip').classList.toggle('is-active', !state.completed && activeTurn === 'red');
+  $('tut-black-strip').classList.toggle('is-active', !state.completed && activeTurn === 'black');
 
   for (const color of ['red', 'black']) {
     const well = $(`tut-captured-${color}`);
-    well.replaceChildren(...state.captures[color].map(piece => makePiece(piece)));
+    well.replaceChildren(...viewCaptures[color].map(piece => makePiece(piece)));
   }
 }
 
@@ -317,13 +347,91 @@ function renderAll() {
 }
 
 function commitStep(step) {
+  if (stagedSnapshot) return;
   clearWrongHint();
+  const prevShrine = state.shrinePreview;
+  const prevPromoteIdx = state.jujutsu?.pendingPromotion?.index ?? null;
+  const prevExtra = state.jujutsu?.extraMovesRemaining || 0;
+  const preSnapshot = {
+    board: state.board.slice(),
+    lastMove: state.lastMove,
+    captures: { red: state.captures.red.slice(), black: state.captures.black.slice() },
+    effects: JSON.parse(JSON.stringify(state.jujutsu.effects)),
+    checked: isCheckedNow(state),
+    turn: state.turn
+  };
   const { flashCard } = executeTutorialStep(state, step);
-  if (flashCard) playTutorialCardFlash(flashCard);
+
+  let boardFx = null;
+  if (step.type === 'target_pair') {
+    boardFx = { cardId: state.cardId, fx: { from: step.from, to: step.to } };
+  } else if (step.type === 'target') {
+    if (state.cardId === 'nobara') {
+      boardFx = { cardId: 'nobara', fx: { from: step.index, to: nobaraKnockbackDest('black', step.index) } };
+    } else {
+      boardFx = { cardId: state.cardId, fx: { to: step.index } };
+    }
+  } else if (step.type === 'shrine_confirm' && prevShrine) {
+    boardFx = {
+      cardId: 'sukuna',
+      fx: {
+        shrineCenter: prevShrine.center,
+        hitIndices: prevShrine.captures.map(c => c.index)
+      }
+    };
+  } else if (step.type === 'opponent_demo' && state.cardId === 'miwa') {
+    boardFx = { cardId: 'miwa', fx: { to: step.to, counterSlash: true } };
+  } else if (step.type === 'promote' && prevPromoteIdx !== null) {
+    boardFx = { cardId: 'geto', fx: { to: prevPromoteIdx, promoteType: step.pieceType } };
+  } else if (step.type === 'move') {
+    if (state.cardId === 'gojo') {
+      const isStep2 = prevExtra <= 0;
+      const isPurple = isStep2 && Boolean(preSnapshot.board[step.to]);
+      boardFx = {
+        cardId: !isStep2 ? 'gojo_step1' : (isPurple ? 'gojo_purple' : 'gojo_step2'),
+        fx: { from: step.from, to: step.to }
+      };
+    } else if (state.cardId === 'maki') {
+      boardFx = { cardId: 'maki_move', fx: { from: step.from, to: step.to } };
+    }
+  }
+  const flashDur = flashCard ? playTutorialCardFlash(flashCard, { hasBoardAction: Boolean(boardFx) }) : 0;
+  const boardFxDelay = flashDur ? Math.max(0, flashDur - 40) : 0;
+  if (boardFx) playTutorialBoardVfx(boardFx, { delayMs: boardFxDelay });
+
+  const impactDelay = boardFx ? boardActionImpactDelayMs(boardFx.cardId) : 0;
+  const revealDelay = flashCard && boardFx
+    ? boardFxDelay + impactDelay
+    : (!flashCard && boardFx && impactDelay > 0 ? impactDelay : 0);
+
+  if (revealDelay > 0) {
+    stagedSnapshot = preSnapshot;
+    renderBoard();
+    renderCardSummary();
+    renderTargetBar();
+    const actionBtn = $('tut-step-action');
+    if (actionBtn) actionBtn.disabled = true;
+    clearTimeout(stagedRevealTimer);
+    stagedRevealTimer = setTimeout(() => {
+      stagedSnapshot = null;
+      stagedRevealTimer = null;
+      if (actionBtn) actionBtn.disabled = false;
+      renderAll();
+      if (boardFx) animateBoardPieceMotion(points, boardFx, { flipped: false });
+    }, revealDelay);
+    return;
+  }
+
   renderAll();
+  if (boardFx) {
+    animateBoardPieceMotion(points, boardFx, { flipped: false });
+  } else if (step.type === 'move' || step.type === 'opponent_demo') {
+    animateBoardPieceMotion(points, { cardId: 'maki_move', fx: { from: step.from, to: step.to } }, { flipped: false });
+  }
 }
 
 function handleGuidedAction() {
+  if (stagedSnapshot) return;
   const step = currentStep();
   if (!step) return;
   if (step.type === 'cast' || step.type === 'shrine_confirm' || step.type === 'opponent_demo') {
@@ -335,6 +443,7 @@ function handleGuidedAction() {
 }
 
 function handleBoardClick(index) {
+  if (stagedSnapshot) return;
   const step = currentStep();
   if (!step) return;
 
@@ -384,6 +493,11 @@ function handleBoardClick(index) {
 function loadCardTutorial(cardId, { updateUrl = false } = {}) {
   clearTimeout(flashTimer);
   flashTimer = null;
+  clearTimeout(stagedRevealTimer);
+  stagedRevealTimer = null;
+  stagedSnapshot = null;
+  const actionBtn = $('tut-step-action');
+  if (actionBtn) actionBtn.disabled = false;
   $('tut-board-flash')?.replaceChildren();
   const dlg = $('tut-promote-dialog');
   if (dlg?.open) dlg.close();

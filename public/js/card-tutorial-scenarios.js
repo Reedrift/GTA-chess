@@ -572,6 +572,7 @@ export const CARD_TUTORIALS = Object.freeze([
       [0, 4, 'black', 'k'],
       [0, 3, 'black', 'a'],
       [0, 5, 'black', 'a'],
+      [1, 6, 'black', 'c'],
       [9, 3, 'red', 'k'],
       [1, 0, 'red', 'r'],
       [5, 6, 'red', 'n']
@@ -602,9 +603,9 @@ export const CARD_TUTORIALS = Object.freeze([
         to: sq(1, 6),
         title: '第 2 步：无缝二连跳，卧槽绝杀！',
         promptFrom: '对手毫无反应机会，仍是红方行动！再次点击红「马」。',
-        promptTo: '直接跳入标亮的卧槽位，配合封线红车一回合二连跳绝杀！',
+        promptTo: '直接吃掉卧槽位标亮的黑「炮」（触发虚式「茈」），配合封线红车一回合二连跳绝杀！',
         wrongHintFrom: '请点击标亮的红「马」走第二步。',
-        wrongHintTo: '请点击右上方标亮的卧槽空位完成绝杀。'
+        wrongHintTo: '请点击右上方标亮的黑「炮」完成绝杀。'
       }
     ],
     takeaway: '「无量空处」让你一回合连动两步（第 1 步不得吃子/将军），最致命的用法就是用第 1 步突然闪入攻击距离，第 2 步当场完成对手防不胜防的绝杀！'
