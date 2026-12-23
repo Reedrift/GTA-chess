@@ -2526,7 +2526,7 @@ button.lb-rank-pill:disabled { cursor: default; }
 }
 
 /* Emote Picker Modal */
-.emote-dialog { width: min(100% - 28px, 476px); }
+.emote-dialog { width: min(100% - 28px, 680px); }
 .emote-dialog-header {
   display: flex;
   align-items: center;
@@ -2558,7 +2558,7 @@ button.lb-rank-pill:disabled { cursor: default; }
 }
 .emote-dialog-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 9px;
 }
 .emote-pick-btn {
@@ -2633,11 +2633,11 @@ button.lb-rank-pill:disabled { cursor: default; }
 .custom-slot-upload input[type="file"] { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
 
 @media (max-width: 720px) {
-  .shop-emote-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .shop-emote-grid, .emote-dialog-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 560px) {
   .ach-seal-editor { grid-template-columns: minmax(0, 1fr); }
-  .shop-emote-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .shop-emote-grid, .emote-dialog-grid, .prop-picker-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .shop-ledger-head, .shop-ledger-row { grid-template-columns: 124px minmax(0, 1fr) 54px; gap: 8px; padding-inline: 9px; }
   .shop-ledger-date { font-size: 11px; }
 }
@@ -3597,7 +3597,7 @@ select:disabled { opacity: .6; cursor: not-allowed; background: var(--surface-su
 }
 .prop-picker-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 9px;
 }
 .prop-pick-btn {
