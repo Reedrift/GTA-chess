@@ -21,6 +21,9 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
   let section = 'board';
   let boardPage = 1;
   let boardScope = 'all';
+  let showAnchors = (() => {
+    try { return localStorage.getItem('chess_lb_show_anchors') !== '0'; } catch { return true; }
+  })();
   let queuePage = 1;
   let queueData = null;
   let queueRequest = 0;
@@ -378,14 +381,12 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
         }
       }
     }
-    const ratingRows = (rows, score) => rows.map((row) => {
-      const li = audioElement('li', 'lb-rating-row');
-      const name = audioElement('span', 'lb-model-name', row.name);
-      name.title = row.name;
-      li.append(name, audioElement('strong', 'lb-rating-value', String(score(row))));
-      return li;
-    });
-    $('lb-anchor-list').replaceChildren(...ratingRows(data.anchors || [], row => row.rating));
+    const showAnchorsToggle = $('lb-show-anchors');
+    if (showAnchorsToggle && ratingMode) {
+      if (typeof data.showAi === 'boolean') showAnchors = data.showAi;
+      showAnchorsToggle.checked = showAnchors;
+      showAnchorsToggle.disabled = submitting;
+    }
     if (!myModels.some((m) => m.id === selectedModelId)) {
       selectedModelId = myModels[0]?.id || '';
     }
@@ -403,6 +404,33 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
 
     const currentModel = myModels.find((m) => m.id === selectedModelId) || null;
     mySelect.title = currentModel?.name ?? '';
+    const full = Boolean(data.queue?.full);
+    const active = Boolean(data.activeChallengeId);
+    const currentPlaced = Boolean(currentModel?.rating?.enrolled && currentModel.rating.placements >= currentModel.rating.total);
+    $('lb-anchor-list').replaceChildren(...(data.anchors || []).map((row) => {
+      const li = audioElement('li', 'lb-rating-row');
+      const name = audioElement('span', 'lb-model-name', row.name);
+      name.title = row.name;
+      const right = audioElement('div', 'lb-anchor-meta');
+      right.append(audioElement('strong', 'lb-rating-value', String(row.rating)));
+      if (ratingMode && !showAnchors && currentPlaced) {
+        const btn = audioElement('button', 'button button-secondary lb-pick-btn lb-anchor-pick-btn', '挑战');
+        btn.type = 'button';
+        btn.disabled = submitting || active || full;
+        btn.title = (active || full)
+          ? (active ? '请等待当前评测结束' : '评测队列已满')
+          : `指定挑战 ${row.name}（计入 Rating）`;
+        btn.addEventListener('click', () => promptChallenge(currentModel, {
+          modelId: row.id,
+          modelName: row.name,
+          rating: row.rating,
+          isAi: true
+        }));
+        right.append(btn);
+      }
+      li.append(name, right);
+      return li;
+    }));
     $('lb-my-models').disabled = submitting;
     enrollBtn.textContent = ratingMode ? (currentModel?.rating?.enrolled ? '开始评测' : '报名参赛') : '加入榜尾';
     enrollBtn.title = '';
@@ -441,8 +469,6 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
       enrollBtn.hidden = true;
     }
 
-    const full = Boolean(data.queue?.full);
-    const active = Boolean(data.activeChallengeId);
     activeBanner.hidden = section !== 'board' || (!active && !full);
     setText('lb-active-label', active
       ? (data.activeChallengeStatus === 'queued' ? '你的评测正在排队' : '你的评测正在对弈')
@@ -543,14 +569,15 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
     }));
   }
 
-  async function loadLeaderboard({ silent = false, page = boardPage, scope = boardScope } = {}) {
+  async function loadLeaderboard({ silent = false, page = boardPage, scope = boardScope, ai = showAnchors } = {}) {
     const request = ++boardRequest;
     if (!silent) setText('lb-error', '');
     try {
-      const data = await api(`/leaderboard?page=${page}&scope=${scope}`);
+      const data = await api(`/leaderboard?page=${page}&scope=${scope}&ai=${ai ? 1 : 0}`);
       if (request !== boardRequest) return;
       boardPage = data.pagination.page;
       if (data.ratingScope) boardScope = data.ratingScope;
+      if (typeof data.showAi === 'boolean') showAnchors = data.showAi;
       if (silent && JSON.stringify(data) === JSON.stringify(boardData)) return;
       boardData = data;
       renderLeaderboard();
@@ -625,7 +652,7 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
     renderLeaderboard();
     try {
       boardRequest++;
-      boardData = await api(`/leaderboard/enroll?page=${boardPage}&scope=${boardScope}`, 'POST', { modelId: selectedModelId });
+      boardData = await api(`/leaderboard/enroll?page=${boardPage}&scope=${boardScope}&ai=${showAnchors ? 1 : 0}`, 'POST', { modelId: selectedModelId });
       boardPage = boardData.pagination.page;
       renderLeaderboard();
       notify(boardData.ratingRule ? '模型已报名' : '模型已加入排行榜');
@@ -1040,6 +1067,12 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
       $(prefix + '-prev')?.addEventListener('click', () => void changePage(-1));
       $(prefix + '-next')?.addEventListener('click', () => void changePage(1));
     }
+    $('lb-show-anchors')?.addEventListener('change', () => {
+      showAnchors = Boolean($('lb-show-anchors')?.checked);
+      try { localStorage.setItem('chess_lb_show_anchors', showAnchors ? '1' : '0'); } catch {}
+      boardPage = 1;
+      void refreshPage({ page: 1 });
+    });
     $('lb-my-model')?.addEventListener('change', () => {
       selectedModelId = $('lb-my-model').value || '';
       renderLeaderboard();
@@ -1117,7 +1150,7 @@ export function createLeaderboardController({ showView, goLobby, openModels, onO
       boardData = null;
       queueData = null;
       boardPage = queuePage = 1;
-      boardScope = 'best';
+      boardScope = 'all';
       section = arenaFrom = 'board';
       $('lb-list').replaceChildren();
       $('lb-queue-list').replaceChildren();

@@ -228,8 +228,7 @@ test('history and replays survive model deletion while model ranking and data ar
   assert.ok(afterDeleteBoard.entries.every((entry) => entry.modelId !== modelId));
   assert.ok(afterDeleteBoard.myModels.every((entry) => entry.id !== modelId));
   const afterDeleteAchievements = await ok(alice, '/api/achievements');
-  assert.ok(afterDeleteAchievements.unlocked.first_model, 'deleting the model does not erase its upload achievement');
-  assert.ok(afterDeleteAchievements.unlocked.lose_rookie, 'deleting the model does not erase achievements earned from its games');
+  assert.ok(afterDeleteAchievements.unlocked.long_game, 'deleting the model does not erase achievements earned from games');
   assert.equal((await alice(`/api/models/${modelId}`, undefined, 'DELETE')).status, 404);
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {

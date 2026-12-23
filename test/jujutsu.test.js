@@ -1223,7 +1223,7 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   assert.equal(usedProp.data.prop.id, propId);
   assert.equal(usedProp.data.economy.props[propId] || 0, qtyBefore - 1);
 
-  // Black resigns -> Red wins entertainment mode after using SSR card -> unlocks jj_first_win & jj_domain_win!
+  // Black resigns -> Red wins entertainment mode -> unlocks jj_first_win ONLY!
   const resigned = await black(`/api/rooms/${code}/resign`, 'POST', { version: afterBarrier.data.room.version });
   assert.equal(resigned.status, 200);
   assert.equal(resigned.data.room.winner, 'red');
@@ -1231,24 +1231,23 @@ test('jujutsu end-to-end: direct-prop gacha, card activation, achievements, and 
   const ach = await red('/api/achievements');
   assert.equal(ach.status, 200);
   assert.ok(ach.data.unlocked.jj_first_win, 'expected jj_first_win unlocked');
-  assert.ok(ach.data.unlocked.jj_domain_win, 'expected jj_domain_win unlocked');
   // Entertainment mode MUST NOT unlock or progress ANY regular/tactical achievement for winner
-  for (const forbidden of ['first_game', 'first_win', 'no_major_loss', 'fast_mate']) {
+  for (const forbidden of ['long_game', 'revenge_win', 'no_major_loss', 'fast_mate']) {
     assert.equal(ach.data.unlocked[forbidden], undefined, `entertainment win must not unlock ${forbidden}`);
   }
   assert.equal(ach.data.progress.games_50.current, 0);
   assert.equal(ach.data.progress.win_streak_5.current, 0);
   assert.equal(ach.data.progress.friends_5.current, 0);
 
-  // Entertainment mode MUST NOT unlock or progress ANY regular/tactical achievement for loser (even early resign!)
+  // Entertainment mode MUST NOT unlock or progress ANY regular/tactical achievement for loser
   const blackAch = await black('/api/achievements');
   assert.equal(blackAch.status, 200);
-  for (const forbidden of ['first_game', 'first_loss', 'early_resign', 'jj_first_win']) {
+  for (const forbidden of ['long_game', 'revenge_win', 'jj_first_win']) {
     assert.equal(blackAch.data.unlocked[forbidden], undefined, `entertainment loss must not unlock ${forbidden}`);
   }
   assert.equal(blackAch.data.progress.games_50.current, 0);
-  assert.equal(blackAch.data.progress.losses_30.current, 0);
-  assert.equal(blackAch.data.progress.loss_streak_8.current, 0);
+  assert.equal(blackAch.data.progress.win_streak_5.current, 0);
+  assert.equal(blackAch.data.progress.friends_5.current, 0);
 
   // Start late in a separate match and cross the round-20 unlock threshold.
   const spectator = client(origin);

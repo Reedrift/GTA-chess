@@ -118,19 +118,15 @@ test('economy check-in, achievement rewards, shop purchase/equip, and room emote
   const removedThemeBuy = await alice('/api/economy/buy', 'POST', { itemType: 'theme', itemId: 'celadon' });
   assert.equal(removedThemeBuy.status, 400);
 
-  // 4. Customizing piece style unlocks custom_style achievement (+15 coins -> 125)
-  const patch = await alice('/api/profile', 'PATCH', {
-    displayName: '爱丽丝',
-    riverName: '楚河汉界',
-    pieces: { k: '王' },
-    pieceFont: ''
-  });
-  assert.equal(patch.status, 200);
+  // 4. Completing a 7-day check-in streak unlocks checkin_streak_7 achievement (+40 coins -> 150)
+  const dbStreak = new DatabaseSync(path.join(directory, 'chess.sqlite'));
+  dbStreak.prepare('UPDATE users SET checkin_streak = 7 WHERE id = ?').run(userA.id);
+  dbStreak.close();
 
   const econAfterAch = await alice('/api/economy');
   assert.equal(econAfterAch.status, 200);
-  assert.equal(econAfterAch.data.economy.coins, 125);
-  assert.ok(econAfterAch.data.economy.ledger.some((e) => e.kind === 'achievement' && e.delta === 15));
+  assert.equal(econAfterAch.data.economy.coins, 150);
+  assert.ok(econAfterAch.data.economy.ledger.some((e) => e.kind === 'achievement' && e.delta === 40));
 
   // 5. Room emotes: free emote works without bumping room.version; unowned emote returns 403; cooldown returns 429
   const created = await alice('/api/rooms', 'POST', { color: 'red' });

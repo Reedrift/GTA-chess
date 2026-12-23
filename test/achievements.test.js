@@ -92,16 +92,13 @@ test('achievements auto-unlock, enforce pin rules, and appear on public profile 
   // Initially 0 unlocked
   const initial = await req('/api/achievements');
   assert.equal(initial.status, 200);
-  assert.equal(initial.data.catalog.length, 40);
+  assert.equal(initial.data.catalog.length, 38);
   assert.equal(Object.keys(initial.data.unlocked).length, 0);
 
   // Cannot pin a locked achievement
-  assert.equal((await req('/api/achievements/pinned', 'PATCH', { pinned: ['first_loss'] })).status, 400);
+  assert.equal((await req('/api/achievements/pinned', 'PATCH', { pinned: ['revenge_win'] })).status, 400);
 
-  // Customize riverName -> unlocks custom_style
-  assert.equal((await req('/api/profile', 'PATCH', { displayName: '成就猎人', riverName: '臭棋河', pieces: {}, pieceFont: '' })).status, 200);
-
-  // AI room vs rookie resign -> unlocks lose_rookie ONLY (does NOT count toward human-vs-human first_game/first_loss)
+  // AI room vs rookie resign -> does NOT count toward human-vs-human games_50 / friends_5 / stats
   const aiCreated = (await req('/api/rooms', 'POST', { color: 'red', aiLevel: 'rookie' })).data.room;
   assert.equal(aiCreated.status, 'setup');
   const aiRoom = (await req(`/api/rooms/${aiCreated.code}/controller`, 'POST', { kind: 'human', version: aiCreated.version })).data.room;
@@ -114,73 +111,161 @@ test('achievements auto-unlock, enforce pin rules, and appear on public profile 
   assert.deepEqual(afterAiCard.data.card.stats, { wins: 0, draws: 0, losses: 0 }, 'AI games do not count toward profile card stats');
 
   const afterAi = await req('/api/achievements');
-  assert.ok(afterAi.data.unlocked.lose_rookie);
-  assert.equal(afterAi.data.unlocked.first_game, undefined);
-  assert.equal(afterAi.data.unlocked.first_loss, undefined);
+  assert.equal(afterAi.data.progress.games_50.current, 0);
+  assert.equal(afterAi.data.progress.friends_5.current, 0);
 
-  // Human-vs-human friend room resign -> unlocks first_game, first_loss, early_resign
-  const pvp = (await req('/api/rooms', 'POST', { color: 'red' })).data.room;
-  const joined = (await friend(`/api/rooms/${pvp.code}/join`, 'POST', {})).data.room;
-  const ready1 = (await req(`/api/rooms/${pvp.code}/controller`, 'POST', { kind: 'human', version: joined.version })).data.room;
-  const ready2 = (await friend(`/api/rooms/${pvp.code}/controller`, 'POST', { kind: 'human', version: ready1.version })).data.room;
-  assert.equal((await req(`/api/rooms/${pvp.code}/move`, 'POST', { from: 54, to: 45, version: ready2.version })).status, 200);
-  assert.equal((await req(`/api/rooms/${pvp.code}/resign`, 'POST', {})).status, 200);
+  // Human-vs-human game 1: user resigns (loss) -> does not unlock revenge_win yet
+  const pvp1 = (await req('/api/rooms', 'POST', { color: 'red' })).data.room;
+  const joined1 = (await friend(`/api/rooms/${pvp1.code}/join`, 'POST', {})).data.room;
+  const ready1a = (await req(`/api/rooms/${pvp1.code}/controller`, 'POST', { kind: 'human', version: joined1.version })).data.room;
+  const ready1b = (await friend(`/api/rooms/${pvp1.code}/controller`, 'POST', { kind: 'human', version: ready1a.version })).data.room;
+  assert.equal((await req(`/api/rooms/${pvp1.code}/move`, 'POST', { from: 54, to: 45, version: ready1b.version })).status, 200);
+  assert.equal((await req(`/api/rooms/${pvp1.code}/resign`, 'POST', {})).status, 200);
+
+  // Human-vs-human game 2 (20-coin wager): friend resigns -> user wins -> unlocks revenge_win, high_wager_win, no_major_loss!
+  const pvp2 = (await req('/api/rooms', 'POST', { color: 'red', wager: 20 })).data.room;
+  const joined2 = (await friend(`/api/rooms/${pvp2.code}/join`, 'POST', {})).data.room;
+  const ready2a = (await req(`/api/rooms/${pvp2.code}/controller`, 'POST', { kind: 'human', version: joined2.version })).data.room;
+  const ready2b = (await friend(`/api/rooms/${pvp2.code}/controller`, 'POST', { kind: 'human', version: ready2a.version })).data.room;
+  const m2a = (await req(`/api/rooms/${pvp2.code}/move`, 'POST', { from: 54, to: 45, version: ready2b.version })).data.room;
+  assert.equal((await friend(`/api/rooms/${pvp2.code}/move`, 'POST', { from: 27, to: 36, version: m2a.version })).status, 200);
+  assert.equal((await friend(`/api/rooms/${pvp2.code}/resign`, 'POST', {})).status, 200);
+
+  // Human-vs-human game 3: agreed draw -> unlocks long_game (棋逢对手)
+  const pvp3 = (await req('/api/rooms', 'POST', { color: 'red' })).data.room;
+  const joined3 = (await friend(`/api/rooms/${pvp3.code}/join`, 'POST', {})).data.room;
+  const ready3a = (await req(`/api/rooms/${pvp3.code}/controller`, 'POST', { kind: 'human', version: joined3.version })).data.room;
+  const ready3b = (await friend(`/api/rooms/${pvp3.code}/controller`, 'POST', { kind: 'human', version: ready3a.version })).data.room;
+  const m3 = (await req(`/api/rooms/${pvp3.code}/move`, 'POST', { from: 54, to: 45, version: ready3b.version })).data.room;
+  const offer3 = await req(`/api/rooms/${pvp3.code}/draw`, 'POST', { action: 'request', version: m3.version });
+  assert.equal(offer3.status, 200);
+  assert.equal((await friend(`/api/rooms/${pvp3.code}/draw`, 'POST', { action: 'accept', version: offer3.data.room.version })).status, 200);
 
   const afterHumanCard = await req(`/api/users/${userId}/card`);
   assert.equal(afterHumanCard.status, 200);
-  assert.deepEqual(afterHumanCard.data.card.stats, { wins: 0, draws: 0, losses: 1 }, 'only human-vs-human games count toward profile card stats');
+  assert.deepEqual(afterHumanCard.data.card.stats, { wins: 1, draws: 1, losses: 1 }, 'only human-vs-human games count toward profile card stats');
 
-  // Upload a Xiaozu-M model -> unlocks first_model
-  assert.equal((await req('/api/models?name=AchModel', 'POST', modelUpload(await modelFixture()))).status, 200);
+  // Seed tactical classic checkmate room + entertainment room in DB to verify new tactical & jujutsu achievements
+  const { DatabaseSync } = await import('node:sqlite');
+  const { ACHIEVEMENTS, GRAND_ACHIEVEMENT_ID, GRAND_UNLOCK_TARGET } = await import('../lib/achievements.mjs');
+  const rawDb = new DatabaseSync(path.join(directory, 'chess.sqlite'));
+  const friendId = rawDb.prepare("SELECT id FROM users WHERE display_name = '棋友甲'").get().id;
+  const tacBoard = Array(90).fill(null);
+  tacBoard[4] = { color: 'black', type: 'k' }; // (0,4)
+  tacBoard[84] = { color: 'red', type: 'k' };  // (9,3) -> wait: 9*9+3 = 84!
+  tacBoard[13] = { color: 'red', type: 'c' };  // (1,4) cannon checking black king, no red rooks on board!
+  const tacState = {
+    mode: 'classic',
+    board: tacBoard,
+    turn: 'black',
+    winner: 'red',
+    reason: 'checkmate',
+    controllers: { red: { kind: 'human' }, black: { kind: 'human' } },
+    history: [
+      { color: 'black', from: 0, to: 9, captured: { color: 'red', type: 'r' }, check: false },
+      { color: 'red', from: 22, to: 13, captured: null, check: true },
+      { color: 'black', from: 3, to: 4, captured: null, check: false },
+      { color: 'red', from: 22, to: 13, captured: null, check: true },
+      { color: 'black', from: 5, to: 4, captured: null, check: false },
+      { color: 'red', from: 22, to: 13, captured: null, check: true }
+    ]
+  };
+  const jjState = {
+    mode: 'jujutsu',
+    board: tacBoard,
+    turn: 'black',
+    winner: 'red',
+    reason: 'checkmate',
+    controllers: { red: { kind: 'human' }, black: { kind: 'human' } },
+    jujutsu: {
+      used: { red: ['todo', 'geto', 'sukuna', 'miwa'], black: ['panda'] },
+      getoUses: { red: 1, black: 0 }
+    },
+    history: [
+      { color: 'red', cardId: 'sukuna', captured: { color: 'black', type: 'p' }, additionalCaptures: [{ index: 12, piece: { color: 'black', type: 'n' } }] },
+      { color: 'red', cardId: 'todo', captured: null },
+      { color: 'red', from: 22, to: 13, captured: null, check: true }
+    ]
+  };
+  const jjNoCardState = {
+    mode: 'jujutsu',
+    board: tacBoard,
+    turn: 'black',
+    winner: 'red',
+    reason: 'resigned',
+    controllers: { red: { kind: 'human' }, black: { kind: 'human' } },
+    jujutsu: { used: { red: [], black: ['panda', 'miwa'] }, getoUses: { red: 0, black: 0 } },
+    history: [
+      { color: 'black', cardId: 'panda' },
+      { color: 'black', cardId: 'miwa' }
+    ]
+  };
+  const nowSeed = Date.now() + 5000;
+  const insRoom = rawDb.prepare('INSERT INTO rooms (code, red_id, black_id, state, version, finished_at) VALUES (?, ?, ?, ?, 1, ?)');
+  insRoom.run('TAC001', userId, friendId, JSON.stringify(tacState), nowSeed);
+  insRoom.run('JUJ001', userId, friendId, JSON.stringify(jjState), nowSeed + 1);
+  insRoom.run('JUJ002', userId, friendId, JSON.stringify(jjNoCardState), nowSeed + 2);
+  rawDb.prepare('UPDATE users SET checkin_streak = 7 WHERE id = ?').run(userId);
+  rawDb.close();
 
   const after = await req('/api/achievements');
   assert.equal(after.status, 200);
-  for (const id of ['first_game', 'first_loss', 'early_resign', 'lose_rookie', 'custom_style', 'first_model']) {
+  for (const id of [
+    'revenge_win', 'high_wager_win', 'no_major_loss', 'long_game', 'checkin_streak_7',
+    'check_streak_mate', 'face_to_face_mate', 'no_rook_mate', 'underdog_mate', 'cannon_mate', 'fast_mate',
+    'jj_first_win', 'jj_full_hand_win', 'jj_sukuna_multi', 'jj_geto_promote_win', 'jj_card_turn_mate', 'jj_no_card_win'
+  ]) {
     assert.ok(after.data.unlocked[id], `expected achievement ${id} to be unlocked`);
   }
-  assert.deepEqual(after.data.progress.losses_30, { current: 1, target: 30 });
-  assert.deepEqual(after.data.progress.games_50, { current: 1, target: 50 });
-  assert.deepEqual(after.data.progress.loss_streak_8, { current: 1, target: 8 });
-  assert.deepEqual(after.data.progress.win_streak_5, { current: 0, target: 5 });
-  assert.deepEqual(after.data.progress.first_loss, { current: 1, target: 1 });
+  assert.deepEqual(after.data.progress.games_50, { current: 4, target: 25 });
+  assert.deepEqual(after.data.progress.friends_5, { current: 1, target: 4 });
+  assert.deepEqual(after.data.progress.win_streak_5, { current: 1, target: 4 });
 
   // Reject pinning more than 3
   assert.equal((await req('/api/achievements/pinned', 'PATCH', {
-    pinned: ['first_game', 'first_loss', 'early_resign', 'custom_style']
+    pinned: ['revenge_win', 'high_wager_win', 'no_major_loss', 'long_game']
   })).status, 400);
 
   // Pin 3 unlocked achievements
   const pinnedRes = await req('/api/achievements/pinned', 'PATCH', {
-    pinned: ['first_loss', 'lose_rookie', 'first_model']
+    pinned: ['revenge_win', 'face_to_face_mate', 'jj_no_card_win']
   });
   assert.equal(pinnedRes.status, 200);
-  assert.deepEqual(pinnedRes.data.pinned, ['first_loss', 'lose_rookie', 'first_model']);
+  assert.deepEqual(pinnedRes.data.pinned, ['revenge_win', 'face_to_face_mate', 'jj_no_card_win']);
 
   // Profile card exposes the pinned achievements and total completion ratio
   const cardRes = await req(`/api/users/${userId}/card`);
   assert.equal(cardRes.status, 200);
-  assert.equal(cardRes.data.card.achievementTotal, 40);
-  assert.ok(cardRes.data.card.achievementUnlocked >= 6);
+  assert.equal(cardRes.data.card.achievementTotal, 38);
+  assert.ok(cardRes.data.card.achievementUnlocked >= 17);
   assert.deepEqual(
     cardRes.data.card.pinnedAchievements.map((a) => a.id),
-    ['first_loss', 'lose_rookie', 'first_model']
+    ['revenge_win', 'face_to_face_mate', 'jj_no_card_win']
   );
-  assert.equal(cardRes.data.card.pinnedAchievements[0].name, '胜败乃兵家常事');
+  assert.equal(cardRes.data.card.pinnedAchievements[0].name, '君子报仇');
 
-  // Grandmaster seal cannot be engraved before unlocking all other 34 achievements
+  // Grandmaster seal cannot be engraved before unlocking 32 prerequisite achievements
   const earlySeal = await req('/api/achievements/seal', 'POST', { seal: '绝世臭棋' });
   assert.equal(earlySeal.status, 403);
 
-  // Unlock all 34 prerequisite achievements in DB -> all_achievements auto-unlocks, seal can be engraved ONCE
-  const { DatabaseSync } = await import('node:sqlite');
-  const { ACHIEVEMENTS, GRAND_ACHIEVEMENT_ID } = await import('../lib/achievements.mjs');
-  const rawDb = new DatabaseSync(path.join(directory, 'chess.sqlite'));
-  const ins = rawDb.prepare('INSERT OR IGNORE INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, ?)');
+  // Unlock up to 31 prerequisites -> still locked; unlock 32nd -> all_achievements auto-unlocks!
+  const rawDb2 = new DatabaseSync(path.join(directory, 'chess.sqlite'));
+  const ins = rawDb2.prepare('INSERT OR IGNORE INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, ?)');
+  const already = new Set(Object.keys(after.data.unlocked));
+  const remaining = ACHIEVEMENTS.filter((a) => a.id !== GRAND_ACHIEVEMENT_ID && !already.has(a.id));
+  const needTo31 = Math.max(0, GRAND_UNLOCK_TARGET - 1 - already.size);
   const now = Date.now();
-  for (const a of ACHIEVEMENTS) {
-    if (a.id !== GRAND_ACHIEVEMENT_ID) ins.run(userId, a.id, now);
-  }
-  rawDb.close();
+  for (const a of remaining.slice(0, needTo31)) ins.run(userId, a.id, now);
+  rawDb2.close();
+
+  const at31 = await req('/api/achievements');
+  assert.equal(at31.data.unlocked[GRAND_ACHIEVEMENT_ID], undefined, '31 achievements must not unlock grandmaster');
+  assert.equal(at31.data.canSetSeal, false);
+
+  const rawDb3 = new DatabaseSync(path.join(directory, 'chess.sqlite'));
+  rawDb3.prepare('INSERT OR IGNORE INTO user_achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, ?)')
+    .run(userId, remaining[needTo31].id, now);
+  rawDb3.close();
 
   const fullSnap = await req('/api/achievements');
   assert.equal(fullSnap.status, 200);
@@ -205,5 +290,5 @@ test('achievements auto-unlock, enforce pin rules, and appear on public profile 
   const sealedCard = await friend(`/api/users/${userId}/card`);
   assert.equal(sealedCard.status, 200);
   assert.equal(sealedCard.data.card.customSeal, '绝世臭棋');
-  assert.equal(sealedCard.data.card.achievementUnlocked, 40);
+  assert.equal(sealedCard.data.card.achievementUnlocked, 33);
 });

@@ -243,7 +243,20 @@ test('v2 elastic window, peer variety, AI non-lockout, scopes, and v1 presentati
   assert.equal(bestBoard.entries.find(e => e.ownerId === a.id).modelId, a2);
   const allBoard = await s.request(a, '?scope=all');
   assert.equal(allBoard.ratingScope, 'all');
+  assert.equal(allBoard.showAi, true);
   assert.equal(allBoard.entries.length, 9);
+
+  // Toggling ai=0 hides the 5 built-in AI anchors and ranks only player models cleanly
+  const playersOnlyAll = await s.request(a, '?scope=all&ai=0');
+  assert.equal(playersOnlyAll.showAi, false);
+  assert.equal(playersOnlyAll.entries.length, 4);
+  assert.equal(playersOnlyAll.entries.filter(e => e.isAi).length, 0);
+  assert.equal(playersOnlyAll.entries[0].rank, 1);
+  assert.equal(playersOnlyAll.entries[0].modelId, c.model);
+  const playersOnlyBest = await s.request(a, '?scope=best&ai=0');
+  assert.equal(playersOnlyBest.showAi, false);
+  assert.equal(playersOnlyBest.entries.length, 3);
+  assert.equal(playersOnlyBest.myModels.find(m => m.id === a2).rank, 3);
 
   // Free manual opponent selection in ranked mode (no rating-gap cap, no repeat ban, no defender protection)
   const repo = createRatingRepository(s.db, { chooseIndex: () => 0 });
@@ -365,23 +378,28 @@ test('achievements unlock cleanly in Rating mode (placement rank-up, rank 1, 80+
   db.prepare("INSERT INTO models (id, owner, name, weights, created_at, architecture, param_count) VALUES ('00000000000000000000000000000001', 'u1', 'Tiny', X'01', 0, 'custom-graph-v1', 500000)").run();
   db.prepare("INSERT INTO models (id, owner, name, weights, created_at, architecture, param_count) VALUES ('00000000000000000000000000000002', 'u2', 'Huge', X'02', 0, 'Xiaozu-M', 1597587)").run();
 
-  // Before placement completes (2/3)
+  // Before placement completes (2/3): custom_arch_model and first_rank_up must NOT unlock yet in Rating mode
   db.prepare("INSERT INTO rating_versions (id, owner_id, digest, model_id, listed, points, placements, rated_matches, joined_at) VALUES ('v1', 'u1', 'd1', '00000000000000000000000000000001', 1, 1520, 2, 0, ?)").run(now);
   let snap = ach.snapshot('u1');
   assert.equal(Boolean(snap.unlocked.first_rank_up), false);
+  assert.equal(Boolean(snap.unlocked.custom_arch_model), false);
   assert.deepEqual(snap.progress.first_rank_up, { current: 2, target: 3 });
   assert.match(snap.catalog.find(a => a.id === 'first_rank_up').description, /3 轮定级/);
 
-  // Complete 3/3 placement at 1650 (below top AI anchors) -> unlocks first_rank_up, must NOT unlock rank_1 yet
-  db.prepare("UPDATE rating_versions SET placements = 3, points = 1650 WHERE id = 'v1'").run();
+  // Complete 3/3 placement at 1820 (below top AI anchors) -> unlocks first_rank_up, custom_arch_model, rating_1800; NOT rating_2100 or rank_1
+  db.prepare("UPDATE rating_versions SET placements = 3, points = 1820 WHERE id = 'v1'").run();
   db.prepare("INSERT INTO rating_versions (id, owner_id, digest, model_id, listed, points, placements, rated_matches, joined_at) VALUES ('v2', 'u2', 'd2', '00000000000000000000000000000002', 1, 1600, 3, 0, ?)").run(now);
   snap = ach.snapshot('u1');
   assert.ok(snap.unlocked.first_rank_up, 'completing 3 placements unlocks first_rank_up');
-  assert.equal(Boolean(snap.unlocked.rank_1), false, '1650 is below built-in AI anchors and must not unlock rank_1');
+  assert.ok(snap.unlocked.custom_arch_model, 'completing 3 placements with custom arch unlocks custom_arch_model');
+  assert.ok(snap.unlocked.rating_1800, 'reaching 1800 unlocks rating_1800');
+  assert.equal(Boolean(snap.unlocked.rating_2100), false, '1820 must not unlock rating_2100');
+  assert.equal(Boolean(snap.unlocked.rank_1), false, '1820 is below built-in AI anchors and must not unlock rank_1');
 
-  // Surpassing ai:master (2640) claims overall rank 1 -> unlocks rank_1
+  // Surpassing ai:master (2622) claims overall rank 1 -> unlocks rating_2100 and rank_1
   db.prepare("UPDATE rating_versions SET points = 2660 WHERE id = 'v1'").run();
   snap = ach.snapshot('u1');
+  assert.ok(snap.unlocked.rating_2100, 'reaching 2100+ unlocks rating_2100');
   assert.ok(snap.unlocked.rank_1, 'surpassing all AI anchors and players unlocks rank_1');
 
   // Placement upset (placement = 1, 1500 vs 1863) must NOT unlock rank_leap_3
@@ -418,8 +436,7 @@ test('achievements unlock cleanly in Rating mode (placement rank-up, rank 1, 80+
 
   snap = ach.snapshot('u1');
   assert.ok(snap.unlocked.giant_slayer, 'smaller defender winning peer Rating match unlocks giant_slayer');
-  assert.ok(snap.unlocked.rank_leap_3, 'winning vs +95 higher-rated opponent unlocks rank_leap_3');
-  assert.ok(snap.unlocked.ai_slayer_model, 'beating AI anchor in Rating placement unlocks ai_slayer_model');
+  assert.ok(snap.unlocked.rank_leap_3, 'winning vs +135 higher-rated opponent unlocks rank_leap_3');
   assert.ok(snap.unlocked.beat_park, 'beating ai:park in Rating placement also unlocks beat_park trial achievement');
   db.close();
 });

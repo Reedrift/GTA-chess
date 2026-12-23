@@ -849,7 +849,7 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
     const box = $('ach-seal-box');
     if (!box) return;
     const grandId = data.grandAchievementId || 'all_achievements';
-    const prog = data.progress?.[grandId] || { current: 0, target: 39 };
+    const prog = data.progress?.[grandId] || { current: 0, target: 32 };
     const seal = data.customSeal || '';
     const unlockedGrand = unlockedSet.has(grandId);
     box.hidden = false;
