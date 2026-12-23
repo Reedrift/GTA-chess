@@ -12,7 +12,7 @@ export const MODEL_PARAMETERS = 1597587;
 export const CUSTOM_MODEL_MAX_PARAMETERS = 32_000_000;
 export const MODEL_MAX_BYTES = 128 * 1024 * 1024;
 export const MODEL_MAX_COUNT = 5;
-export const MODEL_MAX_STORAGE_BYTES = 200 * 1024 * 1024;
+export const MODEL_MAX_STORAGE_BYTES = 256 * 1024 * 1024;
 export const MODEL_SPEC_MAX_BYTES = 256 * 1024;
 
 export function isSupportedArchitecture(architecture) {

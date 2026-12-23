@@ -425,7 +425,7 @@ export function createCustomizeController({ getState, setUser, onRenderAccount, 
   function renderModelLibrary() {
     const panel = $('models-list');
     const items = modelLibrary?.models ?? [];
-    const { limit = 5, usedBytes = 0, maxStorageBytes = 200 * MiB } = modelLibrary || {};
+    const { limit = 5, usedBytes = 0, maxStorageBytes = 256 * MiB } = modelLibrary || {};
     setText('models-count', modelLibrary ? items.length + ' / ' + limit : '—');
     setText('models-storage', modelLibrary ? formatStorage(usedBytes) + ' / ' + formatStorage(maxStorageBytes) + ' MB' : '—');
     const countBar = $('model-count-progress'), storageBar = $('model-storage-progress');
